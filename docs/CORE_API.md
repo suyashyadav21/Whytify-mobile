@@ -60,7 +60,7 @@ pub async fn ytdlp_check_update() -> ApiResult<ytdlp::UpdateCheck>;
 pub async fn ytdlp_install(on_progress: impl Fn(ytdlp::Progress) + Send + Sync + 'static) -> ApiResult<ytdlp::Installed>;
 ```
 
-`stream().url` is a loopback proxy URL for the single hidden `<audio>` element (Range supported).
+`stream().url` is a loopback proxy URL (Range supported). The desktop adapter uses a hidden `<audio>` element; Android uses native Media3. Complete mobile online-stream/queue integration remains R2.2.
 
 ### Import (one dialog, many entry points)
 
@@ -150,3 +150,29 @@ single `<audio>`; pitch shifting by the vendored MIT signalsmith-stretch in an A
   not saved: every launch starts at normal speed and pitch.
 * Needs `crossorigin="anonymous"` on the element, the proxy's exact-origin CORS answer, a CSP with `blob:` and
   `'wasm-unsafe-eval'` in `script-src`, and a secure-context web view (`app::browser_args()`), see `src/app.rs`.
+
+## Android platform contract (R2.1)
+
+The shared Rust models, queue rules, store API and typed errors are reused. Android
+storage resolves `Context.getFilesDir()/whytify` via JNI rather than desktop application-data
+paths; `WHYTIFY_DATA_DIR` remains a development override. Backend caches currently live
+below that data root; the `getCacheDir()` helper exists but is not wired into those caches. Local file selection uses `SafPickerActivity` and persistent read grants;
+`android-uris.json` maps track IDs to `content://` URIs. Desktop path/tag import APIs
+are not SAF metadata/folder-scanning implementations. Those remain planned.
+
+Rust owns logical controller/queue decisions; Media3 owns actual playback and the
+native MediaSession. `engine::{load,play,pause,seek,stop}` remain the transport API.
+Commands are posted to Kotlin's main looper; their JNI return is not a playback
+acknowledgement. Native callbacks enqueue generation/sequence-tagged data; the Rust
+consumer accepts current ordered observations and updates UI projections. See
+`ARCHITECTURE.md` for lock, reconnect and same-process recovery rules.
+
+Use `ui::dom::Update` for scoped appearance/DOM updates. There is no generic Android
+script-evaluation API. Dynamic values are serialized as data, never concatenated
+source. The native dispatcher keeps strict CSP and checks the packaged WebView origin.
+
+Windows Credential Manager backs desktop scrobbling secrets. Android's secret adapter
+currently returns no stored credential and rejects writes; Android Keystore support
+is planned. Do not treat inherited account import, DSP/Web Audio, media-key or watcher
+APIs as implemented Android features. No mobile feature or new provider was enabled
+by this foundation change.

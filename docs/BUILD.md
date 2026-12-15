@@ -50,3 +50,17 @@ Start-Sleep -Seconds 3
 & $adb pull /sdcard/screen.png .\screen.png
 & $adb shell rm /sdcard/screen.png
 ```
+
+## Existing MSVC environment (PowerShell 5.1)
+
+Initialize the installed Build Tools in the same shell that runs Cargo:
+
+```powershell
+$vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+& "$vsPath\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+Get-Command link
+```
+
+No compiler installation is needed. Node's built-in test runner checks the packaged
+DOM dispatcher: `node --test scripts/test-dom.cjs`. The Android script also copies
+`android/src/main/assets` into the generated Gradle project's assets directory.

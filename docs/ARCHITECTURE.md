@@ -19,7 +19,7 @@ Whytify is a single Rust crate supporting both Desktop (Dioxus 0.7 Desktop / Web
         v
  src/store/* (versioned JSON documents via atomic writes)
    - Desktop: %APPDATA%\Whytify (override: WHYTIFY_DATA_DIR)
-   - Android: Context.getFilesDir() / Context.getCacheDir() via ndk_context + JNI
+   - Android: Context.getFilesDir()/whytify via ndk_context + JNI (backend cache beneath it)
 ```
 
 ## Platform Boundaries
@@ -29,9 +29,9 @@ Whytify is a single Rust crate supporting both Desktop (Dioxus 0.7 Desktop / Web
 | Window & Shell | `dioxus-desktop` (`Shell` in `src/features/shell/`) | `dioxus-mobile` (`MainActivity` = `dev.dioxus.main.MainActivity`; `Shell` currently mounts `AndroidPoc` at `/`) |
 | Audio Playback | Hidden `<audio>` + Web Audio FX (`assets/audio.js`) | `src/android.rs` -> `WhytifyAudioBridge.kt` -> `WhytifyMediaService.kt` (`MediaSessionService` + `ExoPlayer` with `handleAudioFocus = true`, `handleAudioBecomingNoisy = true`) |
 | Local / SAF Files | Native filesystem paths + `rfd` + `lofty` | Storage Access Framework (`SafPickerActivity.kt` with `ACTION_OPEN_DOCUMENT` + `takePersistableUriPermission`), `track_id -> content://` persisted in `android-uris.json` |
-| JS Evaluation | `document::eval` (WebView2 `ExecuteScript`) | `crate::ui::theme::eval_js` -> JNI `WhytifyAudioBridge.evalJs` -> `WebView.evaluateJavascript` (bypasses strict CSP `'unsafe-eval'` restriction without relaxing CSP) |
+| JS Evaluation | `document::eval` (WebView2 `ExecuteScript`) | `ui::dom::Update` -> JSON -> JNI `applyDom` -> packaged fixed DOM dispatcher; restricted to the Dioxus document, with unchanged CSP |
 | Slider Touch Input | Pointer events + `get_client_rect()` | Native `<input type="range">` overlay inside `src/ui/slider.rs` |
-| Shared Playback Core | `OnceLock<Mutex<Core>>` in `controller.rs` (`thread_local!` in unit tests) | Same `OnceLock<Mutex<Core>>` (safe across Tokio/Dioxus threads) |
+| Shared Playback Core | `CoreCell(OnceLock<Mutex<Core>>)` in production and tests | Same `OnceLock<Mutex<Core>>` (safe across Tokio/Dioxus threads) |
 | TLS Roots | OS / native roots | `webpki-roots` in `src/android.rs::rustls_client_config()` |
 | Desktop-only Features | `souvlaki` SMTC, `global-hotkey`, `tray-icon`, Win32 MMDevice watcher, `yt-dlp` | Gated out cleanly with `#[cfg(not(target_os = "android"))]` |
 
@@ -39,9 +39,44 @@ Whytify is a single Rust crate supporting both Desktop (Dioxus 0.7 Desktop / Web
 
 - `src/main.rs`: Desktop `window_config` vs Android `dioxus::LaunchBuilder::mobile()`.
 - `src/app.rs`: Global CSS (`MAIN_CSS`, `FONTS_CSS`), strict `CSP`, `use_theme_sync`, `use_ambient_theme`, `use_custom_style`, `Router::<Route>`, `ToastHost`.
-- `src/android.rs`: JNI bridge (`files_dir`, `cache_dir`, `init_event_channel`, `eval_js`, `media3_*`, `pick_saf_audio`, `rustls_client_config`).
+- `src/android.rs`: JNI bridge (`files_dir`, `cache_dir`, `init_event_channel`, `apply_dom`, `media3_*`, `pick_saf_audio`, `rustls_client_config`).
 - `android/src/main/kotlin/com/suyashyadav21/whytify/poc/`:
-  - `WhytifyAudioBridge.kt`: `MediaController` lifecycle, `Player.Listener`, 250 ms position ticker, `evalJs`.
+  - `WhytifyAudioBridge.kt`: `MediaController` lifecycle, `Player.Listener`, 250 ms position ticker, scoped `applyDom`.
   - `WhytifyMediaService.kt`: `MediaSessionService` + `ExoPlayer` foreground service + notification `PendingIntent`.
   - `SafPickerActivity.kt`: `ACTION_OPEN_DOCUMENT` picker + persistable URI permission grant.
 - `scripts/build-android.ps1`: Runs `dx build --android --target aarch64-linux-android`, copies Kotlin sources & `res/raw` fixtures, patches `AndroidManifest.xml`, and runs `gradlew.bat assembleDebug`.
+
+## R2.1 ownership and synchronization
+
+- Shared Rust owns models, persistence, business rules, logical queue selection, load generations and controller decisions. `QUEUE`/`STATUS`/position signals are UI projections; they are not a second native player. Existing desktop audio and media-key adapters remain platform-gated.
+- `CoreCell` uses the same OnceLock/Mutex implementation in production and unit tests. Closures update bookkeeping only and return values before any JNI, engine call, signal notification, callback or async wait. Recursive acquisition fails immediately rather than hanging. A poisoned lock resets transient bookkeeping, advances generation/request tickets and invalidates in-flight work; subsequent explicit playback reloads the source.
+- Media3 alone owns the actual loaded item, transport state, position, AudioFocus and native MediaSession execution. Kotlin runs every controller operation/listener/ticker on the main application looper. No native queue is maintained; the PoC loads one item selected by Rust. Complete queue integration remains R2.2.
+- Core.loaded records that a load was handed to the engine, not proof of native readiness. A load carries Rust's generation, also stored in the MediaItem ID. JNI command return means queued, not acknowledged playback. State/position/error callbacks provide observed native results. Kotlin assigns monotonically increasing event sequence numbers on its looper. JNI validates input and only enqueues data; it never touches Dioxus signals or the controller.
+- The single Rust event consumer rejects stale generations, duplicate/reordered sequence numbers and repeated completion. Duration is scoped to a generation. Position may move backwards after a valid seek. Within-generation transport ordering follows the native looper; these sequence numbers are event ordering, not per-command acknowledgement IDs.
+- Pending load/play/pause/seek intent survives asynchronous connection. Stop cancels pending work, unregisters listeners, releases the controller future and stops polling. Disconnect clears stale handles and attempts one reconnect; a missing native player is recovered paused from the last observed snapshot. A surviving service is queried without replacing its item. Foreground activity/channel startup can retry a failed connection.
+- Application lifecycle callbacks keep only a weak reference to the current MainActivity. Activity destruction clears that reference while the application-context controller and service continue background playback. The bridge requests a snapshot on foreground resume, but true Activity destruction/recreation is NOT validated: device tests reproduced native runtime termination (see PROJECT_STATUS.md). These callbacks alone do not make Dioxus/Wry recreation safe. Durable service/process-death queue restoration is not implemented here.
+- JNI calls use local reference frames, a process-wide global bridge-class reference, and scoped thread attachment. The ndk_context Activity reference is borrowed, never deleted by Rust. Java exceptions from outbound calls are cleared; failed connection commands surface through native error callbacks rather than an assumed acknowledgement.
+
+## Native DOM trust boundary
+
+There is no generic native `evalJs`/Rust `eval_js` entry point. `ui::dom::Update` exposes theme, blur preset, vetted palette, customization/CSS text, and pointer capture operations. Payloads are JSON strings passed to `android/src/main/assets/whytify-dom.js`, a fixed packaged dispatcher. Dynamic CSS uses `textContent`; IDs use DOM lookup; metadata, lyrics and playback URLs never become source. Cover URLs retain the existing backend allowlist. Native code accepts only known operations and the exact packaged `http(s)://dioxus.index.html` host without custom ports/user info. It does not expose `addJavascriptInterface`. CSP is unchanged; no unsafe-eval exception is added. Other inherited Dioxus DOM helpers remain outside this native bridge.
+
+Media3 lifecycle API references: https://developer.android.com/reference/androidx/media3/session/MediaController.Listener and https://developer.android.com/reference/androidx/media3/session/MediaController.Builder . Signatures were also checked by compiling against pinned Media3 1.5.1.
+
+## Activity re-entry limitation found during R2.1
+
+The generated MainActivity uses `singleTask` after the build-script overlay so normal
+launcher/notification re-entry reuses the existing native runtime. This also clears
+activities above the root (for example a pending picker) when the root is relaunched.
+The mode follows Android's documented singleTask behavior:
+https://developer.android.com/guide/components/activities/tasks-and-back-stack#TaskLaunchModes .
+
+Forced destruction remains an open lifecycle blocker. On SM-A176B/API 37,
+`adb shell am start -f 0x10008000 -n com.suyashyadav21.whytify.poc/dev.dioxus.main.MainActivity`
+terminated playback/process during recreation; libc reported `pthread_mutex_lock
+called on a destroyed mutex`. Starting a duplicate Activity before the singleTask
+overlay also produced a native crash. Installed Dioxus 0.7.10 removes the destroyed
+window and exits its loop when the last window closes; Tao 0.34.8 releases
+ndk_context during Activity destroy. These source findings identify a runtime
+boundary to investigate, not a proven complete crash root cause. R2.1 does not patch
+vendored/runtime dependencies or claim seamless recovery from forced recreation.

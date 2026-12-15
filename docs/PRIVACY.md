@@ -1,9 +1,31 @@
 # Privacy
 
 Whytify has no account, no telemetry, no analytics, no crash reporting and no online storage.
-Your library, playlists, likes, history, settings and cached songs are files in
-`%APPDATA%\Whytify` (or the folder named by the `WHYTIFY_DATA_DIR` environment variable). They
-are never uploaded. Deleting that folder removes everything Whytify knows about you.
+On desktop, library, playlists, likes, history and settings live in `%APPDATA%\Whytify`
+(or `WHYTIFY_DATA_DIR`). Android stores data under `Context.getFilesDir()/whytify` (unless the development
+`WHYTIFY_DATA_DIR` override is set), with current backend caches below that data root; there is no desktop path fallback.
+These files are not uploaded. Android's `android-uris.json` stores only the mapping
+from local track IDs to SAF `content://` URIs. The picker retains read permission
+using Android's Storage Access Framework; it does not request broad storage access
+or change the original audio file.
+
+## Platform availability
+
+The destination inventory below includes inherited desktop functionality; listing a
+service does not mean its feature is available in the Android PoC. Android currently
+exposes the PoC screen with shared catalog/search, bundled/SAF playback and appearance
+controls. Full online playback, mobile settings and library integration remain planned.
+Desktop-only yt-dlp, Windows media overlays and desktop file watchers are not Android
+implementations. Android scrobbling credential storage is unavailable: reads return no
+credential and writes fail explicitly. No Android keystore integration is claimed.
+Spotify's inherited `spotify-auth.json` behavior is separate from scrobbling keyring
+storage; no mobile sign-in feature is enabled by R2.1.
+
+R2.1 adds no network destinations or telemetry. Native DOM updates execute only a
+packaged dispatcher with JSON data and keep the existing CSP. The WebView2 flag and
+hidden-audio policy described below apply to desktop; Android playback uses native
+Media3 and Android URI permissions. Manual tests, release benchmarking and supported
+Android API runtime coverage are tracked in `PROJECT_STATUS.md`.
 
 ## What Whytify connects to
 
