@@ -1,0 +1,625 @@
+--- a/LICENSE-APACHE
++++ b/LICENSE-APACHE
+@@ -0,0 +1,176 @@
++                              Apache License
++                        Version 2.0, January 2004
++                     http://www.apache.org/licenses/
++
++TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++1. Definitions.
++
++   "License" shall mean the terms and conditions for use, reproduction,
++   and distribution as defined by Sections 1 through 9 of this document.
++
++   "Licensor" shall mean the copyright owner or entity authorized by
++   the copyright owner that is granting the License.
++
++   "Legal Entity" shall mean the union of the acting entity and all
++   other entities that control, are controlled by, or are under common
++   control with that entity. For the purposes of this definition,
++   "control" means (i) the power, direct or indirect, to cause the
++   direction or management of such entity, whether by contract or
++   otherwise, or (ii) ownership of fifty percent (50%) or more of the
++   outstanding shares, or (iii) beneficial ownership of such entity.
++
++   "You" (or "Your") shall mean an individual or Legal Entity
++   exercising permissions granted by this License.
++
++   "Source" form shall mean the preferred form for making modifications,
++   including but not limited to software source code, documentation
++   source, and configuration files.
++
++   "Object" form shall mean any form resulting from mechanical
++   transformation or translation of a Source form, including but
++   not limited to compiled object code, generated documentation,
++   and conversions to other media types.
++
++   "Work" shall mean the work of authorship, whether in Source or
++   Object form, made available under the License, as indicated by a
++   copyright notice that is included in or attached to the work
++   (an example is provided in the Appendix below).
++
++   "Derivative Works" shall mean any work, whether in Source or Object
++   form, that is based on (or derived from) the Work and for which the
++   editorial revisions, annotations, elaborations, or other modifications
++   represent, as a whole, an original work of authorship. For the purposes
++   of this License, Derivative Works shall not include works that remain
++   separable from, or merely link (or bind by name) to the interfaces of,
++   the Work and Derivative Works thereof.
++
++   "Contribution" shall mean any work of authorship, including
++   the original version of the Work and any modifications or additions
++   to that Work or Derivative Works thereof, that is intentionally
++   submitted to Licensor for inclusion in the Work by the copyright owner
++   or by an individual or Legal Entity authorized to submit on behalf of
++   the copyright owner. For the purposes of this definition, "submitted"
++   means any form of electronic, verbal, or written communication sent
++   to the Licensor or its representatives, including but not limited to
++   communication on electronic mailing lists, source code control systems,
++   and issue tracking systems that are managed by, or on behalf of, the
++   Licensor for the purpose of discussing and improving the Work, but
++   excluding communication that is conspicuously marked or otherwise
++   designated in writing by the copyright owner as "Not a Contribution."
++
++   "Contributor" shall mean Licensor and any individual or Legal Entity
++   on behalf of whom a Contribution has been received by Licensor and
++   subsequently incorporated within the Work.
++
++2. Grant of Copyright License. Subject to the terms and conditions of
++   this License, each Contributor hereby grants to You a perpetual,
++   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++   copyright license to reproduce, prepare Derivative Works of,
++   publicly display, publicly perform, sublicense, and distribute the
++   Work and such Derivative Works in Source or Object form.
++
++3. Grant of Patent License. Subject to the terms and conditions of
++   this License, each Contributor hereby grants to You a perpetual,
++   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++   (except as stated in this section) patent license to make, have made,
++   use, offer to sell, sell, import, and otherwise transfer the Work,
++   where such license applies only to those patent claims licensable
++   by such Contributor that are necessarily infringed by their
++   Contribution(s) alone or by combination of their Contribution(s)
++   with the Work to which such Contribution(s) was submitted. If You
++   institute patent litigation against any entity (including a
++   cross-claim or counterclaim in a lawsuit) alleging that the Work
++   or a Contribution incorporated within the Work constitutes direct
++   or contributory patent infringement, then any patent licenses
++   granted to You under this License for that Work shall terminate
++   as of the date such litigation is filed.
++
++4. Redistribution. You may reproduce and distribute copies of the
++   Work or Derivative Works thereof in any medium, with or without
++   modifications, and in Source or Object form, provided that You
++   meet the following conditions:
++
++   (a) You must give any other recipients of the Work or
++       Derivative Works a copy of this License; and
++
++   (b) You must cause any modified files to carry prominent notices
++       stating that You changed the files; and
++
++   (c) You must retain, in the Source form of any Derivative Works
++       that You distribute, all copyright, patent, trademark, and
++       attribution notices from the Source form of the Work,
++       excluding those notices that do not pertain to any part of
++       the Derivative Works; and
++
++   (d) If the Work includes a "NOTICE" text file as part of its
++       distribution, then any Derivative Works that You distribute must
++       include a readable copy of the attribution notices contained
++       within such NOTICE file, excluding those notices that do not
++       pertain to any part of the Derivative Works, in at least one
++       of the following places: within a NOTICE text file distributed
++       as part of the Derivative Works; within the Source form or
++       documentation, if provided along with the Derivative Works; or,
++       within a display generated by the Derivative Works, if and
++       wherever such third-party notices normally appear. The contents
++       of the NOTICE file are for informational purposes only and
++       do not modify the License. You may add Your own attribution
++       notices within Derivative Works that You distribute, alongside
++       or as an addendum to the NOTICE text from the Work, provided
++       that such additional attribution notices cannot be construed
++       as modifying the License.
++
++   You may add Your own copyright statement to Your modifications and
++   may provide additional or different license terms and conditions
++   for use, reproduction, or distribution of Your modifications, or
++   for any such Derivative Works as a whole, provided Your use,
++   reproduction, and distribution of the Work otherwise complies with
++   the conditions stated in this License.
++
++5. Submission of Contributions. Unless You explicitly state otherwise,
++   any Contribution intentionally submitted for inclusion in the Work
++   by You to the Licensor shall be under the terms and conditions of
++   this License, without any additional terms or conditions.
++   Notwithstanding the above, nothing herein shall supersede or modify
++   the terms of any separate license agreement you may have executed
++   with Licensor regarding such Contributions.
++
++6. Trademarks. This License does not grant permission to use the trade
++   names, trademarks, service marks, or product names of the Licensor,
++   except as required for reasonable and customary use in describing the
++   origin of the Work and reproducing the content of the NOTICE file.
++
++7. Disclaimer of Warranty. Unless required by applicable law or
++   agreed to in writing, Licensor provides the Work (and each
++   Contributor provides its Contributions) on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++   implied, including, without limitation, any warranties or conditions
++   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++   PARTICULAR PURPOSE. You are solely responsible for determining the
++   appropriateness of using or redistributing the Work and assume any
++   risks associated with Your exercise of permissions under this License.
++
++8. Limitation of Liability. In no event and under no legal theory,
++   whether in tort (including negligence), contract, or otherwise,
++   unless required by applicable law (such as deliberate and grossly
++   negligent acts) or agreed to in writing, shall any Contributor be
++   liable to You for damages, including any direct, indirect, special,
++   incidental, or consequential damages of any character arising as a
++   result of this License or out of the use or inability to use the
++   Work (including but not limited to damages for loss of goodwill,
++   work stoppage, computer failure or malfunction, or any and all
++   other commercial damages or losses), even if such Contributor
++   has been advised of the possibility of such damages.
++
++9. Accepting Warranty or Additional Liability. While redistributing
++   the Work or Derivative Works thereof, You may choose to offer,
++   and charge a fee for, acceptance of support, warranty, indemnity,
++   or other liability obligations and/or rights consistent with this
++   License. However, in accepting such obligations, You may act only
++   on Your own behalf and on Your sole responsibility, not on behalf
++   of any other Contributor, and only if You agree to indemnify,
++   defend, and hold each Contributor harmless for any liability
++   incurred by, or claims asserted against, such Contributor by reason
++   of your accepting any such warranty or additional liability.
++
++END OF TERMS AND CONDITIONS
+--- a/LICENSE-MIT
++++ b/LICENSE-MIT
+@@ -0,0 +1,23 @@
++Permission is hereby granted, free of charge, to any
++person obtaining a copy of this software and associated
++documentation files (the "Software"), to deal in the
++Software without restriction, including without
++limitation the rights to use, copy, modify, merge,
++publish, distribute, sublicense, and/or sell copies of
++the Software, and to permit persons to whom the Software
++is furnished to do so, subject to the following
++conditions:
++
++The above copyright notice and this permission notice
++shall be included in all copies or substantial portions
++of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
++ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
++TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
++PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
++SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
++CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
++OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
++IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
++DEALINGS IN THE SOFTWARE.
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -220,10 +220,16 @@
+     }
+ 
+     pub fn window_destroyed(&mut self, id: WindowId) {
+-        self.webviews.remove(&id);
+-
+-        if self.exit_on_last_window_close && self.webviews.is_empty() {
+-            self.control_flow = ControlFlow::Exit
++        #[cfg(target_os = "android")]
++        {
++            let _ = id; /* Wry disposes the Java attachment; the VirtualDom survives. */
++        }
++        #[cfg(not(target_os = "android"))]
++        {
++            self.webviews.remove(&id);
++            if self.exit_on_last_window_close && self.webviews.is_empty() {
++                self.control_flow = ControlFlow::Exit
++            }
+         }
+     }
+ 
+@@ -288,11 +294,20 @@
+     ///
+     /// Let's rebuild it and then start polling it
+     pub fn handle_initialize_msg(&mut self, id: WindowId) {
+-        let view = self.webviews.get_mut(&id).unwrap();
+-
+-        view.edits
+-            .wry_queue
+-            .with_mutation_state_mut(|f| view.dom.rebuild(f));
++        let Some(view) = self.webviews.get_mut(&id) else {
++            return;
++        };
++        #[cfg(target_os = "android")]
++        let _lock = crate::android_sync_lock::android_runtime_lock();
++        #[cfg(target_os = "android")]
++        view.edits.wry_queue.begin_document();
++
++        view.edits.wry_queue.with_mutation_state_mut(|f| {
++            #[cfg(target_os = "android")]
++            view.dom.remount_in_empty_renderer(f);
++            #[cfg(not(target_os = "android"))]
++            view.dom.rebuild(f);
++        });
+ 
+         view.edits.wry_queue.send_edits();
+ 
+--- a/src/assets.rs
++++ b/src/assets.rs
+@@ -23,6 +23,8 @@
+     }
+ 
+     pub fn has_handler(&self, name: &str) -> bool {
++        #[cfg(target_os = "android")]
++        let _lock = crate::android_sync_lock::android_runtime_lock();
+         self.handlers.borrow().contains_key(name)
+     }
+ 
+@@ -32,13 +34,17 @@
+         request: AssetRequest,
+         responder: RequestAsyncResponder,
+     ) {
+-        if let Some(handler) = self.handlers.borrow().get(name) {
+-            // Avoid handler being already borrowed on android
+-            #[cfg(target_os = "android")]
+-            let _lock = crate::android_sync_lock::android_runtime_lock();
+-
+-            // And run the handler in the scope of the component that created it
+-            handler.f.call((request, responder));
++        // The registry is shared with Android request workers. Borrow only under
++        // the runtime lock, and release the RefCell borrow before invoking user code.
++        #[cfg(target_os = "android")]
++        let _lock = crate::android_sync_lock::android_runtime_lock();
++        let handler = self
++            .handlers
++            .borrow()
++            .get(name)
++            .map(|handler| handler.f.clone());
++        if let Some(handler) = handler {
++            handler.call((request, responder));
+         }
+     }
+ 
+--- a/src/edits.rs
++++ b/src/edits.rs
+@@ -51,6 +51,25 @@
+         callback(&mut inner.mutation_state)
+     }
+ 
++    #[cfg(target_os = "android")]
++    pub(crate) fn reset_for_document(&self) {
++        let mut inner = self.inner.borrow_mut();
++        inner.edits_in_progress = None;
++        inner.mutation_state = MutationState::default();
++        inner.document_ready = false;
++        let id = inner.location.webview_id;
++        let retired = inner.websocket.connections.write().unwrap().remove(&id);
++        drop(inner);
++        if let Some(WebviewConnectionState::Connected { shutdown, .. }) = retired {
++            let _ = shutdown.shutdown(std::net::Shutdown::Both);
++        }
++    }
++
++    #[cfg(target_os = "android")]
++    pub(crate) fn begin_document(&self) {
++        self.inner.borrow_mut().document_ready = true;
++    }
++
+     /// Send a list of mutations to the webview
+     pub(crate) fn send_edits(&self) {
+         let mut myself = self.inner.borrow_mut();
+@@ -66,6 +85,10 @@
+         cx: &mut std::task::Context<'_>,
+     ) -> std::task::Poll<()> {
+         let mut self_mut = self.inner.borrow_mut();
++        #[cfg(target_os = "android")]
++        if !self_mut.document_ready {
++            return std::task::Poll::Pending;
++        }
+         if let Some(receiver) = self_mut.edits_in_progress.as_mut() {
+             receiver.poll_unpin(cx).map(|_| ())
+         } else {
+@@ -120,6 +143,8 @@
+     server_location_changed: Arc<Notify>,
+     server_location_changed_future: Pin<Box<dyn Future<Output = ()>>>,
+     mutation_state: MutationState,
++    #[cfg(target_os = "android")]
++    document_ready: bool,
+ }
+ 
+ /// The location of a webview websocket connection. This is used to identify the webview and the port it is connected to.
+@@ -301,6 +326,9 @@
+         let (edits_outgoing, edits_incoming_rx) = std::sync::mpsc::channel::<MsgPair>();
+ 
+         let connections_ = connections.clone();
++        let connection_token = Arc::new(());
++        let token = connection_token.clone();
++        let shutdown = websocket.get_ref().try_clone().expect("clone edit socket");
+         // Spawn a task to handle the websocket connection
+         std::thread::spawn(move || {
+             let mut queued_message = None;
+@@ -341,10 +369,11 @@
+             if let Some(msg) = queued_message {
+                 connection.add_message_pair(msg);
+             }
+-            connections_
+-                .write()
+-                .unwrap()
+-                .insert(location.webview_id, connection);
++            let mut slots = connections_.write().unwrap();
++            let owns_slot = matches!(slots.get(&location.webview_id), Some(WebviewConnectionState::Connected { token: current, .. }) if Arc::ptr_eq(current, &token));
++            if owns_slot {
++                slots.insert(location.webview_id, connection);
++            }
+         });
+ 
+         let mut connections = connections.write().unwrap();
+@@ -358,12 +387,8 @@
+ 
+             // If the webview was already connected, never send edits from the old connection to
+             // the new connection. This should never happen
+-            Some(WebviewConnectionState::Connected { .. }) => {
+-                tracing::error!(
+-                    "Webview {} was already connected. Rejecting new connection.",
+-                    location.webview_id
+-                );
+-                return;
++            Some(WebviewConnectionState::Connected { shutdown, .. }) => {
++                let _ = shutdown.shutdown(std::net::Shutdown::Both);
+             }
+ 
+             None => {}
+@@ -371,7 +396,11 @@
+ 
+         connections.insert(
+             location.webview_id,
+-            WebviewConnectionState::Connected { edits_outgoing },
++            WebviewConnectionState::Connected {
++                edits_outgoing,
++                shutdown,
++                token: connection_token,
++            },
+         );
+     }
+ 
+@@ -389,6 +418,8 @@
+                 websocket: self.clone(),
+                 edits_in_progress: None,
+                 mutation_state: MutationState::default(),
++                #[cfg(target_os = "android")]
++                document_ready: false,
+             })),
+         }
+     }
+@@ -408,6 +439,8 @@
+     },
+     Connected {
+         edits_outgoing: std::sync::mpsc::Sender<MsgPair>,
++        shutdown: TcpStream,
++        token: Arc<()>,
+     },
+ }
+ 
+@@ -439,7 +472,7 @@
+             WebviewConnectionState::Pending { pending: queue } => {
+                 queue.push_back(pair);
+             }
+-            WebviewConnectionState::Connected { edits_outgoing } => {
++            WebviewConnectionState::Connected { edits_outgoing, .. } => {
+                 _ = edits_outgoing.send(pair);
+             }
+         }
+--- a/src/ipc.rs
++++ b/src/ipc.rs
+@@ -50,6 +50,9 @@
+ /// This needs to be serializable across the JS boundary, so the method names and structs are sensitive.
+ #[derive(Deserialize, Serialize, Debug, Clone)]
+ pub struct IpcMessage {
++    #[cfg(target_os = "android")]
++    #[serde(skip)]
++    pub(crate) generation: u64,
+     method: String,
+     params: serde_json::Value,
+ }
+--- a/src/launch.rs
++++ b/src/launch.rs
+@@ -89,13 +89,21 @@
+                     }
+                 }
+ 
+-                UserWindowEvent::Ipc { id, msg } => match msg.method() {
+-                    IpcMethod::Initialize => app.handle_initialize_msg(id),
+-                    IpcMethod::UserEvent => {}
+-                    IpcMethod::Query => app.handle_query_msg(msg, id),
+-                    IpcMethod::BrowserOpen => app.handle_browser_open(msg),
+-                    IpcMethod::Other(_) => {}
+-                },
++                UserWindowEvent::Ipc { id, msg } => {
++                    #[cfg(target_os = "android")]
++                    if msg.generation == 0
++                        || msg.generation != tao::platform::android::prelude::activity_generation()
++                    {
++                        return;
++                    }
++                    match msg.method() {
++                        IpcMethod::Initialize => app.handle_initialize_msg(id),
++                        IpcMethod::UserEvent => {}
++                        IpcMethod::Query => app.handle_query_msg(msg, id),
++                        IpcMethod::BrowserOpen => app.handle_browser_open(msg),
++                        IpcMethod::Other(_) => {}
++                    }
++                }
+             },
+             _ => {}
+         }
+--- a/src/protocol.rs
++++ b/src/protocol.rs
+@@ -35,7 +35,7 @@
+ /// - If that doesn't match, tries to serve a file from the filesystem
+ pub(super) fn desktop_handler(
+     request: Request<Vec<u8>>,
+-    asset_handlers: AssetHandlerRegistry,
++    asset_handlers: &AssetHandlerRegistry,
+     responder: RequestAsyncResponder,
+     edit_state: &WebviewEdits,
+     custom_head: Option<String>,
+@@ -112,6 +112,27 @@
+     if request.uri().path() != "/" {
+         return None;
+     }
++
++    #[cfg(target_os = "android")]
++    let _lock = crate::android_sync_lock::android_runtime_lock();
++    #[cfg(target_os = "android")]
++    if request
++        .headers()
++        .get("wry-attachment")
++        .and_then(|v| v.to_str().ok())
++        .and_then(|v| v.parse::<u64>().ok())
++        != Some(tao::platform::android::prelude::activity_generation())
++    {
++        return Some(
++            Response::builder()
++                .status(StatusCode::GONE)
++                .body(Vec::new())
++                .unwrap(),
++        );
++    }
++
++    #[cfg(target_os = "android")]
++    edit_state.wry_queue.reset_for_document();
+ 
+     // Load a custom index file if provided
+     let mut index = custom_index.unwrap_or_else(|| DEFAULT_INDEX.to_string());
+--- a/src/webview.rs
++++ b/src/webview.rs
+@@ -15,7 +15,7 @@
+ use dioxus_hooks::to_owned;
+ use dioxus_html::{FileData, FormValue, HtmlEvent, PlatformEventData, SerializedFileData};
+ use futures_util::{pin_mut, FutureExt};
+-use std::sync::{atomic::AtomicBool, Arc};
++use std::sync::{atomic::AtomicU64, Arc};
+ use std::{cell::OnceCell, time::Duration};
+ use std::{rc::Rc, task::Waker};
+ use wry::{DragDropEvent, RequestAsyncResponder, WebContext, WebViewBuilder, WebViewId};
+@@ -80,6 +80,16 @@
+                 // we need to wait for the mutex lock to let us munge the main thread..
+                 #[cfg(target_os = "android")]
+                 let _lock = crate::android_sync_lock::android_runtime_lock();
++                #[cfg(target_os = "android")]
++                if request
++                    .headers()
++                    .get("wry-attachment")
++                    .and_then(|v| v.to_str().ok())
++                    .and_then(|v| v.parse::<u64>().ok())
++                    != Some(tao::platform::android::prelude::activity_generation())
++                {
++                    return serde_json::to_vec(&SynchronousEventResponse::new(false));
++                }
+                 self.handle_html_event(event)
+             }
+             Err(err) => {
+@@ -294,7 +304,7 @@
+ 
+                 protocol::desktop_handler(
+                     request,
+-                    asset_handlers.clone(),
++                    &asset_handlers,
+                     responder,
+                     &edits,
+                     custom_head.clone(),
+@@ -310,8 +320,21 @@
+             to_owned![shared.proxy];
+             move |payload: wry::http::Request<String>| {
+                 // defer the event to the main thread
++                #[cfg(target_os = "android")]
++                let generation = payload
++                    .headers()
++                    .get("wry-attachment")
++                    .and_then(|v| v.to_str().ok())
++                    .and_then(|v| v.parse::<u64>().ok())
++                    .unwrap_or(0);
+                 let body = payload.into_body();
+-                if let Ok(msg) = serde_json::from_str(&body) {
++                if let Ok(mut msg) = serde_json::from_str::<crate::ipc::IpcMessage>(&body) {
++                    #[cfg(target_os = "android")]
++                    {
++                        msg.generation = generation;
++                    }
++                    #[cfg(not(target_os = "android"))]
++                    let _ = &mut msg;
+                     _ = proxy.send_event(UserWindowEvent::Ipc { id: window_id, msg });
+                 }
+             }
+@@ -354,7 +377,7 @@
+         };
+ 
+         let navigation_handler = cfg.navigation_handler.take();
+-        let page_loaded = AtomicBool::new(false);
++        let page_loaded = AtomicU64::new(0);
+ 
+         let mut webview = WebViewBuilder::new_with_web_context(&mut web_context)
+             .with_bounds(wry::Rect {
+@@ -374,8 +397,13 @@
+                     || var.starts_with("https://dioxus.")
+                 {
+                     // After the page has loaded once, don't allow any more navigation
+-                    let page_loaded = page_loaded.swap(true, std::sync::atomic::Ordering::SeqCst);
+-                    return !page_loaded;
++                    #[cfg(target_os = "android")]
++                    let generation = tao::platform::android::prelude::activity_generation();
++                    #[cfg(not(target_os = "android"))]
++                    let generation = 1;
++                    return generation != 0
++                        && page_loaded.swap(generation, std::sync::atomic::Ordering::SeqCst)
++                            != generation;
+                 }
+ 
+                 // External links always open somewhere else. Prevents the webview from navigating
+@@ -546,21 +574,23 @@
+             // find the socket has been closed, we create a new socket and send it to
+             // the webview to continue on
+             // https://github.com/DioxusLabs/dioxus/issues/4374
+-            if self
+-                .edits
+-                .wry_queue
+-                .poll_new_edits_location(&mut cx)
+-                .is_ready()
+-            {
+-                _ = self.desktop_context.webview.evaluate_script(&format!(
+-                    "window.interpreter.waitForRequest(\"{edits_path}\", \"{expected_key}\");",
+-                    edits_path = self.edits.wry_queue.edits_path(),
+-                    expected_key = self.edits.wry_queue.required_server_key()
+-                ));
+-            }
+-
+-            // If we're waiting for a render, wait for it to finish before we continue
+-            let edits_flushed_poll = self.edits.wry_queue.poll_edits_flushed(&mut cx);
++            let (new_location, edits_flushed_poll) = {
++                #[cfg(target_os = "android")]
++                let _lock = crate::android_sync_lock::android_runtime_lock();
++                let queue = &self.edits.wry_queue;
++                let location = queue.poll_new_edits_location(&mut cx).is_ready().then(|| {
++                    format!(
++                        "window.interpreter.waitForRequest(\"{edits_path}\", \"{expected_key}\");",
++                        edits_path = queue.edits_path(),
++                        expected_key = queue.required_server_key()
++                    )
++                });
++                (location, queue.poll_edits_flushed(&mut cx))
++            };
++            if let Some(script) = new_location {
++                // Never hold the runtime lock across a JNI operation.
++                _ = self.desktop_context.webview.evaluate_script(&script);
++            }
+             if edits_flushed_poll.is_pending() {
+                 return;
+             }

@@ -1,0 +1,184 @@
+--- a/src/platform_impl/android/ndk_glue.rs
++++ b/src/platform_impl/android/ndk_glue.rs
+@@ -119,13 +119,32 @@
+   }
+ }
+ 
+-static WINDOW_MANAGER: StaticCell<Option<GlobalRef>> = StaticCell(RefCell::new(None));
++// Whytify pinned Android host: application lifetime is independent of Activity lifetime.
++// This owned application reference makes ndk_context safe for worker-thread asset loads.
++static ACTIVITY_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
++/// Current attached Android Activity generation (zero when detached).
++pub fn activity_generation() -> u64 {
++  ACTIVITY_GENERATION.load(std::sync::atomic::Ordering::Acquire)
++}
++
++static APPLICATION: OnceCell<GlobalRef> = OnceCell::new();
++static CURRENT_ACTIVITY: StaticCell<Option<jni::objects::WeakRef>> = StaticCell(RefCell::new(None));
++
++fn is_current_activity(env: &JNIEnv, object: &JObject) -> bool {
++  let weak = CURRENT_ACTIVITY.borrow().clone();
++  weak
++    .and_then(|weak| weak.upgrade_local(env).ok().flatten())
++    .is_some_and(|current| env.is_same_object(current, object).unwrap_or(false))
++}
++
++static WINDOW_MANAGER: Lazy<Mutex<Option<GlobalRef>>> = Lazy::new(|| Mutex::new(None));
+ static INPUT_QUEUE: Lazy<RwLock<Option<InputQueue>>> = Lazy::new(|| Default::default());
+ static CONTENT_RECT: Lazy<RwLock<Rect>> = Lazy::new(|| Default::default());
+ static LOOPER: Lazy<Mutex<Option<ForeignLooper>>> = Lazy::new(|| Default::default());
+ 
+-pub fn window_manager() -> std::cell::Ref<'static, Option<GlobalRef>> {
+-  WINDOW_MANAGER.0.borrow()
++pub fn window_manager() -> Option<GlobalRef> {
++  WINDOW_MANAGER.lock().unwrap().clone()
+ }
+ 
+ pub fn input_queue() -> RwLockReadGuard<'static, Option<InputQueue>> {
+@@ -213,17 +232,47 @@
+     .l()
+     .unwrap();
+   let window_manager = env.new_global_ref(window_manager).unwrap();
+-  WINDOW_MANAGER.replace(Some(window_manager));
++  *WINDOW_MANAGER.lock().unwrap() = Some(window_manager);
++  let first = APPLICATION.get().is_none();
++  if first {
++    let app = env
++      .call_method(
++        &jobject,
++        "getApplicationContext",
++        "()Landroid/content/Context;",
++        &[],
++      )
++      .unwrap()
++      .l()
++      .unwrap();
++    let app = env.new_global_ref(app).unwrap();
++    let vm = env.get_java_vm().unwrap();
++    // The assertion in ndk-context is preserved. This is the sole initialization.
++    ndk_context::initialize_android_context(
++      vm.get_java_vm_pointer().cast(),
++      app.as_obj().as_raw().cast(),
++    );
++    APPLICATION
++      .set(app)
++      .expect("application context initialized once");
++  }
++  *CURRENT_ACTIVITY.borrow_mut() = env.new_weak_ref(&jobject).unwrap();
++  let generation = env
++    .call_method(&jobject, "getHostGeneration", "()J", &[])
++    .unwrap()
++    .j()
++    .unwrap();
++  ACTIVITY_GENERATION.store(generation as u64, std::sync::atomic::Ordering::Release);
+   let activity = env.new_global_ref(jobject).unwrap();
+   let vm = env.get_java_vm().unwrap();
+   let env = vm.attach_current_thread_as_daemon().unwrap();
+-  ndk_context::initialize_android_context(
+-    vm.get_java_vm_pointer() as *mut _,
+-    activity.as_obj().as_raw() as *mut _,
+-  );
+ 
+   let looper = ThreadLooper::for_thread().unwrap();
+   setup(PACKAGE.get().unwrap(), env, &looper, activity);
++  if !first {
++    // Wry reattaches a fresh WebView to the existing process runtime.
++    return;
++  }
+ 
+   let logpipe = {
+     let mut logpipe: [RawFd; 2] = Default::default();
+@@ -284,15 +333,22 @@
+     .unwrap();
+ }
+ 
+-pub unsafe fn resume(_: JNIEnv, _: JClass, _: JObject) {
+-  wake(Event::Resume);
+-}
+-
+-pub unsafe fn pause(_: JNIEnv, _: JClass, _: JObject) {
+-  wake(Event::Pause);
+-}
+-
+-pub unsafe fn focus(_: JNIEnv, _: JClass, has_focus: libc::c_int) {
++pub unsafe fn resume(env: JNIEnv, caller: JClass, _: JObject) {
++  if is_current_activity(&env, &caller) {
++    wake(Event::Resume);
++  }
++}
++
++pub unsafe fn pause(env: JNIEnv, caller: JClass, _: JObject) {
++  if is_current_activity(&env, &caller) {
++    wake(Event::Pause);
++  }
++}
++
++pub unsafe fn focus(env: JNIEnv, caller: JClass, has_focus: libc::c_int) {
++  if !is_current_activity(&env, &caller) {
++    return;
++  }
+   let event = if has_focus == 0 {
+     Event::WindowLostFocus
+   } else {
+@@ -301,30 +357,43 @@
+   wake(event);
+ }
+ 
+-pub unsafe fn start(_: JNIEnv, _: JClass, _: JObject) {
+-  wake(Event::Start);
+-}
+-
+-pub unsafe fn stop(_: JNIEnv, _: JClass, _: JObject) {
+-  wake(Event::Stop);
++pub unsafe fn start(env: JNIEnv, caller: JClass, _: JObject) {
++  if is_current_activity(&env, &caller) {
++    wake(Event::Start);
++  }
++}
++
++pub unsafe fn stop(env: JNIEnv, caller: JClass, _: JObject) {
++  if is_current_activity(&env, &caller) {
++    wake(Event::Stop);
++  }
+ }
+ 
+ ///////////////////////////////////////////////
+ // Events below are not used by event loop yet.
+ ///////////////////////////////////////////////
+ 
+-pub unsafe fn save(_: JNIEnv, _: JClass, _: JObject) {
+-  wake(Event::SaveInstanceState);
+-}
+-
+-pub unsafe fn destroy(_: JNIEnv, _: JClass, _: JObject) {
++pub unsafe fn save(env: JNIEnv, caller: JClass, _: JObject) {
++  if is_current_activity(&env, &caller) {
++    wake(Event::SaveInstanceState);
++  }
++}
++
++pub unsafe fn destroy(env: JNIEnv, caller: JClass, _: JObject) {
++  if !is_current_activity(&env, &caller) {
++    return;
++  }
++  CURRENT_ACTIVITY.take();
++  ACTIVITY_GENERATION.store(0, std::sync::atomic::Ordering::Release);
++  WINDOW_MANAGER.lock().unwrap().take();
++  // Only the Activity detaches. The process context and event loop remain alive.
+   wake(Event::Destroy);
+-  ndk_context::release_android_context();
+-  WINDOW_MANAGER.take();
+-}
+-
+-pub unsafe fn memory(_: JNIEnv, _: JClass, _: JObject) {
+-  wake(Event::LowMemory);
++}
++
++pub unsafe fn memory(env: JNIEnv, caller: JClass, _: JObject) {
++  if is_current_activity(&env, &caller) {
++    wake(Event::LowMemory);
++  }
+ }
+ 
+ /*

@@ -12,6 +12,12 @@ readme = "README.md"
 keywords = ["music", "player", "desktop", "dioxus", "youtube-music"]
 categories = ["multimedia::audio", "gui"]
 
+[patch.crates-io]
+dioxus-core = { path = "vendor/dioxus-core-0.7.10" }
+tao = { path = "vendor/tao-0.34.8" }
+wry = { path = "vendor/wry-0.53.5" }
+dioxus-desktop = { path = "vendor/dioxus-desktop-0.7.10" }
+
 [dependencies]
 dioxus = { version = "0.7", features = ["router"] }
 serde = { version = "1", features = ["derive"] }
