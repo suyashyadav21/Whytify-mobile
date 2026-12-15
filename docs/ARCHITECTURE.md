@@ -54,8 +54,8 @@ Whytify is a single Rust crate supporting both Desktop (Dioxus 0.7 Desktop / Web
 - Core.loaded records that a load was handed to the engine, not proof of native readiness. A load carries Rust's generation, also stored in the MediaItem ID. JNI command return means queued, not acknowledged playback. State/position/error callbacks provide observed native results. Kotlin assigns monotonically increasing event sequence numbers on its looper. JNI validates input and only enqueues data; it never touches Dioxus signals or the controller.
 - The single Rust event consumer rejects stale generations, duplicate/reordered sequence numbers and repeated completion. Duration is scoped to a generation. Position may move backwards after a valid seek. Within-generation transport ordering follows the native looper; these sequence numbers are event ordering, not per-command acknowledgement IDs.
 - Pending load/play/pause/seek intent survives asynchronous connection. Stop cancels pending work, unregisters listeners, releases the controller future and stops polling. Disconnect clears stale handles and attempts one reconnect; a missing native player is recovered paused from the last observed snapshot. A surviving service is queried without replacing its item. Foreground activity/channel startup can retry a failed connection.
-- Application lifecycle callbacks keep only a weak reference to the current MainActivity. Activity destruction clears that reference while the application-context controller and service continue background playback. The bridge requests a snapshot on foreground resume, but true Activity destruction/recreation is NOT validated: device tests reproduced native runtime termination (see PROJECT_STATUS.md). These callbacks alone do not make Dioxus/Wry recreation safe. Durable service/process-death queue restoration is not implemented here.
-- JNI calls use local reference frames, a process-wide global bridge-class reference, and scoped thread attachment. The ndk_context Activity reference is borrowed, never deleted by Rust. Java exceptions from outbound calls are cleared; failed connection commands surface through native error callbacks rather than an assumed acknowledgement.
+- Application lifecycle callbacks keep only a weak reference to the current MainActivity. Activity destruction clears that reference while the application-context controller and service continue background playback. The bridge requests a snapshot on foreground resume. R2.1.2 supplies the pinned native-host detach/reattach path described below. Activity recreation and a controlled real service loss are verified on SM-A176B/API 37; durable process-death queue restoration is not implemented here.
+- JNI calls use local reference frames, a process-wide global bridge-class reference, and scoped thread attachment. Tao owns a process-lifetime Application GlobalRef for ndk_context; callers borrow that application context, never an Activity pointer. Java exceptions from outbound calls are cleared; failed connection commands surface through native error callbacks rather than an assumed acknowledgement.
 
 ## Native DOM trust boundary
 
@@ -63,25 +63,50 @@ There is no generic native `evalJs`/Rust `eval_js` entry point. `ui::dom::Update
 
 Media3 lifecycle API references: https://developer.android.com/reference/androidx/media3/session/MediaController.Listener and https://developer.android.com/reference/androidx/media3/session/MediaController.Builder . Signatures were also checked by compiling against pinned Media3 1.5.1.
 
-## Activity re-entry limitation found during R2.1
+## R2.1.2 native host lifetime
 
-The generated MainActivity uses `singleTask` after the build-script overlay so normal
-launcher/notification re-entry reuses the existing native runtime. This also clears
-activities above the root (for example a pending picker) when the root is relaunched.
-The mode follows Android's documented singleTask behavior:
-https://developer.android.com/guide/components/activities/tasks-and-back-stack#TaskLaunchModes .
+The approved host patch retains Tao 0.34.8, Wry 0.53.5 and Dioxus 0.7.10.
+Four repository-owned Cargo patches are documented in [NATIVE_HOST_PATCHES.md](NATIVE_HOST_PATCHES.md).
+The ndk-context 0.1.1 initialization assertion remains intact and its crate is unchanged.
 
-Forced destruction remains an open lifecycle blocker. On SM-A176B/API 37,
-`adb shell am start -f 0x10008000 -n com.suyashyadav21.whytify.poc/dev.dioxus.main.MainActivity`
-terminated playback/process during recreation; libc reported `pthread_mutex_lock
-called on a destroyed mutex`. Starting a duplicate Activity before the singleTask
-overlay also produced a native crash. Installed Dioxus 0.7.10 removes the destroyed
-window and exits its loop when the last window closes; Tao 0.34.8 releases
-ndk_context during Activity destroy. These source findings identify a runtime
-boundary to investigate, not a proven complete crash root cause. R2.1 does not patch
-vendored/runtime dependencies or claim seamless recovery from forced recreation.
+- **Process:** one owned Application GlobalRef, JavaVM, native main/event loop,
+  Tokio runtime, VirtualDom, edit server and application-context MediaController.
+  Tao initializes ndk_context and starts native main only on the first Activity.
+  Asset loading uses the owned Application context for the entire process.
+- **Attachment:** each Activity receives a monotonically increasing generation and
+  a fresh WebView/WebChromeClient. Tao tracks current Activity identity weakly;
+  window-manager references are cloned under a mutex and used after releasing it.
+  Activity destruction does not destroy the process runtime or Media3 service.
+- **Disposal:** Wry detaches synchronously on Android's main looper, removes the
+  IPC interface and parent view, stops/destroys the WebView, clears the chrome
+  client and eval callbacks, and releases its Activity/view GlobalRefs. Its pipe
+  stores only Application context while detached. A late destroy from an older
+  Activity cannot detach its replacement. No Activity is permanently retained.
+- **Reattachment:** cached native view configuration creates the new WebView.
+  The initial packaged navigation is permitted once per attachment. Serving the
+  new index retires the old edit socket and discards old document mutations.
+  Initialize remounts the existing Dioxus tree into the empty renderer using the
+  existing suspense detach/create machinery; component hooks, tasks, callbacks
+  and scopes survive. It does not repeatedly call the initial VirtualDom rebuild.
+- **Callbacks:** Java view/client/IPC callbacks reject retired generations. Native
+  request/IPC origins carry their attachment generation; queued Dioxus IPC and
+  synchronous DOM events check it again before dispatch. Edit-socket cleanup uses
+  connection identity so an old worker cannot overwrite a replacement socket.
+  Wry callback-registry locks and UI pipe borrows are released before callbacks/JNI.
+  Dioxus request workers borrow the asset registry without cloning its Rc; registry
+  access and browser-edit mutation use the existing Android runtime synchronization.
+- **Playback:** the current Activity is explicitly registered through a weak
+  reference. The controller remains connected across UI recreation and sends its
+  observed snapshot to the recreated UI. Scoped JSON appearance operations are
+  replayed after page load. A real service/session loss performs one delayed
+  reconnect and restores the last observed item/position paused. User play resumes
+  the replacement service. Complete queue/durable process-death recovery is R2.2+.
+- **Termination:** normal Activity exit may leave the process available for
+  reattachment. Genuine process death releases process resources through Android;
+  the next cold start creates a new runtime. No SIGABRT/JNI error suppression,
+  configuration-change override, AudioFocus change or CSP relaxation is used.
 
-R2.1.1 follow-up: fresh tombstones now identify duplicate context initialization
-and a stale JNI context in asset loading when process exit is disabled. See
-`R2_1_1_ACTIVITY_INVESTIGATION.md` for evidence and the proposed lifecycle change;
-no runtime fix or dependency change has been retained yet.
+The existing singleTask launcher behavior remains, but is not the recreation fix.
+Both true Activity.recreate() and the original create-before-destroy task replacement
+were tested. Root-cause evidence and acceptance results are in
+[R2_1_1_ACTIVITY_INVESTIGATION.md](R2_1_1_ACTIVITY_INVESTIGATION.md).

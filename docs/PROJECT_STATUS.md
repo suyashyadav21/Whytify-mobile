@@ -28,7 +28,7 @@ App ID (PoC): `com.suyashyadav21.whytify.poc` (`Whytify PoC`; production target:
 ### M0 – Independent Repository Migration
 - Exported validated `df55687` source tree into `Whytify-mobile` (`main`), configured independent Git identity and `origin`, and updated documentation for Cloudroom readiness.
 
-### R2.1 - Platform hardening (implemented; lifecycle sign-off blocked)
+### R2.1 - Platform hardening (implemented; lifecycle sign-off completed in R2.1.2)
 - Removed generic Android JavaScript evaluation. Scoped Rust DOM updates send JSON to a packaged fixed dispatcher; operation/origin checks, safe data serialization and unchanged CSP preserve runtime appearance controls. Fixed the existing Rose/Pink settings mismatch found on the device.
 - Production and tests now share CoreCell's OnceLock/Mutex implementation. Added concurrent mutation/callback dispatch, poison recovery, recursive-lock prevention, stale-generation and duplicate/out-of-order event tests. JNI callbacks only enqueue; locks are released before receiver wakeups/JNI/async work.
 - Added main-looper controller connections, pending transport intent, listener/future disposal, one bounded reconnect, native snapshot recovery, weak Activity references and JNI local frames/exception cleanup. Generation-tagged MediaItems and sequenced callbacks prevent obsolete events/durations from leaking into a new load.
@@ -54,12 +54,18 @@ App ID (PoC): `com.suyashyadav21.whytify.poc` (`Whytify PoC`; production target:
 - Existing formatting, Clippy and regression checks pass (Rust 412/7 ignored/0 failed; Node security 2/0). Diagnostic and reverted-baseline ARM64 builds passed; baseline restored and its normal PoC DOM verified after the experiment. No after-fix recreation/service-recovery pass is claimed.
 - No production source or dependency changes retained. Full raw artifacts remain local in gitignored target/r211-evidence. R2.2 remains unstarted.
 
-## Outstanding items and next gate
-1. **R2.1 lifecycle blocker**: approve the scoped process-runtime/Activity reattachment implementation described in the R2.1.1 investigation, then fix the pinned Dioxus/Wry/Tao and asset-context ownership boundary. Keep full native queue integration (R2.2) unstarted until separately approved. Do not add broad dependency upgrades as an assumed fix.
-2. **Native reconnection fault injection**: verify actual service/controller loss, snapshot recovery and callback disposal on hardware after the runtime lifecycle issue is resolved. The current reconnect code is compiled, not a proven process-death recovery implementation.
-3. **Physical headphone and lock-screen controls**: wired/Bluetooth disconnection and physical lock-screen buttons still need manual checks; ADB transport dispatch is not equivalent.
-4. **Release performance and API coverage**: release ARM64 size/startup/rendering benchmarks and API 26-36 runtime compatibility remain pending. Current device coverage is API 37.
-5. **SAF metadata/revocation**: embedded tags, revoked/deleted persisted URIs and full SAF library/folder handling remain planned.
-6. **Mobile UI/feature integration**: AndroidPoc remains the root. Full shell/mini-player/Now Playing and online/native queue integration were not started in R2.1.
+## R2.1.2 pinned native host lifecycle correction (2026-12-16)
+- **PASS for R2.1.2 / R2.1 lifecycle acceptance.** Implemented repository-managed Cargo patches (`vendor/` + `patches/native-host/`) for pinned `tao 0.34.8`, `wry 0.53.5`, `dioxus-desktop 0.7.10`, and `dioxus-core 0.7.10`, keeping `ndk-context 0.1.1` and its initialization assertion intact without dependency version upgrades.
+- Process owns one Application `GlobalRef`, `JavaVM`, native main/event loop, Tokio runtime, `VirtualDom`, edit server, and application-context `MediaController`. Each Activity gets a monotonically increasing generation and a fresh `WebView`; old views are detached/destroyed synchronously on the main looper, retired callbacks/IPC/documents are rejected by generation, and `dioxus-core::VirtualDom::remount_in_empty_renderer` reuses existing suspense detach/create machinery to preserve scopes, hooks, and callbacks without rerunning initial `rebuild`.
+- Dioxus request workers borrow `AssetHandlerRegistry` without cloning its `Rc`, guarding registry access and browser-edit mutations with the existing Android runtime lock and releasing locks before JNI/callbacks.
+- Verification after final edit: `python scripts/verify-native-host.py` PASS (314 files); `cargo fmt --check` PASS; `cargo clippy --all-targets -- -D warnings` PASS; `cargo test` PASS (413 passed, 0 failed, 7 ignored); `node scripts/test-dom.cjs` PASS (2/2); ARM64 debug APK build via `scripts/build-android.ps1` PASS.
+- Physical SM-A176B/API 37 acceptance (`node scripts/test-android-lifecycle.cjs`): PASS. Verified 10 consecutive `Activity.recreate()` cycles (idle, playing, paused, background), original `0x10008000` task replacement, paused seek/position recovery (~5 s), Light/Rose theme/accent recovery, packaged `/whytify-dom.js` + stylesheet loading, controlled `TEST_DROP_SESSION` service destruction and reconnection/resume, `retained activities=0 views=0`, normal Back/relaunch, and cold restart. (One prior run timed out on `7/10 paused` before the WAV ended without a pause command in logcat; the subsequent cold-start run passed all assertions.)
+- Memory (`dumpsys meminfo` before -> after): `TOTAL PSS` 307,923 KB -> 271,729 KB; `Activities: 1`, `WebViews: 1`, `ViewRootImpl: 1`, `AppContexts: 7` unchanged; `Views` 8 -> 10.
 
-Recommendation: **FAIL for complete R2.1 lifecycle acceptance**. Security, synchronization and build checks pass; the forced-recreation failure blocks an unconditional milestone sign-off.
+## Outstanding items and next gate
+1. **Physical headphone and lock-screen controls**: wired/Bluetooth disconnection and physical lock-screen buttons still need manual checks; ADB transport dispatch is not equivalent.
+2. **Release performance and API coverage**: release ARM64 size/startup/rendering benchmarks and API 26-36 runtime compatibility remain pending. Current device coverage is API 37.
+3. **SAF metadata/revocation**: embedded tags, revoked/deleted persisted URIs and full SAF library/folder handling remain planned.
+4. **Mobile UI/feature integration (R2.2+)**: `AndroidPoc` remains the root. Full shell/mini-player/Now Playing and online/native queue integration remain unstarted until separately approved.
+
+Recommendation: **PASS for R2.1.2 and R2.1 lifecycle acceptance**. Security, concurrency, builds, and physical-device recreation/service-recovery checks pass. R2.2 remains unstarted.

@@ -1,0 +1,91 @@
+# Pinned Android host patches (R2.1.2)
+
+Versions remain Tao 0.34.8, Wry 0.53.5, dioxus-desktop 0.7.10 and dioxus-core 0.7.10. Published
+sources and upstream licences are preserved in vendor; Cargo path overrides
+make the build independent of edits to the global registry cache.
+
+## Patch footprint (ownership targets identified before implementation)
+
+- `tao/src/platform_impl/android/ndk_glue.rs`: own one application GlobalRef for
+  process lifetime, initialize ndk_context once, start native main once, and
+  validate Activity identity for detach/lifecycle callbacks. Window-manager and
+  Activity references remain attachment scoped. ndk-context 0.1.1 is unchanged;
+  its initialization assertion is retained.
+- `wry/src/android/{mod.rs,main_pipe.rs,binding.rs}`: one Android-looper pipe,
+  synchronous old-view disposal, replay cached view configuration on new Activity,
+  and generation-aware callbacks. No Activity is retained after detach.
+- `wry/src/android/kotlin/{WryActivity,RustWebView,RustWebViewClient,Ipc}.kt`:
+  attachment generation, disposal and stale callback rejection.
+- `dioxus-desktop/src/{app.rs,assets.rs,edits.rs,ipc.rs,launch.rs,protocol.rs,webview.rs}`:
+  retain the process VirtualDom, reset document/socket state, guard request and
+  queued IPC generations, and synchronize asset-registry access on request workers.
+  Desktop initial rebuild and window-exit behavior are preserved.
+- `dioxus-core/src/virtual_dom.rs`: a 16-line remount API reuses existing suspense
+  unmount/create machinery without rerunning or duplicating component scopes.
+  It is called by the patched Android host; a portable Rust regression exercises
+  20 remounts, state retention, stable scope counts and exactly one callback/event.
+- Whytify Kotlin host/bridge: register the current Activity explicitly, restore
+  scoped DOM appearance after browser creation, and exercise service recovery
+  through a debug-only controlled service-loss test.
+
+## Ownership
+
+The JavaVM, application context, Rust runtime, VirtualDom and Media3 controller
+are process owned. Each Activity gets a new generation and a new WebView. The
+previous view is destroyed and its global references released on the Android
+main looper. Native media events retain playback-generation identity and continue
+while no UI is attached. UI callbacks from retired views are rejected. Asset
+loading borrows an application context kept valid until process termination.
+
+## Maintenance
+
+Only these four existing dependencies are vendored. Do not edit the Cargo
+registry or upgrade versions to maintain these patches. Keep Android changes
+isolated behind target guards and retain upstream notices. Rebase the documented
+patches explicitly when a future dependency update is approved; recreate, stale
+callback, asset, service-loss and desktop regression tests are mandatory then.
+
+## Reproduction and provenance
+
+- Cargo.toml `[patch.crates-io]` points to these four versioned vendor directories.
+  Cargo.lock changes only their source/checksum records; all dependency versions
+  match baseline 3e549a6. No global registry files were edited.
+- `patches/native-host/*.patch` contains minimal, line-ending-normalized review
+  diffs against the published .crate archives. `sources.json` records archive
+  checksums, exact published VCS metadata, changed paths and all 314 file hashes.
+  Published VCS records say dirty=true; the published archive checksums, matching
+  the baseline lockfile, identify the actual source packages.
+- `python scripts/verify-native-host.py` verifies checked-in source hashes and
+  local path resolution without reading the registry. `--record` intentionally
+  regenerates review diffs/hashes from cached published archives after a patch edit;
+  review regenerated diffs rather than treating new hashes as proof of correctness.
+- Dioxus published packages omit licence files. Their MIT/Apache notices were
+  copied from the exact upstream Dioxus commit
+  `57d6794ad60b949e5bd8aa282f6f8c3dc97a365e`. Tao/Wry licence files and every existing
+  source copyright are preserved. LICENSE, NOTICE.md and THIRD_PARTY_NOTICES.md
+  remain unchanged.
+- Build normally with `scripts/build-android.ps1`. Cargo compiles these paths;
+  Wry's build script supplies the patched Kotlin templates and the existing build
+  overlay supplies Whytify's MainActivity/bridge/service. No registry-cache edit,
+  manual generated-project patch or dependency upgrade is needed.
+
+The patch is specific to this pinned, single-window Android PoC. It is not an
+upstream-supported lifecycle guarantee for arbitrary Dioxus applications. Future
+approved upgrades must explicitly port or remove these patches and repeat hardware
+acceptance and desktop regressions. The existing Android runtime mutex remains an
+upstream synchronization constraint, not a general framework thread-safety rewrite.
+
+## Validation
+
+ARM64 script build and SM-A176B/API 37 acceptance pass: 10 consecutive true
+recreations, original task replacement, playback/position and appearance recovery,
+packaged asset loads, real session/service destruction and reconnection, weak
+reference disposal and cold restart. See the investigation document for exact
+results and local evidence. The source verifier passes independently of registry
+source contents.
+
+The first reattachment experiment exposed stale DOM callback IDs after repeating
+VirtualDom::rebuild. The additional dioxus-core 0.7.10 patch adds
+`src/virtual_dom.rs::remount_in_empty_renderer`, using existing suspense detach
+and create_scope code to reclaim element IDs while retaining scopes/hooks.
+The initial document still follows rebuild; replacement documents remount.

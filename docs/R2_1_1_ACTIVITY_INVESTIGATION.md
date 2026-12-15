@@ -2,9 +2,14 @@
 
 Date: 2026-12-16. Baseline: `8a6453e`. Device: SM-A176B, API 37.
 
-Status: **FAIL / runtime lifecycle change needs approval**. No production fix is
-claimed. A supported configuration workaround was built, tested and rejected;
-the source change was reverted and the baseline APK restored.
+Status: **Resolved in R2.1.2 (2026-12-16)**. The pinned native-host lifecycle
+correction (`vendor/` + `patches/native-host/`, documented in
+`docs/NATIVE_HOST_PATCHES.md` and `docs/ARCHITECTURE.md`) resolved the duplicate
+`ndk_context` initialization abort, stale JNI asset reference, and DOM callback
+remount issues without dependency version upgrades. Physical-device acceptance
+(`scripts/test-android-lifecycle.cjs`) passed on SM-A176B/API 37.
+
+*(Historical R2.1.1 investigation record follows below.)*
 
 ## Reproductions and exact failure evidence
 
