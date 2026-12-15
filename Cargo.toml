@@ -50,7 +50,7 @@ encoding_rs = "0.8"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 dioxus = { version = "0.7", features = ["desktop", "router"] }
-rfd = "0.17"
+rfd = "0.18"
 directories = "6"
 open = "5"
 arboard = { version = "3", default-features = false }
