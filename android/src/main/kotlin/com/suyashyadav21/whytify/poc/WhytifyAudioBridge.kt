@@ -76,6 +76,22 @@ object WhytifyAudioBridge {
     }
 
     @JvmStatic
+    fun attachActivity(activity: Activity) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        registerLifecycle(activity)
+    }
+
+    private val appearance = linkedMapOf<String, String>()
+
+    @JvmStatic
+    fun restoreAppearance(activity: Activity) {
+        registerLifecycle(activity)
+        appearance.values.toList().forEach { applyDom(activity, it) }
+        ensureController(activity)
+        emitState()
+    }
+
+    @JvmStatic
     fun connect(context: Context) {
         mainHandler.post {
             registerLifecycle(context)
@@ -189,7 +205,7 @@ object WhytifyAudioBridge {
             pendingLoad = pendingLoad ?: recoveryLoad?.copy(playWhenReady = false)
             if (currentGen > 0) nativeOnState(currentGen, nextSequence(), STATE_PAUSED, 0L)
             if (reconnectAttempts++ < 1) {
-                mainHandler.post { appContext?.let { ensureController(it) } }
+                mainHandler.postDelayed({ appContext?.let { ensureController(it) } }, 250L)
             }
         }
     }
@@ -287,7 +303,7 @@ object WhytifyAudioBridge {
             if (gen <= 0 || gen < currentGen || startMs < 0 ||
                 Uri.parse(uri).scheme !in listOf("content", "android.resource", "http", "https")) return@post
             registerLifecycle(context)
-            requestNotificationPermission(context)
+            activityRef.get()?.let { requestNotificationPermission(it) }
             pendingPlay = null
             reconnectAttempts = 0
             ensureController(context)
@@ -381,6 +397,9 @@ object WhytifyAudioBridge {
         if (payload.length > 262144) return
         mainHandler.post {
             registerLifecycle(context)
+            val op = try { JSONObject(payload).optString("op") } catch (_: Exception) { return@post }
+            if (op !in listOf("theme", "blur", "palette", "clear_palette", "custom", "user_css", "capture")) return@post
+            if (op != "capture") appearance[if (op == "clear_palette") "palette" else op] = payload
             val activity = activityRef.get() ?: return@post
             if (activity.isDestroyed || activity.isFinishing) return@post
             val webView = findWebView(activity.window?.decorView) ?: return@post

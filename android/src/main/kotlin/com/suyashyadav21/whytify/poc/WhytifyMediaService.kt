@@ -16,6 +16,7 @@ class WhytifyMediaService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.DEBUG) android.util.Log.i("WhytifyService", "created instance=${System.identityHashCode(this)}")
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -46,6 +47,17 @@ class WhytifyMediaService : MediaSessionService() {
         return mediaSession
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Controlled real session/service loss for local debug acceptance tests only.
+        if (BuildConfig.DEBUG && intent?.action == "$packageName.TEST_DROP_SESSION") {
+            mediaSession?.run { player.release(); release() }
+            mediaSession = null
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
@@ -54,6 +66,7 @@ class WhytifyMediaService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (BuildConfig.DEBUG) android.util.Log.i("WhytifyService", "destroyed instance=${System.identityHashCode(this)}")
         mediaSession?.run {
             player.release()
             release()

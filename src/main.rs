@@ -168,3 +168,77 @@ fn main() {
         .with_cfg(config)
         .launch(app::App);
 }
+
+#[cfg(test)]
+mod native_host_regression {
+    use dioxus::dioxus_core::{
+        AttributeValue, Mutation, Mutations, Template, TemplateAttribute, TemplateNode,
+    };
+    use dioxus::prelude::*;
+    use std::{cell::Cell, rc::Rc};
+
+    thread_local! {
+        static CLICKS: Rc<Cell<usize>> = Rc::new(Cell::new(0));
+        static INITIALIZATIONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn stateful_view() -> Element {
+        let count = use_hook(|| {
+            INITIALIZATIONS.with(|n| n.set(n.get() + 1));
+            CLICKS.with(Clone::clone)
+        });
+        Ok(VNode::new(
+            None,
+            Template {
+                roots: &[TemplateNode::Element {
+                    tag: "button",
+                    namespace: None,
+                    attrs: &[TemplateAttribute::Dynamic { id: 0 }],
+                    children: &[],
+                }],
+                node_paths: &[],
+                attr_paths: &[&[0]],
+            },
+            Box::new([]),
+            Box::new([Box::new([Attribute::new(
+                "onclick",
+                AttributeValue::listener(move |_: Event<()>| count.set(count.get() + 1)),
+                None,
+                false,
+            )])]),
+        ))
+    }
+
+    #[test]
+    fn repeated_native_host_remount_keeps_callbacks_state_and_scope_count() {
+        CLICKS.with(|n| n.set(0));
+        INITIALIZATIONS.with(|n| n.set(0));
+        let mut dom = VirtualDom::new(stateful_view);
+        dom.rebuild_in_place();
+        let scopes = (0..1024)
+            .filter(|id| dom.get_scope(ScopeId(*id)).is_some())
+            .count();
+        for expected in 1..=20 {
+            let mut edits = Mutations::default();
+            dom.remount_in_empty_renderer(&mut edits);
+            let element = edits
+                .edits
+                .iter()
+                .find_map(|edit| match edit {
+                    Mutation::NewEventListener { name, id } if name == "click" => Some(*id),
+                    _ => None,
+                })
+                .expect("remounted button listener");
+            dom.runtime()
+                .handle_event("click", Event::new(Rc::new(()), true).into_any(), element);
+            CLICKS.with(|n| assert_eq!(n.get(), expected, "one callback per event"));
+            INITIALIZATIONS.with(|n| assert_eq!(n.get(), 1, "component hooks retained"));
+            assert_eq!(
+                (0..1024)
+                    .filter(|id| dom.get_scope(ScopeId(*id)).is_some())
+                    .count(),
+                scopes
+            );
+        }
+    }
+}

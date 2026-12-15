@@ -41,8 +41,8 @@ Copy-Item -Path "$domAssets\*" -Destination $assetsDst -Force
 
 $manifestPath = Join-Path $mainSrc "AndroidManifest.xml"
 $manifest = Get-Content $manifestPath -Raw
-# Dioxus/Wry owns one native runtime. Reuse its root Activity on launcher/session
-# re-entry instead of constructing a second Activity and a second native loop.
+# Keep existing root-task behavior for launcher/session re-entry. The pinned host
+# separately supports forced Activity destruction/recreation; singleTask is not that fix.
 $manifest = [regex]::Replace(
     $manifest,
     '<activity\b[^>]*android:name="dev\.dioxus\.main\.MainActivity"[^>]*>',
