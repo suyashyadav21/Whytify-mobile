@@ -80,3 +80,8 @@ window and exits its loop when the last window closes; Tao 0.34.8 releases
 ndk_context during Activity destroy. These source findings identify a runtime
 boundary to investigate, not a proven complete crash root cause. R2.1 does not patch
 vendored/runtime dependencies or claim seamless recovery from forced recreation.
+
+R2.1.1 follow-up: fresh tombstones now identify duplicate context initialization
+and a stale JNI context in asset loading when process exit is disabled. See
+`R2_1_1_ACTIVITY_INVESTIGATION.md` for evidence and the proposed lifecycle change;
+no runtime fix or dependency change has been retained yet.
