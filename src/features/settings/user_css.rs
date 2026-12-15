@@ -1,5 +1,5 @@
 //! "Kendi CSS'in" card in Özelleştirme: a stylesheet the user writes or loads from a file, applied
-//! after the app's own rules (see `boot::user_css_script`).
+//! after the app's own rules (see `ui::dom::Update::UserCss`).
 
 use dioxus::prelude::*;
 

@@ -10,6 +10,8 @@ pub mod effects;
 pub mod engine;
 mod events;
 mod loader;
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod native_bridge;
 #[cfg(target_os = "android")]
 pub use loader::register_android_uri;
 pub use loader::UNAVAILABLE_RADIO;

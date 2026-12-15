@@ -80,43 +80,14 @@ pub static ACCENT: GlobalSignal<Accent> = Signal::global(Accent::default);
 /// "Düşük güç modu": removes decorative motion (`html[data-low-power]`).
 pub static LOW_POWER: GlobalSignal<bool> = Signal::global(|| false);
 
-/// Builds the JS that applies the three settings to `<html>`.
-pub fn apply_script(theme: Theme, accent: Accent, low_power: bool) -> String {
-    let set_theme = match theme.attr() {
-        Some(v) => format!("r.setAttribute('data-theme','{v}');"),
-        None => "r.removeAttribute('data-theme');".to_string(),
-    };
-    let power = if low_power {
-        "r.setAttribute('data-low-power','');"
-    } else {
-        "r.removeAttribute('data-low-power');"
-    };
-    format!(
-        "(function(){{var r=document.documentElement;{set_theme}r.setAttribute('data-accent','{}');{power}}})();",
-        accent.attr()
-    )
-}
-
-/// Execute JS in the WebView without requiring `'unsafe-eval'` in CSP on Android.
-pub fn eval_js(script: &str) {
-    #[cfg(target_os = "android")]
-    crate::android::eval_js(script);
-    #[cfg(not(target_os = "android"))]
-    {
-        let script = script.to_owned();
-        spawn(async move {
-            let _ = document::eval(&script).await;
-        });
-    }
-}
-
-/// Call once near the root: keeps `<html data-theme/data-accent/data-low-power>` in sync.
+/// Call once near the root: keeps the document appearance in sync.
 pub fn use_theme_sync() {
     use_effect(move || {
-        let script = apply_script(THEME(), ACCENT(), LOW_POWER());
-        #[cfg(debug_assertions)]
-        eprintln!("[theme] sync={script}");
-        eval_js(&script);
+        super::dom::apply(super::dom::Update::Theme {
+            theme: THEME().attr().unwrap_or("system"),
+            accent: ACCENT().attr(),
+            low_power: LOW_POWER(),
+        });
     });
 }
 
@@ -132,21 +103,6 @@ pub fn exit_ms(base: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn system_theme_removes_attribute() {
-        let s = apply_script(Theme::System, Accent::Teal, false);
-        assert!(s.contains("removeAttribute('data-theme')"));
-        assert!(s.contains("removeAttribute('data-low-power')"));
-    }
-
-    #[test]
-    fn explicit_theme_and_accent() {
-        let s = apply_script(Theme::Dark, Accent::Rose, true);
-        assert!(s.contains("data-theme','dark'"));
-        assert!(s.contains("data-accent','rose'"));
-        assert!(s.contains("setAttribute('data-low-power'"));
-    }
 
     #[test]
     fn parse_round_trips() {

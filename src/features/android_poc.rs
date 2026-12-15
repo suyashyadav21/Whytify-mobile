@@ -28,15 +28,11 @@ fn apply_render_mode(mode: RenderMode) {
     match mode {
         RenderMode::DesktopBlur => {
             crate::features::settings::boot::commit(SettingsChange::LowPower(false));
-            crate::ui::theme::eval_js(
-                "document.documentElement.style.setProperty('--ow-bd-blur','56px');",
-            );
+            crate::ui::dom::apply(crate::ui::dom::Update::Blur { pixels: 56 });
         }
         RenderMode::MobileBlur => {
             crate::features::settings::boot::commit(SettingsChange::LowPower(false));
-            crate::ui::theme::eval_js(
-                "document.documentElement.style.setProperty('--ow-bd-blur','18px');",
-            );
+            crate::ui::dom::apply(crate::ui::dom::Update::Blur { pixels: 18 });
         }
         RenderMode::LowPower => {
             crate::features::settings::boot::commit(SettingsChange::LowPower(true));
@@ -297,7 +293,7 @@ pub fn AndroidPoc() -> Element {
                                     } else {
                                         "https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg"
                                     };
-                                    crate::ui::theme::eval_js(&crate::theme::apply_script(&p, url));
+                                    crate::theme::apply(&p, url);
                                 }
                             },
                             "Switch Backdrop"
@@ -310,7 +306,7 @@ pub fn AndroidPoc() -> Element {
                                 size: ButtonSize::Sm,
                                 onclick: move |_| {
                                     crate::features::settings::boot::commit(SettingsChange::Accent(accent.attr().into()));
-                                    crate::ui::theme::eval_js("if(window.__owTheme)window.__owTheme.clear();");
+                                    crate::theme::clear();
                                 },
                                 "{accent:?}"
                             }

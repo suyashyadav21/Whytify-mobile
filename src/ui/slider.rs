@@ -150,10 +150,10 @@ pub fn Slider(
                 // Route every later pointer event of this press to the slider, even outside the
                 // window. A full-screen layer cannot do that, and inside a panel with a backdrop
                 // filter `position: fixed` would only cover the panel.
-                crate::ui::theme::eval_js(&format!(
-                    "var s=document.getElementById('{id}');try{{s&&s.setPointerCapture({})}}catch(_){{}}",
-                    e.pointer_id()
-                ));
+                crate::ui::dom::apply(crate::ui::dom::Update::Capture {
+                    id: &id,
+                    pointer: e.pointer_id(),
+                });
                 spawn(async move {
                     if let Ok(r) = m.get_client_rect().await {
                         rect.set((r.origin.x, r.size.width));

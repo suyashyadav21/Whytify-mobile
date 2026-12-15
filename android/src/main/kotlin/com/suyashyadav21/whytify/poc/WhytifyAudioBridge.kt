@@ -1,6 +1,10 @@
 package com.suyashyadav21.whytify.poc
 
 import android.Manifest
+import android.app.Application
+import android.os.Bundle
+import java.lang.ref.WeakReference
+import org.json.JSONObject
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
@@ -19,7 +23,6 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
 
 object WhytifyAudioBridge {
     private const val STATE_IDLE = 0
@@ -34,6 +37,53 @@ object WhytifyAudioBridge {
     private var currentGen: Long = 0L
     private var pendingLoad: PendingLoad? = null
     private var polling = false
+    private var sequence = 0L
+    private var appContext: Context? = null
+    private var activityRef = WeakReference<Activity>(null)
+    private var lifecycleRegistered = false
+    private var recoveryLoad: PendingLoad? = null
+    private var pendingPlay: Boolean? = null
+    private var reconnectAttempts = 0
+
+    private fun nextSequence(): Long {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        return ++sequence
+    }
+
+    private fun registerLifecycle(context: Context) {
+        if (context is Activity && !context.isDestroyed) activityRef = WeakReference(context)
+        appContext = context.applicationContext
+        if (lifecycleRegistered) return
+        val app = appContext as? Application ?: return
+        lifecycleRegistered = true
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) {
+                if (activity.javaClass.name != "dev.dioxus.main.MainActivity") return
+                activityRef = WeakReference(activity)
+                ensureController(app)
+                emitState()
+            }
+            override fun onActivityDestroyed(activity: Activity) {
+                if (activityRef.get() === activity) activityRef.clear()
+                // Service/controller survive a UI recreation and background playback.
+            }
+            override fun onActivityCreated(a: Activity, state: Bundle?) {}
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
+        })
+    }
+
+    @JvmStatic
+    fun connect(context: Context) {
+        mainHandler.post {
+            registerLifecycle(context)
+            reconnectAttempts = 0
+            ensureController(context)
+            emitState()
+        }
+    }
 
     private data class PendingLoad(
         val gen: Long,
@@ -45,22 +95,23 @@ object WhytifyAudioBridge {
     )
 
     @JvmStatic
-    external fun nativeOnState(gen: Long, state: Int, durationMs: Long)
+    external fun nativeOnState(gen: Long, sequence: Long, state: Int, durationMs: Long)
 
     @JvmStatic
-    external fun nativeOnPosition(gen: Long, posMs: Long)
+    external fun nativeOnPosition(gen: Long, sequence: Long, posMs: Long)
 
     @JvmStatic
-    external fun nativeOnError(gen: Long, message: String)
+    external fun nativeOnError(gen: Long, sequence: Long, message: String)
 
     @JvmStatic
     external fun nativeOnSafPicked(uri: String, displayName: String)
 
     private val positionTicker = object : Runnable {
         override fun run() {
-            val c = controller ?: return
+            val c = controller ?: run { polling = false; return }
             if (c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_READY)) {
-                nativeOnPosition(currentGen, c.currentPosition.coerceAtLeast(0L))
+                recoveryLoad = recoveryLoad?.copy(startMs = c.currentPosition, playWhenReady = c.playWhenReady)
+                nativeOnPosition(currentGen, nextSequence(), c.currentPosition.coerceAtLeast(0L))
                 mainHandler.postDelayed(this, 250L)
             } else {
                 polling = false
@@ -103,13 +154,17 @@ object WhytifyAudioBridge {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val c = controller ?: return
+            if (c.currentMediaItem?.mediaId != "whytify:$currentGen" || c.playerError !== error) return
             stopTicker()
-            nativeOnError(currentGen, error.errorCodeName + ": " + (error.message ?: "Playback error"))
+            nativeOnError(currentGen, nextSequence(), error.errorCodeName + ": " + (error.message ?: "Playback error"))
         }
     }
 
     private fun emitState() {
         val c = controller ?: return
+        if (currentGen <= 0 || c.currentMediaItem?.mediaId != "whytify:$currentGen") return
+        recoveryLoad = recoveryLoad?.copy(startMs = c.currentPosition, playWhenReady = c.playWhenReady)
         val dur = c.duration.let { if (it > 0) it else 0L }
         val state = when (c.playbackState) {
             Player.STATE_IDLE -> STATE_IDLE
@@ -119,39 +174,78 @@ object WhytifyAudioBridge {
             else -> STATE_IDLE
         }
         android.util.Log.d("WhytifyBridge", "emitState gen=$currentGen pb=${c.playbackState} pwr=${c.playWhenReady} playing=${c.isPlaying} state=$state dur=$dur")
-        nativeOnState(currentGen, state, dur)
-        nativeOnPosition(currentGen, c.currentPosition.coerceAtLeast(0L))
+        nativeOnState(currentGen, nextSequence(), state, dur)
+        nativeOnPosition(currentGen, nextSequence(), c.currentPosition.coerceAtLeast(0L))
+    }
+
+    private val connectionListener = object : MediaController.Listener {
+        override fun onDisconnected(disconnected: MediaController) {
+            if (controller !== disconnected) return
+            stopTicker()
+            disconnected.removeListener(playerListener)
+            controller = null
+            controllerFuture = null
+            // The service may have died. Recover from the last native snapshot, paused.
+            pendingLoad = pendingLoad ?: recoveryLoad?.copy(playWhenReady = false)
+            if (currentGen > 0) nativeOnState(currentGen, nextSequence(), STATE_PAUSED, 0L)
+            if (reconnectAttempts++ < 1) {
+                mainHandler.post { appContext?.let { ensureController(it) } }
+            }
+        }
     }
 
     private fun ensureController(context: Context) {
+        check(Looper.myLooper() == Looper.getMainLooper())
         if (controller != null || controllerFuture != null) return
         val appCtx = context.applicationContext
+        appContext = appCtx
         val token = SessionToken(appCtx, ComponentName(appCtx, WhytifyMediaService::class.java))
-        val future = MediaController.Builder(appCtx, token).buildAsync()
+        val future = MediaController.Builder(appCtx, token)
+            .setApplicationLooper(Looper.getMainLooper())
+            .setListener(connectionListener)
+            .buildAsync()
         controllerFuture = future
         future.addListener({
+            if (controllerFuture !== future) return@addListener
             try {
                 val c = future.get()
                 controller = c
                 c.addListener(playerListener)
-                pendingLoad?.let { load ->
-                    pendingLoad = null
-                    applyLoad(c, load)
+                val load = pendingLoad
+                pendingLoad = null
+                if (load != null) {
+                    if (c.currentMediaItem?.mediaId == "whytify:${load.gen}") {
+                        currentGen = load.gen
+                    } else {
+                        applyLoad(c, load)
+                    }
                 }
-            } catch (e: Exception) {
-                nativeOnError(currentGen, e.message ?: "MediaController connect failed")
+                pendingPlay?.let { c.playWhenReady = it }
+                pendingPlay = null
+                if (c.isPlaying) startTicker()
+                emitState()
+            } catch (_: Exception) {
+                stopTicker()
+                val failed = controller
+                controller = null
                 controllerFuture = null
+                failed?.removeListener(playerListener)
+                MediaController.releaseFuture(future)
+                if (currentGen > 0) nativeOnError(currentGen, nextSequence(), "MediaController connection failed")
             }
         }, ContextCompat.getMainExecutor(appCtx))
     }
 
     private fun applyLoad(c: MediaController, load: PendingLoad) {
+        if (load.gen < currentGen) return
         currentGen = load.gen
+        recoveryLoad = load
         val metadata = MediaMetadata.Builder()
             .setTitle(load.title)
             .setArtist(load.artist)
             .build()
         val item = MediaItem.Builder()
+            .setMediaId("whytify:${load.gen}")
             .setUri(Uri.parse(load.uri))
             .setMediaMetadata(metadata)
             .build()
@@ -190,7 +284,12 @@ object WhytifyAudioBridge {
         artist: String
     ) {
         mainHandler.post {
+            if (gen <= 0 || gen < currentGen || startMs < 0 ||
+                Uri.parse(uri).scheme !in listOf("content", "android.resource", "http", "https")) return@post
+            registerLifecycle(context)
             requestNotificationPermission(context)
+            pendingPlay = null
+            reconnectAttempts = 0
             ensureController(context)
             val req = PendingLoad(gen, uri, playWhenReady, startMs, title, artist)
             val c = controller
@@ -206,7 +305,10 @@ object WhytifyAudioBridge {
     @JvmStatic
     fun play(context: Context) {
         mainHandler.post {
+            registerLifecycle(context)
             ensureController(context)
+            pendingLoad = pendingLoad?.copy(playWhenReady = true)
+            if (controller == null) pendingPlay = true
             controller?.play()
         }
     }
@@ -214,6 +316,8 @@ object WhytifyAudioBridge {
     @JvmStatic
     fun pause() {
         mainHandler.post {
+            pendingLoad = pendingLoad?.copy(playWhenReady = false)
+            if (controller == null) pendingPlay = false
             controller?.pause()
         }
     }
@@ -221,9 +325,10 @@ object WhytifyAudioBridge {
     @JvmStatic
     fun seekTo(posMs: Long) {
         mainHandler.post {
+            pendingLoad = pendingLoad?.copy(startMs = posMs.coerceAtLeast(0L))
             controller?.seekTo(posMs.coerceAtLeast(0L))
             controller?.let {
-                nativeOnPosition(currentGen, it.currentPosition.coerceAtLeast(0L))
+                nativeOnPosition(currentGen, nextSequence(), it.currentPosition.coerceAtLeast(0L))
             }
         }
     }
@@ -232,8 +337,17 @@ object WhytifyAudioBridge {
     fun stopAndRelease() {
         mainHandler.post {
             stopTicker()
-            controller?.stop()
-            controller?.clearMediaItems()
+            pendingLoad = null
+            recoveryLoad = null
+            pendingPlay = null
+            val c = controller
+            controller = null // Ignore the intentional release's disconnection callback.
+            val future = controllerFuture
+            controllerFuture = null
+            c?.removeListener(playerListener)
+            c?.stop()
+            c?.clearMediaItems()
+            if (future != null) MediaController.releaseFuture(future)
         }
     }
 
@@ -260,12 +374,29 @@ object WhytifyAudioBridge {
         return null
     }
 
+    private var domScript: String? = null
+
     @JvmStatic
-    fun evalJs(context: Context, script: String) {
+    fun applyDom(context: Context, payload: String) {
+        if (payload.length > 262144) return
         mainHandler.post {
-            val activity = context as? Activity ?: return@post
+            registerLifecycle(context)
+            val activity = activityRef.get() ?: return@post
+            if (activity.isDestroyed || activity.isFinishing) return@post
             val webView = findWebView(activity.window?.decorView) ?: return@post
-            webView.evaluateJavascript(script, null)
+            // Only the packaged Dioxus document is trusted; never an external navigation.
+            val page = Uri.parse(webView.url ?: return@post)
+            if (page.scheme !in listOf("http", "https") || page.host != "dioxus.index.html" ||
+                page.port != -1 || page.userInfo != null) return@post
+            try {
+                val op = JSONObject(payload).optString("op")
+                if (op !in listOf("theme", "blur", "palette", "clear_palette", "custom", "user_css", "capture")) return@post
+                val script = domScript ?: context.assets.open("whytify-dom.js")
+                    .bufferedReader().use { it.readText() }.also { domScript = it }
+                webView.evaluateJavascript("($script)(${JSONObject.quote(payload)});", null)
+            } catch (_: Exception) {
+                // Malformed data or an unavailable document must not execute a fallback script.
+            }
         }
     }
 

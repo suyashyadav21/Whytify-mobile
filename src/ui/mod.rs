@@ -26,6 +26,7 @@
 pub mod button;
 pub mod cls;
 pub mod dialog;
+pub(crate) mod dom;
 pub mod emblem;
 pub mod feedback;
 pub mod hero;

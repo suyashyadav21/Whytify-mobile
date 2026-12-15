@@ -2,77 +2,58 @@
 //! Media3 playback and Storage Access Framework (SAF) file selection.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
+pub use crate::player::native_bridge::AndroidEvent;
+use crate::player::native_bridge::EventChannel;
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::{jint, jlong};
 use jni::{JNIEnv, JavaVM};
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::UnboundedReceiver;
 
 static FILES_DIR: OnceLock<PathBuf> = OnceLock::new();
 static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
 static BRIDGE_CLASS: OnceLock<GlobalRef> = OnceLock::new();
-static EVENT_TX: OnceLock<Mutex<Option<UnboundedSender<AndroidEvent>>>> = OnceLock::new();
-
-#[derive(Clone, Debug)]
-pub enum AndroidEvent {
-    State {
-        gen: u64,
-        state: i32,
-        duration_ms: u64,
-    },
-    Position {
-        gen: u64,
-        pos_ms: u64,
-    },
-    Error {
-        gen: u64,
-        message: String,
-    },
-    SafPicked {
-        uri: String,
-        display_name: String,
-    },
-}
+static EVENT_TX: EventChannel = EventChannel::new();
 
 pub fn init_event_channel() -> UnboundedReceiver<AndroidEvent> {
-    let (tx, rx) = unbounded_channel();
-    let cell = EVENT_TX.get_or_init(|| Mutex::new(None));
-    *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+    let rx = EVENT_TX.subscribe();
+    with_bridge(|env, cls, ctx| {
+        let _ = env.call_static_method(
+            cls,
+            "connect",
+            "(Landroid/content/Context;)V",
+            &[JValue::Object(ctx)],
+        );
+    });
     rx
 }
 
 fn emit_event(ev: AndroidEvent) {
-    if let Some(cell) = EVENT_TX.get() {
-        if let Some(tx) = cell.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            let _ = tx.send(ev);
-        }
-    }
+    EVENT_TX.emit(ev);
 }
 
 fn query_context_dir(method: &str) -> Option<PathBuf> {
     let ctx = ndk_context::android_context();
     let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
     let mut env = vm.attach_current_thread().ok()?;
-    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
-    let file_obj = env
-        .call_method(&context, method, "()Ljava/io/File;", &[])
-        .ok()?
-        .l()
-        .ok()?;
-    if file_obj.is_null() {
-        std::mem::forget(context);
-        return None;
-    }
-    let path_obj = env
-        .call_method(&file_obj, "getAbsolutePath", "()Ljava/lang/String;", &[])
-        .ok()?
-        .l()
-        .ok()?;
-    let jstr = JString::from(path_obj);
-    let rust_str: String = env.get_string(&jstr).ok()?.into();
-    std::mem::forget(context);
-    Some(PathBuf::from(rust_str))
+    env.with_local_frame(16, |env| -> jni::errors::Result<PathBuf> {
+        let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+        let file = env
+            .call_method(&context, method, "()Ljava/io/File;", &[])?
+            .l()?;
+        let path = env
+            .call_method(&file, "getAbsolutePath", "()Ljava/lang/String;", &[])?
+            .l()?;
+        let path = JString::from(path);
+        let path: String = env.get_string(&path)?.into();
+        Ok(PathBuf::from(path))
+    })
+    .map_err(|error| {
+        let _ = env.exception_clear();
+        error
+    })
+    .ok()
 }
 
 /// Returns Android's app-private files directory (`Context.getFilesDir()`), cached for the process.
@@ -80,7 +61,7 @@ pub fn files_dir() -> PathBuf {
     FILES_DIR
         .get_or_init(|| {
             query_context_dir("getFilesDir")
-                .unwrap_or_else(|| PathBuf::from("/data/local/tmp/whytify"))
+                .expect("Android app-private files directory unavailable")
         })
         .clone()
 }
@@ -137,11 +118,18 @@ where
     let Ok(mut env) = vm.attach_current_thread() else {
         return;
     };
-    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
-    if let Some(cls) = bridge_class(&mut env, &context) {
-        f(&mut env, &cls, &context);
-    }
-    std::mem::forget(context);
+    let _ = env.with_local_frame(32, |env| -> jni::errors::Result<()> {
+        // ndk_context owns this Activity reference; JObject is a non-owning wrapper.
+        let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+        if let Some(cls) = bridge_class(env, &context) {
+            f(env, &cls, &context);
+        }
+        // Do not leave Java exceptions pending on an attached Rust worker.
+        if env.exception_check()? {
+            env.exception_clear()?;
+        }
+        Ok(())
+    });
 }
 
 /// Builds a `rustls::ClientConfig` backed by `webpki_roots::TLS_SERVER_ROOTS` so `reqwest 0.13`
@@ -157,15 +145,15 @@ pub fn rustls_client_config() -> rustls::ClientConfig {
         .with_no_client_auth()
 }
 
-pub fn eval_js(script: &str) {
-    let script = script.to_owned();
+pub(crate) fn apply_dom(payload: &str) {
+    let script = payload.to_owned();
     with_bridge(|env, cls, ctx| {
         let Ok(j_script) = env.new_string(&script) else {
             return;
         };
         let _ = env.call_static_method(
             cls,
-            "evalJs",
+            "applyDom",
             "(Landroid/content/Context;Ljava/lang/String;)V",
             &[JValue::Object(ctx), JValue::Object(&j_script)],
         );
@@ -173,6 +161,9 @@ pub fn eval_js(script: &str) {
 }
 
 pub fn media3_load(gen: u64, uri: &str, play: bool, start_ms: u64, title: &str, artist: &str) {
+    if gen == 0 || gen > i64::MAX as u64 || start_ms > i64::MAX as u64 {
+        return;
+    }
     with_bridge(|env, cls, ctx| {
         let Ok(j_uri) = env.new_string(uri) else {
             return;
@@ -245,11 +236,19 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     _env: JNIEnv,
     _cls: JClass,
     gen: jlong,
+    sequence: jlong,
     state: jint,
     duration_ms: jlong,
 ) {
+    if gen <= 0 || sequence <= 0 {
+        return;
+    }
+    if !(0..=4).contains(&state) {
+        return;
+    }
     emit_event(AndroidEvent::State {
-        gen: gen.max(0) as u64,
+        gen: gen as u64,
+        sequence: sequence as u64,
         state,
         duration_ms: duration_ms.max(0) as u64,
     });
@@ -260,10 +259,15 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     _env: JNIEnv,
     _cls: JClass,
     gen: jlong,
+    sequence: jlong,
     pos_ms: jlong,
 ) {
+    if gen <= 0 || sequence <= 0 {
+        return;
+    }
     emit_event(AndroidEvent::Position {
-        gen: gen.max(0) as u64,
+        gen: gen as u64,
+        sequence: sequence as u64,
         pos_ms: pos_ms.max(0) as u64,
     });
 }
@@ -273,14 +277,22 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     mut env: JNIEnv,
     _cls: JClass,
     gen: jlong,
+    sequence: jlong,
     message: JString,
 ) {
+    if gen <= 0 || sequence <= 0 {
+        return;
+    }
     let msg: String = env
         .get_string(&message)
         .map(Into::into)
         .unwrap_or_else(|_| "Media3 playback error".to_string());
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
     emit_event(AndroidEvent::Error {
-        gen: gen.max(0) as u64,
+        gen: gen as u64,
+        sequence: sequence as u64,
         message: msg,
     });
 }
@@ -297,6 +309,12 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
         .get_string(&display_name)
         .map(Into::into)
         .unwrap_or_default();
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    if !uri_str.starts_with("content://") || uri_str.len() > 16384 {
+        return;
+    }
     emit_event(AndroidEvent::SafPicked {
         uri: uri_str,
         display_name: name_str,

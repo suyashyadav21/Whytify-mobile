@@ -834,6 +834,10 @@ impl Versioned for Settings {
     }
 
     fn sanitize(mut self) -> Self {
+        // The shared CSS/UI calls this preset Rose; persisted settings use Pink.
+        if self.accent == "rose" {
+            self.accent = "pink".into();
+        }
         if !ACCENT_IDS.contains(&self.accent.as_str()) {
             self.accent = default_accent();
         }
@@ -984,6 +988,10 @@ mod tests {
     fn apply_normalizes_accent() {
         let s = Settings::default().apply(SettingsChange::Accent("hotpink".into()));
         assert_eq!(s.accent.as_str(), "indigo");
+        assert_eq!(
+            s.apply(SettingsChange::Accent("rose".into())).accent,
+            "pink"
+        );
         assert_eq!(
             s.apply(SettingsChange::Accent("violet".into())).accent,
             "violet"

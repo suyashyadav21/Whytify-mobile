@@ -33,8 +33,25 @@ if (Test-Path $rawSrc) {
     Copy-Item -Path "$rawSrc\*" -Destination $rawDst -Recurse -Force
 }
 
+# Bundle the fixed, data-only DOM dispatcher used by the native bridge.
+$domAssets = Join-Path $PSScriptRoot "..\android\src\main\assets"
+$assetsDst = Join-Path $mainSrc "assets"
+New-Item -ItemType Directory -Force -Path $assetsDst | Out-Null
+Copy-Item -Path "$domAssets\*" -Destination $assetsDst -Force
+
 $manifestPath = Join-Path $mainSrc "AndroidManifest.xml"
 $manifest = Get-Content $manifestPath -Raw
+# Dioxus/Wry owns one native runtime. Reuse its root Activity on launcher/session
+# re-entry instead of constructing a second Activity and a second native loop.
+$manifest = [regex]::Replace(
+    $manifest,
+    '<activity\b[^>]*android:name="dev\.dioxus\.main\.MainActivity"[^>]*>',
+    {
+        param($activityMatch)
+        $activity = $activityMatch.Value -replace '\sandroid:launchMode="[^"]*"', ''
+        $activity.Replace('<activity', '<activity android:launchMode="singleTask"')
+    }
+)
 if ($manifest -notmatch "WhytifyMediaService") {
     $injection = @"
         <service
@@ -52,8 +69,8 @@ if ($manifest -notmatch "WhytifyMediaService") {
     </application>
 "@
     $manifest = $manifest -replace "</application>", $injection
-    Set-Content -Path $manifestPath -Value $manifest -Encoding UTF8
 }
+Set-Content -Path $manifestPath -Value $manifest -Encoding UTF8
 
 $gradlew = Join-Path $appRoot "gradlew.bat"
 $gradleTask = if ($Release) { "assembleRelease" } else { "assembleDebug" }

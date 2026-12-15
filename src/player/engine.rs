@@ -147,14 +147,23 @@ pub async fn run_events(mut handler: impl FnMut(AudioEvent)) {
     use crate::android::AndroidEvent;
     let mut rx = crate::android::init_event_channel();
     let mut last_dur_secs: Option<f64> = None;
+    let mut duration_generation = 0;
+    let mut order = super::native_bridge::EventOrder::default();
     while let Some(ev) = rx.recv().await {
-        #[cfg(debug_assertions)]
-        eprintln!("[android-audio] recv={ev:?}");
+        let current = super::controller::with_core(|c| c.generation);
+        if !order.accept(&ev, current) {
+            continue;
+        }
+        if current != duration_generation {
+            duration_generation = current;
+            last_dur_secs = None;
+        }
         match ev {
             AndroidEvent::State {
                 gen,
                 state,
                 duration_ms,
+                ..
             } => {
                 if duration_ms > 0 {
                     last_dur_secs = Some(duration_ms as f64 / 1000.0);
@@ -177,14 +186,14 @@ pub async fn run_events(mut handler: impl FnMut(AudioEvent)) {
                     });
                 }
             }
-            AndroidEvent::Position { gen, pos_ms } => {
+            AndroidEvent::Position { gen, pos_ms, .. } => {
                 handler(AudioEvent::Time {
                     g: gen,
                     pos: pos_ms as f64 / 1000.0,
                     dur: last_dur_secs,
                 });
             }
-            AndroidEvent::Error { gen, message } => {
+            AndroidEvent::Error { gen, message, .. } => {
                 *LAST_MEDIA_ERROR.write() = Some(message);
                 handler(AudioEvent::Error { g: gen, code: 1 });
             }

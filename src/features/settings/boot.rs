@@ -55,33 +55,19 @@ pub static CLOSE_TO_TRAY: GlobalSignal<bool> = Signal::global(|| false);
 /// The saved customization (read by the layout, Home, the player bar and `App`'s style sync).
 pub static CUSTOM: GlobalSignal<Customization> = Signal::global(Customization::default);
 
-/// JS that installs the customization stylesheet and `data-*` switches, then repaints the cover
-/// colours (so switching between a fixed and a cover-driven accent takes effect at once).
-pub fn custom_script(c: &Customization) -> String {
-    use crate::store::customize::{custom_css, custom_flags};
-    let css = serde_json::to_string(&custom_css(c)).unwrap_or_else(|_| "\"\"".into());
-    let flags: Vec<(&str, bool)> = custom_flags(c).to_vec();
-    let flags = serde_json::to_string(&flags).unwrap_or_else(|_| "[]".into());
-    format!(
-        "(function(css,flags){{var s=document.getElementById('ow-custom');if(!s){{s=document.createElement('style');s.id='ow-custom';document.head.appendChild(s);}}s.textContent=css;var r=document.documentElement;flags.forEach(function(f){{if(f[1])r.setAttribute(f[0],'');else r.removeAttribute(f[0]);}});if(window.__owTheme&&window.__owTheme.refresh)window.__owTheme.refresh();var u=document.getElementById('ow-user-css');if(u)document.head.appendChild(u);}})({css},{flags});"
-    )
-}
-
-/// JS that puts the user's stylesheet last in `<head>` (so it wins over the app's rules).
-pub fn user_css_script(css: &str) -> String {
-    let css = serde_json::to_string(css).unwrap_or_else(|_| "\"\"".into());
-    format!(
-        "(function(css){{var s=document.getElementById('ow-user-css');if(!s){{s=document.createElement('style');s.id='ow-user-css';}}s.textContent=css;document.head.appendChild(s);}})({css});"
-    )
-}
-
 /// Call once near the root: keeps the customization and user stylesheets in sync.
 pub fn use_custom_style() {
     use_effect(move || {
-        crate::ui::theme::eval_js(&custom_script(&CUSTOM.read()));
+        let c = CUSTOM.read();
+        crate::ui::dom::apply(crate::ui::dom::Update::Custom {
+            css: crate::store::customize::custom_css(&c),
+            flags: crate::store::customize::custom_flags(&c).to_vec(),
+        });
     });
     use_effect(move || {
-        crate::ui::theme::eval_js(&user_css_script(&USER_CSS.read()));
+        crate::ui::dom::apply(crate::ui::dom::Update::UserCss {
+            css: &USER_CSS.read(),
+        });
     });
 }
 
@@ -200,17 +186,5 @@ mod tests {
         );
         let en = s.apply(SettingsChange::Language(LanguagePref::En));
         assert_eq!(runtime_of(&en).lang, Lang::En);
-    }
-
-    #[test]
-    fn custom_script_embeds_css_as_a_json_string_and_sets_flags() {
-        let c = Customization {
-            cover_backdrop: false,
-            ..Customization::default()
-        };
-        let js = custom_script(&c);
-        assert!(js.contains("--ow-bd-blur:56px"));
-        assert!(js.contains("[\"data-no-cover-bg\",true]"));
-        assert!(js.starts_with("(function(css,flags){"));
     }
 }

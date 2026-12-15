@@ -58,18 +58,24 @@ pub fn payload(p: &Palette, url: &str) -> serde_json::Value {
     })
 }
 
-/// JS that applies `palette` (and the blurred cover at `url`, when it is an allowed image host).
-pub fn apply_script(p: &Palette, url: &str) -> String {
+fn safe_payload(p: &Palette, url: &str) -> serde_json::Value {
     let url = if allowed_image_url(url) {
         small_url(url)
     } else {
         String::new()
     };
-    let payload = payload(p, &url);
-    format!("if(window.__owTheme)window.__owTheme.apply({payload});")
+    payload(p, &url)
 }
 
-pub const CLEAR_SCRIPT: &str = "if(window.__owTheme)window.__owTheme.clear();";
+pub(crate) fn apply(p: &Palette, url: &str) {
+    crate::ui::dom::apply(crate::ui::dom::Update::Palette {
+        palette: safe_payload(p, url),
+    });
+}
+
+pub(crate) fn clear() {
+    crate::ui::dom::apply(crate::ui::dom::Update::ClearPalette);
+}
 
 /// Call once near the root.
 pub fn use_ambient_theme() {
@@ -84,16 +90,16 @@ pub fn use_ambient_theme() {
         let _ = LOW_POWER();
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let Some(url) = cover() else {
-            crate::ui::theme::eval_js(CLEAR_SCRIPT);
+            clear();
             return;
         };
         spawn(async move {
-            let script = match palette_for(&url).await {
-                Ok(p) => apply_script(&p, &url),
-                Err(_) => CLEAR_SCRIPT.to_string(),
-            };
+            let palette = palette_for(&url).await;
             if GENERATION.load(Ordering::SeqCst) == generation {
-                crate::ui::theme::eval_js(&script);
+                match palette {
+                    Ok(p) => apply(&p, &url),
+                    Err(_) => clear(),
+                }
             }
         });
     });
@@ -119,18 +125,17 @@ mod tests {
     #[test]
     fn script_carries_colors_and_a_safe_url() {
         let p = from_pixels(&vec![[255, 200, 0]; 100]);
-        let s = apply_script(&p, "https://lh3.googleusercontent.com/x=w544-h544-l90-rj");
-        assert!(s.contains("w128-h128"));
-        assert!(s.contains("\"a\":\"rgb("));
-        assert!(s.starts_with("if(window.__owTheme)window.__owTheme.apply({"));
+        let s = safe_payload(&p, "https://lh3.googleusercontent.com/x=w544-h544-l90-rj");
+        assert!(s["url"].as_str().unwrap().contains("w128-h128"));
+        assert!(s["a"].as_str().unwrap().starts_with("rgb("));
     }
 
     #[test]
     fn disallowed_urls_never_reach_the_page() {
         let p = from_pixels(&[[10, 10, 10]; 10]);
-        let s = apply_script(&p, "https://evil.example/a.jpg\");alert(1);//");
-        assert!(s.contains("\"url\":\"\""));
-        assert!(!s.contains("evil"));
+        let s = safe_payload(&p, "https://evil.example/a.jpg\");alert(1);//");
+        assert_eq!(s["url"], "");
+        assert!(!s.to_string().contains("evil"));
     }
 
     #[test]
