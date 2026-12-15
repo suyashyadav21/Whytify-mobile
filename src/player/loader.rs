@@ -1,0 +1,421 @@
+//! Getting the current queue entry into the engine: asking the backend for a stream address, the
+//! one retry, skipping a song that cannot be played, prefetching the next one and stopping.
+
+use dioxus::core::spawn_forever;
+use dioxus::prelude::*;
+
+use super::controller::{advance, set_status, with_core, Status, DURATION, POSITION, QUEUE};
+use super::policy::{self, Failure};
+use super::queue::Repeat;
+use super::{controller::current_track, engine};
+use crate::backend::{api, Coded};
+use crate::i18n::{t, t_args};
+use crate::model::Track;
+use crate::store;
+use crate::ui::{toast, toast_error};
+
+pub static UNAVAILABLE_RADIO: GlobalSignal<std::collections::HashSet<String>> =
+    Signal::global(std::collections::HashSet::new);
+
+static RADIO_FAILS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u8>>> =
+    std::sync::OnceLock::new();
+
+pub fn is_local_or_offline_radio_error(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    lower.contains("network")
+        || lower.contains("connection")
+        || lower.contains("offline")
+        || lower.contains("dns")
+        || lower.contains("proxy")
+        || lower.contains("not ready")
+}
+
+/// Record a radio failure and return `true` if the station should be marked unavailable
+/// (never on local/offline errors; only after >= 2 repeated upstream failures).
+pub fn record_radio_failure(track_id: &str, detail: &str) -> bool {
+    if is_local_or_offline_radio_error(detail) {
+        return false;
+    }
+    let map = RADIO_FAILS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    let count = guard.entry(track_id.to_owned()).or_insert(0);
+    *count = count.saturating_add(1);
+    *count >= 2
+}
+
+pub fn clear_radio_failure(track_id: &str) {
+    if let Some(map) = RADIO_FAILS.get() {
+        map.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(track_id);
+    }
+}
+
+/// Load the current queue entry into the engine and (optionally) start it.
+pub(super) fn start_current(start_secs: f64, autoplay: bool) {
+    let Some(track) = current_track() else {
+        stop_engine();
+        return;
+    };
+    let generation = with_core(|c| {
+        c.generation += 1;
+        c.loaded = false;
+        c.retried = false;
+        c.play_tracker.reset();
+        c.scrobble_tracker
+            .reset(crate::backend::scrobble::now_secs());
+        c.resume_secs = 0.0;
+        c.ended = false;
+        c.generation
+    });
+    let mut effective_start = start_secs;
+    if crate::backend::provider::is_podcast_id(&track.id) {
+        api::podcast_clear_no_range(&track.id);
+        let pod = store::podcasts().get();
+        if effective_start <= 0.0 {
+            if let Some((_, ep)) = pod.find_episode(&track.id) {
+                if !ep.played && ep.resume_ms > 0 {
+                    effective_start = ep.resume_ms as f64 / 1000.0;
+                }
+            }
+        }
+        if let Some(sp) = pod.feed_speed_for_episode(&track.id) {
+            if (f64::from(sp) - 1.0).abs() > 0.01 {
+                super::effects::apply_transient_speed(f64::from(sp));
+            } else {
+                super::effects::restore_transient_preset();
+            }
+        } else {
+            super::effects::restore_transient_preset();
+        }
+    } else {
+        super::effects::restore_transient_preset();
+    }
+    *POSITION.write() = effective_start;
+    *DURATION.write() = track.duration_ms as f64 / 1000.0;
+    set_status(Status::Loading);
+    spawn_forever(load_task(
+        generation,
+        track,
+        effective_start,
+        autoplay,
+        false,
+    ));
+}
+
+#[cfg(target_os = "android")]
+static ANDROID_URIS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, String>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+fn android_uris_path() -> std::path::PathBuf {
+    crate::backend::api::data_dir().join("android-uris.json")
+}
+
+#[cfg(target_os = "android")]
+fn android_uri_map() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    ANDROID_URIS.get_or_init(|| {
+        let map = std::fs::read_to_string(android_uris_path())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        std::sync::Mutex::new(map)
+    })
+}
+
+#[cfg(target_os = "android")]
+pub fn register_android_uri(track_id: &str, uri: &str) {
+    let map = android_uri_map();
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    guard.insert(track_id.to_string(), uri.to_string());
+    if let Ok(json) = serde_json::to_string(&*guard) {
+        let _ = std::fs::write(android_uris_path(), json);
+    }
+}
+
+#[cfg(target_os = "android")]
+fn resolve_android_uri(track_id: &str) -> Option<String> {
+    if let Some(raw) = track_id.strip_prefix("android-raw-") {
+        return Some(format!(
+            "android.resource://com.suyashyadav21.whytify.poc/raw/{raw}"
+        ));
+    }
+    android_uri_map()
+        .lock()
+        .ok()
+        .and_then(|g| g.get(track_id).cloned())
+}
+
+async fn load_task(generation: u64, track: Track, start: f64, autoplay: bool, fresh: bool) {
+    #[cfg(debug_assertions)]
+    let started_at = std::time::Instant::now();
+    #[cfg(target_os = "android")]
+    if let Some(uri) = resolve_android_uri(track.id.as_str()) {
+        with_core(|c| c.loaded = true);
+        super::effects::set_track_loudness(super::effects::TrackLoudness::default());
+        engine::load(generation, &uri, start, autoplay);
+        if !autoplay {
+            set_status(Status::Paused);
+        }
+        return;
+    }
+    if track.is_local() && store::library().get().is_missing_local(track.id.as_str()) {
+        with_core(|c| c.retried = true);
+        on_failure(generation, &track, start, t("watched.missing_play_error"));
+        return;
+    }
+    if let Some((ident, file)) = &track.ia_source {
+        crate::backend::providers::archive::register_source(&track.id, ident, file);
+    }
+    let quality = store::settings().get().quality();
+    // The retry must not get the address that just failed from the backend's memory.
+    let result = if fresh {
+        match api::stream_fresh(&track.id, quality).await {
+            Err(e)
+                if !track.is_local() && !crate::backend::provider::is_non_music_id(&track.id) =>
+            {
+                api::stream_fallback(&track, quality).await.map_err(|_| e)
+            }
+            other => other,
+        }
+    } else {
+        api::stream(&track.id, quality).await
+    };
+    if with_core(|c| c.generation) != generation {
+        return;
+    }
+    match result {
+        Ok(stream) => {
+            with_core(|c| c.loaded = true);
+            if crate::backend::provider::is_radio_id(&track.id) {
+                clear_radio_failure(track.id.as_str());
+                UNAVAILABLE_RADIO.write().remove(track.id.as_str());
+                #[cfg(debug_assertions)]
+                eprintln!(
+                    "[radio] time-to-stream-url for {}: {} ms",
+                    track.id,
+                    started_at.elapsed().as_millis()
+                );
+            }
+            if let Some(via) = stream.via.as_deref() {
+                if with_core(|c| take_fallback_toast(c, generation)) {
+                    toast(t_args("player.playing_via", &[("source", via)]));
+                }
+            }
+            let loudness = if crate::backend::provider::is_non_music_id(&track.id) {
+                super::effects::TrackLoudness::default()
+            } else if track.is_local() {
+                api::local_loudness(&track.id, true)
+                    .await
+                    .unwrap_or_default()
+            } else {
+                stream
+                    .loudness_lufs
+                    .map(|l| super::effects::TrackLoudness::from_lufs(l, None))
+                    .unwrap_or_default()
+            };
+            super::effects::set_track_loudness(loudness);
+            engine::load(generation, &stream.url, start, autoplay);
+            if autoplay {
+                let cfg = (*store::settings().get()).clone();
+                if cfg.radio_click_counting {
+                    if let Some(uuid) = track.id.strip_prefix("radio-") {
+                        api::radio_record_click(uuid.to_owned());
+                    }
+                }
+                api::notify_scrobble_now_playing(&track, cfg);
+            }
+            if !autoplay {
+                set_status(Status::Paused);
+            }
+            prefetch_next();
+        }
+        Err(e) => {
+            if track.is_local() {
+                with_core(|c| c.retried = true);
+            }
+            on_failure(generation, &track, start, e.user_message());
+        }
+    }
+}
+
+fn take_fallback_toast(core: &mut super::controller::Core, generation: u64) -> bool {
+    let first = core.fallback_toasted_gen != generation;
+    core.fallback_toasted_gen = generation;
+    first
+}
+
+pub(super) fn on_failure(generation: u64, track: &Track, start: f64, detail: String) {
+    if with_core(|c| c.generation) != generation {
+        return;
+    }
+    let (retried, streak) = with_core(|c| (c.retried, c.fail_streak));
+    let step = policy::failure_step(retried, streak);
+    if step == Failure::Retry {
+        with_core(|c| c.retried = true);
+        spawn_forever(load_task(generation, track.clone(), start, true, true));
+        return;
+    }
+    with_core(|c| c.fail_streak += 1);
+    let skipping = step == Failure::Skip && {
+        let queue = QUEUE.peek();
+        !queue.upcoming().is_empty() || (queue.repeat() == Repeat::All && queue.len() > 1)
+    };
+    let mut msg = format!("\"{}\": {detail}", track.title);
+    if skipping {
+        msg = format!("{msg} {}", t("player.skipping"));
+    }
+    toast_error(msg);
+    // The source that just failed is dead: a "restart" of this song (repeat-one) must reload it.
+    mark_source_dead();
+    if crate::backend::provider::is_radio_id(&track.id)
+        && record_radio_failure(track.id.as_str(), &detail)
+    {
+        UNAVAILABLE_RADIO.write().insert(track.id.to_string());
+    }
+    if skipping {
+        // Not `auto`: repeat-one would reload the same dead song.
+        advance(false);
+    } else {
+        set_status(Status::Paused);
+    }
+}
+
+/// The engine no longer holds a usable source for the current song.
+pub(super) fn mark_source_dead() {
+    with_core(|c| c.loaded = false);
+}
+
+/// Upcoming songs whose stream address is looked up ahead of time.
+pub(super) const PREFETCH_AHEAD: usize = 2;
+/// Home candidates (the "continue" song, the first cards) that are looked up ahead of time.
+pub const PREFETCH_HOME: usize = 3;
+
+/// Online ids of the first `limit` tracks that are not local files.
+pub(super) fn online_ids<'a>(tracks: impl Iterator<Item = &'a Track>, limit: usize) -> Vec<String> {
+    tracks
+        .filter(|t| !t.is_local())
+        .take(limit)
+        .map(|t| t.id.to_string())
+        .collect()
+}
+
+pub(super) fn prefetch_next() {
+    let queue = QUEUE.peek();
+    if queue.repeat() == Repeat::One {
+        return;
+    }
+    let near_end = queue.upcoming().len() <= 1;
+    let ids = online_ids(queue.upcoming().iter().map(|e| &e.track), PREFETCH_AHEAD);
+    let local_next: Vec<String> = queue
+        .upcoming()
+        .iter()
+        .filter(|e| e.track.is_local())
+        .take(PREFETCH_AHEAD)
+        .map(|e| e.track.id.to_string())
+        .collect();
+    drop(queue);
+    if !ids.is_empty() {
+        api::prefetch(&ids, store::settings().get().quality());
+    }
+    for id in local_next {
+        api::prefetch_local_loudness(&id);
+    }
+    if near_end {
+        super::radio::prefetch_radio();
+    }
+}
+
+/// Look up stream addresses for songs the user is likely to play next (Home "continue" and the
+/// first cards). Only the address is fetched, never audio; at most [`PREFETCH_HOME`] songs.
+pub fn prefetch_tracks(tracks: &[Track]) {
+    let ids = online_ids(tracks.iter(), PREFETCH_HOME);
+    if !ids.is_empty() {
+        api::prefetch(&ids, store::settings().get().quality());
+    }
+}
+
+pub(super) fn stop_engine() {
+    with_core(|c| {
+        c.generation += 1;
+        c.loaded = false;
+        c.resume_secs = 0.0;
+    });
+    engine::stop();
+    *POSITION.write() = 0.0;
+    *DURATION.write() = 0.0;
+    set_status(Status::Idle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(id: &str) -> Track {
+        Track {
+            id: id.into(),
+            title: id.into(),
+            ..Track::default()
+        }
+    }
+
+    #[test]
+    fn online_ids_skip_local_files_and_respect_the_limit() {
+        let tracks = [
+            track("local-1"),
+            track("aaaaaaaaaaa"),
+            track("bbbbbbbbbbb"),
+            track("ccccccccccc"),
+        ];
+        assert_eq!(
+            online_ids(tracks.iter(), 2),
+            vec!["aaaaaaaaaaa".to_owned(), "bbbbbbbbbbb".to_owned()]
+        );
+        assert!(online_ids(tracks[..1].iter(), 3).is_empty());
+    }
+
+    #[test]
+    fn a_failed_source_is_marked_not_loaded() {
+        with_core(|c| c.loaded = true);
+        mark_source_dead();
+        assert!(!with_core(|c| c.loaded));
+    }
+
+    #[test]
+    fn fallback_toast_fires_once_per_generation() {
+        let mut core = super::super::controller::Core::default();
+        assert!(take_fallback_toast(&mut core, 1));
+        assert!(!take_fallback_toast(&mut core, 1));
+        assert!(take_fallback_toast(&mut core, 2));
+        assert!(!take_fallback_toast(&mut core, 2));
+    }
+
+    #[test]
+    fn radio_unavailable_ignores_offline_and_requires_repeated_failures() {
+        let id = "radio-99999999-1111-2222-3333-444444444444";
+        clear_radio_failure(id);
+        // Offline / local errors never mark a station unavailable.
+        assert!(!record_radio_failure(
+            id,
+            "Network error: check your connection."
+        ));
+        assert!(!record_radio_failure(id, "proxy timeout"));
+        // Single upstream error does not mark unavailable yet.
+        assert!(!record_radio_failure(
+            id,
+            "The server sent an unexpected answer."
+        ));
+        // Repeated upstream failure marks unavailable.
+        assert!(record_radio_failure(
+            id,
+            "The server sent an unexpected answer."
+        ));
+        // Successful play clears failure count.
+        clear_radio_failure(id);
+        assert!(!record_radio_failure(
+            id,
+            "The server sent an unexpected answer."
+        ));
+    }
+}

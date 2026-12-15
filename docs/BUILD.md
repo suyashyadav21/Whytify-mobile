@@ -1,0 +1,52 @@
+# Build & Device Verification Guide (Windows PowerShell 5.1)
+
+## Verified Toolchain
+- **OS**: Windows (PowerShell 5.1 — do not use `&&` or `||`)
+- **Rust**: `rustc 1.95.0 (59807616e 2026-04-14)`
+- **Targets**: `x86_64-pc-windows-msvc`, `aarch64-linux-android`
+- **Dioxus CLI**: `dioxus 0.7.10 (57d6794)`
+- **Android SDK**: `%LOCALAPPDATA%\Android\Sdk`
+- **Android NDK**: `28.2.13676358`
+- **JDK**: `C:\Program Files\Android\Android Studio\jbr`
+- **Media3**: `1.5.1` (`media3-exoplayer`, `media3-session`, `media3-common` configured in `Dioxus.toml`)
+
+## Desktop Regression Checks
+Run from the repository root (`Whytify-mobile`):
+```powershell
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+*(Note: On Windows, `cargo test` requires MSVC `link.exe` in `PATH`, e.g., via Visual Studio `vcvars64.bat`.)*
+
+## Android ARM64 Build
+Run from the repository root (`Whytify-mobile`):
+```powershell
+.\scripts\build-android.ps1
+```
+Output APK:
+`target\dx\whytify\debug\android\app\app\build\outputs\apk\debug\app-debug.apk`
+
+## Device Install & Launch (ADB)
+```powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb install -r target\dx\whytify\debug\android\app\app\build\outputs\apk\debug\app-debug.apk
+Start-Sleep -Seconds 3
+& $adb shell am force-stop com.suyashyadav21.whytify.poc
+& $adb shell monkey -p com.suyashyadav21.whytify.poc -c android.intent.category.LAUNCHER 1
+```
+
+## Useful ADB Inspection Commands
+```powershell
+# Filtered runtime logs
+& $adb logcat -d | Select-String -Pattern "WhytifyBridge|RustStdoutStderr|\[events\]|\[theme\]"
+
+# MediaSession & Notification state
+& $adb shell dumpsys media_session | Select-String -Pattern "com.suyashyadav21.whytify.poc|PlaybackState"
+& $adb shell dumpsys notification --noredact | Select-String -Pattern "com.suyashyadav21.whytify.poc"
+
+# Binary-safe screenshot capture (never redirect exec-out with > in PowerShell 5.1)
+& $adb shell screencap -p /sdcard/screen.png
+& $adb pull /sdcard/screen.png .\screen.png
+& $adb shell rm /sdcard/screen.png
+```

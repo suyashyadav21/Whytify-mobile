@@ -1,0 +1,45 @@
+[application]
+name = "Whytify PoC"
+asset_dir = "assets"
+
+[bundle]
+identifier = "com.suyashyadav21.whytify.poc"
+publisher = "Suyash Yadav"
+icon = ["assets/branding/whytify-icon-512.png"]
+short_description = "Whytify Android Architecture PoC"
+
+[android]
+identifier = "com.suyashyadav21.whytify.poc"
+min_sdk = 26
+target_sdk = 35
+compile_sdk = 35
+icon = ["assets/branding/whytify-icon-512.png"]
+short_description = "Whytify Android Architecture PoC"
+
+gradle_dependencies = [
+    "androidx.media3:media3-exoplayer:1.5.1",
+    "androidx.media3:media3-session:1.5.1",
+    "androidx.media3:media3-common:1.5.1",
+]
+
+[android.permissions]
+"android.permission.FOREGROUND_SERVICE" = { description = "Keep audio playing in the background" }
+"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = { description = "Media playback foreground service" }
+"android.permission.WAKE_LOCK" = { description = "Prevent CPU sleep during background audio playback" }
+"android.permission.POST_NOTIFICATIONS" = { description = "Show playback controls notification on Android 13+" }
+
+[android.raw]
+application = """
+<service
+    android:name="com.suyashyadav21.whytify.poc.WhytifyMediaService"
+    android:exported="true"
+    android:foregroundServiceType="mediaPlayback">
+    <intent-filter>
+        <action android:name="androidx.media3.session.MediaSessionService" />
+    </intent-filter>
+</service>
+<activity
+    android:name="com.suyashyadav21.whytify.poc.SafPickerActivity"
+    android:exported="false"
+    android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+"""
