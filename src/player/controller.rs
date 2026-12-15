@@ -4,9 +4,6 @@
 //! engine (`engine.rs`), reacts to its events and publishes state as global signals. Signatures
 //! of `play_now`, `add_next`, `add_last`, `toggle_pause` and `NOW_PLAYING` are a stable contract.
 
-#[cfg(test)]
-use std::cell::RefCell;
-
 use dioxus::prelude::*;
 
 use super::engine;
@@ -66,7 +63,7 @@ pub static OUTPUT_DEVICES: GlobalSignal<Vec<engine::AudioDevice>> = Signal::glob
 pub static AB_LOOP: GlobalSignal<super::ab_loop::AbLoopState> =
     Signal::global(super::ab_loop::AbLoopState::default);
 
-/// Non-reactive bookkeeping (the UI thread is the only user).
+/// Shared bookkeeping. Never invoke external code, JNI, or await inside `with_core`.
 #[derive(Default)]
 pub(super) struct Core {
     /// Bumped for every load; stale engine events and async results are dropped.
@@ -89,24 +86,53 @@ pub(super) struct Core {
     pub fallback_toasted_gen: u64,
 }
 
-#[cfg(test)]
+#[derive(Default)]
+struct CoreCell(std::sync::OnceLock<std::sync::Mutex<Core>>);
+
 thread_local! {
-    static CORE: RefCell<Core> = RefCell::new(Core::default());
+    // A recursive call is a programming error: fail immediately instead of deadlocking.
+    static IN_CORE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(test)]
-pub(super) fn with_core<R>(f: impl FnOnce(&mut Core) -> R) -> R {
-    CORE.with(|c| f(&mut c.borrow_mut()))
+impl CoreCell {
+    fn with<R>(&self, f: impl FnOnce(&mut Core) -> R) -> R {
+        IN_CORE.with(|entered| {
+            assert!(!entered.replace(true), "recursive playback core access");
+            struct Exit<'a>(&'a std::cell::Cell<bool>);
+            impl Drop for Exit<'_> {
+                fn drop(&mut self) {
+                    self.0.set(false);
+                }
+            }
+            let _exit = Exit(entered);
+            let mutex = self
+                .0
+                .get_or_init(|| std::sync::Mutex::new(Core::default()));
+            let mut guard = match mutex.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => {
+                    let mut guard = poisoned.into_inner();
+                    // Invalidate in-flight work; never reuse partially updated tracker state.
+                    let generation = guard.generation.saturating_add(1);
+                    let play_request = guard.play_request.saturating_add(1);
+                    *guard = Core {
+                        generation,
+                        play_request,
+                        ..Core::default()
+                    };
+                    mutex.clear_poison();
+                    guard
+                }
+            };
+            f(&mut guard)
+        })
+    }
 }
 
-#[cfg(not(test))]
-static CORE: std::sync::OnceLock<std::sync::Mutex<Core>> = std::sync::OnceLock::new();
+static CORE: CoreCell = CoreCell(std::sync::OnceLock::new());
 
-#[cfg(not(test))]
 pub(super) fn with_core<R>(f: impl FnOnce(&mut Core) -> R) -> R {
-    let mutex = CORE.get_or_init(|| std::sync::Mutex::new(Core::default()));
-    let mut guard = mutex.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
+    CORE.with(f)
 }
 
 // ---- reading state -----------------------------------------------------------------------
@@ -529,6 +555,65 @@ pub fn clear_ab_loop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn production_mutex_serializes_overlapping_transport_bookkeeping() {
+        let core = std::sync::Arc::new(CoreCell::default());
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                let core = core.clone();
+                scope.spawn(move || {
+                    for _ in 0..1000 {
+                        core.with(|c| {
+                            c.play_request += 1;
+                            c.loaded = !c.loaded;
+                            c.persist_token += 1;
+                        });
+                    }
+                });
+            }
+        });
+        core.with(|c| {
+            assert_eq!(c.play_request, 8000);
+            assert_eq!(c.persist_token, 8000);
+            assert!(!c.loaded);
+        });
+        // A callback can re-enter after the transaction returns; no lock escapes it.
+        let generation = core.with(|c| {
+            c.generation += 1;
+            c.generation
+        });
+        core.with(|c| assert_eq!(c.generation, generation));
+    }
+
+    #[test]
+    fn production_mutex_recovers_poison_and_invalidates_inflight_work() {
+        let core = CoreCell::default();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            core.with(|c| {
+                c.generation = 42;
+                c.loaded = true;
+                panic!("interrupted state update");
+            });
+        }));
+        assert!(result.is_err());
+        core.with(|c| {
+            assert_eq!(c.generation, 43);
+            assert!(!c.loaded);
+            assert_eq!(c.play_request, 1);
+        });
+        core.with(|c| assert_eq!(c.generation, 43));
+    }
+
+    #[test]
+    fn recursive_access_fails_without_deadlocking() {
+        let core = CoreCell::default();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            core.with(|_| core.with(|_| ()));
+        }));
+        assert!(result.is_err());
+        core.with(|c| assert!(!c.loaded));
+    }
 
     #[test]
     fn only_playing_and_buffering_are_active() {
