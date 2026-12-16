@@ -104,6 +104,20 @@ The ndk-context 0.1.1 initialization assertion remains intact and its crate is u
   the next cold start creates a new runtime. No SIGABRT/JNI error suppression,
   configuration-change override, AudioFocus change or CSP relaxation is used.
 
+## R2.3.2 independent playback runtime (Android)
+
+- **State ownership:** `src/player/state.rs` defines `PlaybackState`, `PlaybackSnapshot`, `UiEffect`, `Status`, `NowPlaying`, and `Core`. Authoritative queue, transport status, position, duration, volume, mute, A-B loop, and tracker state live inside `PlaybackActor` (`src/player/runtime.rs`), not in Dioxus `GlobalSignal`s.
+- **Dedicated actor thread:** `android_runtime()` starts a single process-wide `whytify-playback` OS thread running a `current_thread` Tokio runtime (`OnceLock<PlaybackHandle>`). It subscribes once to `crate::android::init_event_channel()`, restores the persisted session in `Idle` state on startup, and runs `load_task`, `schedule_persist`, radio prefetch/end-of-queue lookup, and `EventOrder` filtering independently of Dioxus `VirtualDom` scheduling or `Activity` visibility.
+- **UI projections & commands:** `src/player/controller.rs`, `src/player/queue_edit.rs`, `src/player/radio.rs`, and `src/player/session.rs` dispatch `PlaybackCommand` messages to `android_runtime()` on Android (desktop keeps its existing `document::eval` UI-thread path). `PlayerRoot` (`src/features/player/mod.rs`) calls `crate::android::media3_connect()` without replacing `EVENT_TX` and applies `watch::Receiver<PlaybackSnapshot>` updates (`apply_snapshot`) and `UiEffect`s (`apply_ui_effect`) exclusively on the Dioxus UI thread.
+- **Media3 boundary:** Media3 remains responsible for actual playback, `WAKE_MODE_LOCAL`, `AudioFocus`, and `MediaSession` execution; Kotlin assigns monotonic sequence numbers and never maintains a second authoritative queue.
+
+## R2.3 acceptance (SM-A176B, API 37)
+
+- The development-signed ARM64 release APK passed a 675-second screen-off Repeat All run across all three fixture tracks, with sampled native playback continuously `PLAYING` through multiple queue wraps.
+- Foreground re-entry synchronized the playing track and queue snapshot. A paused cold session restored the selected fixture, queue index, position (about 6.4 s saved / 6 s displayed), Repeat All and shuffle state in Idle without autoplay.
+- `ExoPlayer:WakeLockManager` was acquired during playback and released on pause, Stop and player/process release. No extra transition wake lock is used. The device's stay-awake setting was disabled during the screen-off test and restored afterward.
+- This device result covers the release PoC on SM-A176B/API 37. API 26-36 runtime coverage and the JDK 25.0.3 lint task remain deferred to R7.
+
 The existing singleTask launcher behavior remains, but is not the recreation fix.
 Both true Activity.recreate() and the original create-before-destroy task replacement
 were tested. Root-cause evidence and acceptance results are in

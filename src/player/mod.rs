@@ -19,5 +19,8 @@ pub mod media_keys;
 pub mod policy;
 mod queue_edit;
 mod radio;
+#[cfg(any(target_os = "android", test))]
+pub mod runtime;
 pub mod session;
 pub mod sleep;
+pub mod state;

@@ -74,7 +74,7 @@ pub fn handle_event(event: AudioEvent) {
     }
 }
 
-fn fallback_to_default_device(selected: &str, devices: &[engine::AudioDevice]) -> bool {
+pub(super) fn fallback_to_default_device(selected: &str, devices: &[engine::AudioDevice]) -> bool {
     !selected.is_empty() && !devices.is_empty() && !devices.iter().any(|d| d.id == selected)
 }
 

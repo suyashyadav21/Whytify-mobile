@@ -37,10 +37,44 @@ pub fn PlayerRoot() -> Element {
     let window = use_window();
     #[cfg(not(target_os = "android"))]
     let w_mini = window.clone();
-    use_hook(session::restore);
-    use_future(|| async {
-        engine::run_events(controller::handle_event).await;
-    });
+    #[cfg(not(target_os = "android"))]
+    {
+        use_hook(session::restore);
+        use_future(|| async {
+            engine::run_events(controller::handle_event).await;
+        });
+    }
+    #[cfg(target_os = "android")]
+    {
+        use_hook(|| {
+            let _ = crate::player::runtime::android_runtime();
+            crate::android::media3_connect();
+        });
+        use_future(|| async {
+            let mut rx = crate::player::runtime::android_runtime().subscribe_snapshots();
+            {
+                let snap = rx.borrow_and_update().clone();
+                controller::apply_snapshot(&snap);
+            }
+            while rx.changed().await.is_ok() {
+                let snap = rx.borrow_and_update().clone();
+                controller::apply_snapshot(&snap);
+            }
+        });
+        use_future(|| async {
+            let effects_rx = crate::player::runtime::android_runtime().effects_rx();
+            loop {
+                let next = {
+                    let mut guard = effects_rx.lock().await;
+                    guard.recv().await
+                };
+                let Some(effect) = next else {
+                    break;
+                };
+                controller::apply_ui_effect(effect);
+            }
+        });
+    }
     use_future(move || {
         // Media keys need the native window handle on Windows; elsewhere `run` simply returns.
         #[cfg(windows)]

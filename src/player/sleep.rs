@@ -54,6 +54,9 @@ pub static SLEEP: GlobalSignal<Option<Sleep>> = Signal::global(|| None);
 /// Whole minutes left (rounded up) for the readout; `None` when no countdown runs.
 pub static MINUTES_LEFT: GlobalSignal<Option<u64>> = Signal::global(|| None);
 
+static END_OF_TRACK_ARMED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 thread_local! {
     /// Bumped on every change so an older countdown task stops.
     static GENERATION: Cell<u64> = const { Cell::new(0) };
@@ -66,6 +69,7 @@ pub fn minutes_left(at: Instant, now: Instant) -> u64 {
 
 /// A new choice replaces the old one: stop the old countdown and any fade it started.
 fn bump() -> u64 {
+    END_OF_TRACK_ARMED.store(false, std::sync::atomic::Ordering::Release);
     let g = GENERATION.get() + 1;
     GENERATION.set(g);
     engine::send(json!({ "c": "fade_cancel" }));
@@ -86,6 +90,7 @@ pub fn end_of_track() {
         return;
     }
     bump();
+    END_OF_TRACK_ARMED.store(true, std::sync::atomic::Ordering::Release);
     *SLEEP.write() = Some(Sleep::EndOfTrack);
     *MINUTES_LEFT.write() = None;
 }
@@ -115,6 +120,12 @@ pub fn after_minutes(minutes: u64) {
             *MINUTES_LEFT.write() = None;
         }
     });
+}
+
+/// Thread-safe check-and-clear for background playback runtimes.
+#[cfg(any(target_os = "android", test))]
+pub fn take_end_of_track_armed() -> bool {
+    END_OF_TRACK_ARMED.swap(false, std::sync::atomic::Ordering::AcqRel)
 }
 
 /// Called when a song ends on its own: `true` means stop here instead of moving on.

@@ -257,6 +257,10 @@ pub fn AndroidPoc() -> Element {
                             icon: "play",
                             onclick: move |_| {
                                 *LAST_MEDIA_ERROR.write() = None;
+                                #[cfg(target_os = "android")]
+                                crate::player::runtime::android_runtime().send(
+                                    crate::player::runtime::PlaybackCommand::ClearLastMediaError,
+                                );
                                 ctl::play_now(&[fixture_track()], 0);
                             },
                             "Play Bundled WAV"
@@ -273,6 +277,10 @@ pub fn AndroidPoc() -> Element {
                             size: ButtonSize::Md,
                             onclick: move |_| {
                                 *LAST_MEDIA_ERROR.write() = None;
+                                #[cfg(target_os = "android")]
+                                crate::player::runtime::android_runtime().send(
+                                    crate::player::runtime::PlaybackCommand::ClearLastMediaError,
+                                );
                                 ctl::play_now(&fixture_queue_tracks(), 0);
                             },
                             "Play 3-Track Queue"

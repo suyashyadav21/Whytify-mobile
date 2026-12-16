@@ -135,7 +135,7 @@ pub fn register_android_uri(track_id: &str, uri: &str) {
 }
 
 #[cfg(target_os = "android")]
-fn resolve_android_uri(track_id: &str) -> Option<String> {
+pub(super) fn resolve_android_uri(track_id: &str) -> Option<String> {
     if let Some(raw) = track_id.strip_prefix("android-raw-") {
         return Some(format!(
             "android.resource://com.suyashyadav21.whytify.poc/raw/{raw}"
@@ -240,7 +240,7 @@ async fn load_task(generation: u64, track: Track, start: f64, autoplay: bool, fr
     }
 }
 
-fn take_fallback_toast(core: &mut super::controller::Core, generation: u64) -> bool {
+pub(super) fn take_fallback_toast(core: &mut super::controller::Core, generation: u64) -> bool {
     let first = core.fallback_toasted_gen != generation;
     core.fallback_toasted_gen = generation;
     first

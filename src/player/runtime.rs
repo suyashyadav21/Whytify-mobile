@@ -1,0 +1,2250 @@
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+
+//! Independent Rust playback runtime (actor) decoupled from Dioxus VirtualDom scheduling.
+//!
+//! Owns authoritative [`PlaybackState`], serializes UI commands, native Media3 events, and
+//! async stream/persistence completions on a dedicated Tokio runtime, and publishes immutable
+//! [`PlaybackSnapshot`]s for UI consumers.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot, watch, Mutex};
+
+use super::device_watch::PauseSource;
+use super::effects::TrackLoudness;
+use super::engine::{seek_target, AudioEvent, AudioState};
+use super::loader::{clear_radio_failure, online_ids, record_radio_failure, PREFETCH_AHEAD};
+use super::native_bridge::{AndroidEvent, EventOrder};
+use super::policy::{self, Failure};
+use super::queue::{fresh_seed, Action, Queue, Repeat};
+use super::radio::fresh_tracks;
+use super::session::{apply_podcast_progress_with, mark_podcast_ended_with, restore_position_secs};
+use super::state::{PlaybackSnapshot, PlaybackState, Status, UiEffect};
+use crate::backend::error::MediaError;
+use crate::backend::{api, Coded};
+use crate::i18n::{t, t_args};
+use crate::model::{PlaylistFxPreset, Track};
+use crate::store::{self, library, Library, PodcastsStore, Settings, Store};
+
+/// Result of resolving a playable stream URL for a track.
+#[derive(Clone, Debug)]
+pub enum ResolvedStream {
+    DirectUri {
+        url: String,
+    },
+    Url {
+        url: String,
+        via: Option<String>,
+        loudness_lufs: Option<f64>,
+        is_local: bool,
+    },
+    MissingLocal,
+    Error {
+        message: String,
+        is_local: bool,
+    },
+}
+
+/// Native/engine output adapter used by [`PlaybackActor`].
+pub trait PlaybackBackend: Send + Sync {
+    fn load(
+        &self,
+        generation: u64,
+        uri: &str,
+        start_secs: f64,
+        autoplay: bool,
+        track: Option<&Track>,
+    );
+    fn play(&self);
+    fn pause(&self);
+    fn stop(&self);
+    fn seek(&self, seconds: f64);
+    fn set_capabilities(&self, can_next: bool, can_prev: bool);
+    fn set_volume(&self, _volume: f64) {}
+    fn set_muted(&self, _muted: bool) {}
+    fn set_ab_loop(&self, _range: Option<(f64, f64)>) {}
+    fn set_output_device(&self, _id: &str) {}
+}
+
+/// Async stream/radio/scrobble adapter used by [`PlaybackActor`].
+pub trait StreamResolver: Send + Sync {
+    fn resolve(
+        &self,
+        track: Track,
+        fresh: bool,
+        quality: api::Quality,
+    ) -> Pin<Box<dyn Future<Output = ResolvedStream> + Send>>;
+
+    fn local_loudness(
+        &self,
+        _track_id: String,
+    ) -> Pin<Box<dyn Future<Output = Option<TrackLoudness>> + Send>> {
+        Box::pin(async { None })
+    }
+
+    fn radio_similar(
+        &self,
+        _track_id: String,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Track>, String>> + Send>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn prefetch_next(
+        &self,
+        _online_ids: Vec<String>,
+        _local_ids: Vec<String>,
+        _quality: api::Quality,
+    ) {
+    }
+
+    fn record_radio_click(&self, _uuid: String) {}
+    fn notify_scrobble_now_playing(&self, _track: Track, _cfg: Settings) {}
+    fn record_scrobble(&self, _track: Track, _started_at: u64, _cfg: Settings) {}
+    fn remove_podcast_download(&self, _episode_id: String) {}
+}
+
+/// Store handles used by [`PlaybackActor`].
+#[derive(Clone)]
+pub enum StoreSource {
+    Global,
+    Custom {
+        library: Arc<Store<Library>>,
+        settings: Arc<Store<Settings>>,
+        podcasts: Arc<Store<PodcastsStore>>,
+    },
+}
+
+impl StoreSource {
+    fn library(&self) -> &Store<Library> {
+        match self {
+            Self::Global => store::library(),
+            Self::Custom { library, .. } => library,
+        }
+    }
+
+    fn settings(&self) -> &Store<Settings> {
+        match self {
+            Self::Global => store::settings(),
+            Self::Custom { settings, .. } => settings,
+        }
+    }
+
+    fn podcasts(&self) -> &Store<PodcastsStore> {
+        match self {
+            Self::Global => store::podcasts(),
+            Self::Custom { podcasts, .. } => podcasts,
+        }
+    }
+
+    fn flush_all(&self) {
+        match self {
+            Self::Global => store::flush_all(),
+            Self::Custom {
+                library,
+                settings,
+                podcasts,
+            } => {
+                let _ = settings.flush();
+                let _ = library.flush();
+                let _ = podcasts.flush();
+            }
+        }
+    }
+}
+
+/// Commands processed sequentially by [`PlaybackActor`].
+#[derive(Debug)]
+pub enum PlaybackCommand {
+    PlayNow {
+        tracks: Vec<Track>,
+        start: usize,
+    },
+    PlayPlaylist {
+        tracks: Vec<Track>,
+        start: usize,
+        preset: Option<PlaylistFxPreset>,
+    },
+    PlayNowAt {
+        tracks: Vec<Track>,
+        secs: f64,
+        autoplay: bool,
+    },
+    ReplaceUpcoming {
+        tracks: Vec<Track>,
+    },
+    AddNext {
+        tracks: Vec<Track>,
+    },
+    AddLast {
+        tracks: Vec<Track>,
+    },
+    TogglePause(PauseSource),
+    Pause(PauseSource),
+    Resume,
+    StopPlayback,
+    Advance {
+        auto: bool,
+    },
+    Next,
+    Previous,
+    PlayUid(u64),
+    QueueSimilar(Track),
+    SeekTo(f64),
+    SeekBy(f64),
+    SetVolume(f64),
+    VolumeBy(f64),
+    SetMuted(bool),
+    ToggleMute,
+    ToggleAbLoop,
+    ClearAbLoop,
+    ToggleShuffle,
+    CycleRepeat,
+    RemoveUid(u64),
+    MoveUidBy {
+        uid: u64,
+        delta: isize,
+    },
+    MoveUidBefore {
+        uid: u64,
+        before: u64,
+    },
+    ClearQueue,
+    ClearLastMediaError,
+    ClearSafPicked,
+    #[cfg(any(target_os = "android", test))]
+    PlayAndroidSaf {
+        uri: String,
+        display_name: String,
+    },
+    RestoreSession,
+    SaveBeforeExit(Option<oneshot::Sender<()>>),
+    /// Internal async completions scheduled by the actor on its own Tokio runtime:
+    LoadResolved {
+        generation: u64,
+        track: Track,
+        start: f64,
+        autoplay: bool,
+        fresh: bool,
+        resolved: ResolvedStream,
+        loudness: Option<TrackLoudness>,
+    },
+    PersistDebounced(u64),
+    RadioAheadFetched {
+        track_id: String,
+        tracks: Vec<Track>,
+    },
+    RadioSimilarFetched {
+        seed_id: String,
+        result: Result<Vec<Track>, String>,
+    },
+    EndOfQueueRadioFetched {
+        generation: u64,
+        result: Result<Vec<Track>, String>,
+    },
+    #[cfg(test)]
+    GetSnapshot(oneshot::Sender<PlaybackSnapshot>),
+}
+
+/// Thread-safe handle to the running [`PlaybackActor`].
+#[derive(Clone)]
+pub struct PlaybackHandle {
+    cmd_tx: mpsc::UnboundedSender<PlaybackCommand>,
+    snapshot_rx: watch::Receiver<PlaybackSnapshot>,
+    effects_rx: Arc<Mutex<mpsc::UnboundedReceiver<UiEffect>>>,
+    play_request: Arc<AtomicU64>,
+}
+
+impl PlaybackHandle {
+    /// Start an actor on a dedicated background OS thread with its own Tokio runtime.
+    pub fn start_thread(
+        backend: Arc<dyn PlaybackBackend>,
+        resolver: Arc<dyn StreamResolver>,
+        stores: StoreSource,
+        native_rx: Option<mpsc::UnboundedReceiver<AndroidEvent>>,
+    ) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (snapshot_tx, snapshot_rx) = watch::channel(PlaybackSnapshot::default());
+        let (effects_tx, effects_rx) = mpsc::unbounded_channel();
+        let play_request = Arc::new(AtomicU64::new(0));
+
+        let actor_cmd_tx = cmd_tx.clone();
+        let actor_play_request = play_request.clone();
+
+        std::thread::Builder::new()
+            .name("whytify-playback".into())
+            .spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("playback tokio runtime");
+                rt.block_on(async move {
+                    let mut actor = PlaybackActor::new(
+                        backend,
+                        resolver,
+                        stores,
+                        actor_cmd_tx,
+                        snapshot_tx,
+                        effects_tx,
+                        actor_play_request,
+                    );
+                    actor.run(cmd_rx, native_rx).await;
+                });
+            })
+            .expect("spawn whytify-playback thread");
+
+        Self {
+            cmd_tx,
+            snapshot_rx,
+            effects_rx: Arc::new(Mutex::new(effects_rx)),
+            play_request,
+        }
+    }
+
+    /// Start an actor on the caller's Tokio runtime (useful for async unit tests).
+    #[cfg(test)]
+    pub fn start_in_runtime(
+        backend: Arc<dyn PlaybackBackend>,
+        resolver: Arc<dyn StreamResolver>,
+        stores: StoreSource,
+        native_rx: Option<mpsc::UnboundedReceiver<AndroidEvent>>,
+    ) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (snapshot_tx, snapshot_rx) = watch::channel(PlaybackSnapshot::default());
+        let (effects_tx, effects_rx) = mpsc::unbounded_channel();
+        let play_request = Arc::new(AtomicU64::new(0));
+
+        let mut actor = PlaybackActor::new(
+            backend,
+            resolver,
+            stores,
+            cmd_tx.clone(),
+            snapshot_tx,
+            effects_tx,
+            play_request.clone(),
+        );
+        tokio::spawn(async move {
+            actor.run(cmd_rx, native_rx).await;
+        });
+
+        Self {
+            cmd_tx,
+            snapshot_rx,
+            effects_rx: Arc::new(Mutex::new(effects_rx)),
+            play_request,
+        }
+    }
+
+    pub fn send(&self, cmd: PlaybackCommand) {
+        if matches!(
+            cmd,
+            PlaybackCommand::PlayNow { .. }
+                | PlaybackCommand::PlayPlaylist { .. }
+                | PlaybackCommand::PlayNowAt { .. }
+        ) {
+            self.play_request.fetch_add(1, Ordering::AcqRel);
+        }
+        let _ = self.cmd_tx.send(cmd);
+    }
+
+    pub fn play_request(&self) -> u64 {
+        self.play_request.load(Ordering::Acquire)
+    }
+
+    pub fn is_latest_play(&self, ticket: u64) -> bool {
+        self.play_request.load(Ordering::Acquire) == ticket
+    }
+
+    pub fn snapshot(&self) -> PlaybackSnapshot {
+        self.snapshot_rx.borrow().clone()
+    }
+
+    pub fn subscribe_snapshots(&self) -> watch::Receiver<PlaybackSnapshot> {
+        self.snapshot_rx.clone()
+    }
+
+    pub fn effects_rx(&self) -> Arc<Mutex<mpsc::UnboundedReceiver<UiEffect>>> {
+        self.effects_rx.clone()
+    }
+
+    pub fn save_before_exit_blocking(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self
+            .cmd_tx
+            .send(PlaybackCommand::SaveBeforeExit(Some(tx)))
+            .is_ok()
+        {
+            let _ = rx.blocking_recv();
+        }
+    }
+}
+
+struct PlaybackActor {
+    state: PlaybackState,
+    order: EventOrder,
+    duration_generation: u64,
+    last_dur_secs: Option<f64>,
+    radio_ahead: Option<(String, Vec<Track>)>,
+    radio_ahead_for: Option<String>,
+    backend: Arc<dyn PlaybackBackend>,
+    resolver: Arc<dyn StreamResolver>,
+    stores: StoreSource,
+    cmd_tx: mpsc::UnboundedSender<PlaybackCommand>,
+    snapshot_tx: watch::Sender<PlaybackSnapshot>,
+    effects_tx: mpsc::UnboundedSender<UiEffect>,
+    play_request: Arc<AtomicU64>,
+}
+
+impl PlaybackActor {
+    fn new(
+        backend: Arc<dyn PlaybackBackend>,
+        resolver: Arc<dyn StreamResolver>,
+        stores: StoreSource,
+        cmd_tx: mpsc::UnboundedSender<PlaybackCommand>,
+        snapshot_tx: watch::Sender<PlaybackSnapshot>,
+        effects_tx: mpsc::UnboundedSender<UiEffect>,
+        play_request: Arc<AtomicU64>,
+    ) -> Self {
+        Self {
+            state: PlaybackState::default(),
+            order: EventOrder::default(),
+            duration_generation: 0,
+            last_dur_secs: None,
+            radio_ahead: None,
+            radio_ahead_for: None,
+            backend,
+            resolver,
+            stores,
+            cmd_tx,
+            snapshot_tx,
+            effects_tx,
+            play_request,
+        }
+    }
+
+    async fn run(
+        &mut self,
+        mut cmd_rx: mpsc::UnboundedReceiver<PlaybackCommand>,
+        mut native_rx: Option<mpsc::UnboundedReceiver<AndroidEvent>>,
+    ) {
+        loop {
+            tokio::select! {
+                cmd = cmd_rx.recv() => {
+                    let Some(cmd) = cmd else {
+                        break;
+                    };
+                    self.handle_command(cmd);
+                    self.publish_snapshot();
+                }
+                ev = async {
+                    match native_rx.as_mut() {
+                        Some(rx) => rx.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    match ev {
+                        Some(ev) => {
+                            self.handle_native_event(ev);
+                            self.publish_snapshot();
+                        }
+                        None => {
+                            native_rx = None;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn publish_snapshot(&self) {
+        let next = self.state.snapshot();
+        self.snapshot_tx.send_if_modified(|cur| {
+            if *cur == next {
+                false
+            } else {
+                *cur = next;
+                true
+            }
+        });
+    }
+
+    fn emit_effect(&self, effect: UiEffect) {
+        let _ = self.effects_tx.send(effect);
+    }
+
+    fn handle_command(&mut self, cmd: PlaybackCommand) {
+        match cmd {
+            PlaybackCommand::PlayNow { tracks, start } => self.play_now(&tracks, start),
+            PlaybackCommand::PlayPlaylist {
+                tracks,
+                start,
+                preset,
+            } => {
+                self.play_now(&tracks, start);
+                if let Some(p) = preset {
+                    self.emit_effect(UiEffect::ApplyTransientPreset(p));
+                }
+            }
+            PlaybackCommand::PlayNowAt {
+                tracks,
+                secs,
+                autoplay,
+            } => self.play_now_at(&tracks, secs, autoplay),
+            PlaybackCommand::ReplaceUpcoming { tracks } => self.replace_upcoming(&tracks),
+            PlaybackCommand::AddNext { tracks } => self.add_tracks(&tracks, true),
+            PlaybackCommand::AddLast { tracks } => self.add_tracks(&tracks, false),
+            PlaybackCommand::TogglePause(source) => self.toggle_pause_from(source),
+            PlaybackCommand::Pause(source) => self.pause_from(source),
+            PlaybackCommand::Resume => {
+                if !self.state.status.is_active() {
+                    self.toggle_pause_from(PauseSource::Ui);
+                }
+            }
+            PlaybackCommand::StopPlayback => self.stop_engine(),
+            PlaybackCommand::Advance { auto } => self.advance(auto),
+            PlaybackCommand::Next => {
+                self.record_skip_if_early(self.state.position);
+                self.advance(false);
+            }
+            PlaybackCommand::Previous => self.previous(),
+            PlaybackCommand::PlayUid(uid) => self.play_uid(uid),
+            PlaybackCommand::QueueSimilar(seed) => self.queue_similar(seed),
+            PlaybackCommand::SeekTo(secs) => self.seek_to(secs),
+            PlaybackCommand::SeekBy(delta) => {
+                let target = seek_target(self.state.position, delta, self.state.display_duration());
+                self.seek_to(target);
+            }
+            PlaybackCommand::SetVolume(vol) => self.set_volume(vol),
+            PlaybackCommand::VolumeBy(delta) => self.set_volume(self.state.volume + delta),
+            PlaybackCommand::SetMuted(muted) => self.set_muted(muted),
+            PlaybackCommand::ToggleMute => {
+                let (_, next_muted) =
+                    super::controller::toggle_mute_state(self.state.volume, self.state.muted);
+                self.set_muted(next_muted);
+            }
+            PlaybackCommand::ToggleAbLoop => self.toggle_ab_loop(),
+            PlaybackCommand::ClearAbLoop => self.clear_ab_loop(),
+            PlaybackCommand::ToggleShuffle => {
+                let on = !self.state.queue.shuffle();
+                let next = self.state.queue.set_shuffle(on, fresh_seed());
+                self.commit_queue(next);
+            }
+            PlaybackCommand::CycleRepeat => {
+                let next = self.state.queue.cycle_repeat();
+                self.commit_queue(next);
+            }
+            PlaybackCommand::RemoveUid(uid) => self.remove_uid(uid),
+            PlaybackCommand::MoveUidBy { uid, delta } => self.move_uid_by(uid, delta),
+            PlaybackCommand::MoveUidBefore { uid, before } => self.move_uid_before(uid, before),
+            PlaybackCommand::ClearQueue => self.clear_queue(),
+            PlaybackCommand::ClearLastMediaError => {
+                self.state.last_media_error = None;
+            }
+            PlaybackCommand::ClearSafPicked => {
+                self.state.saf_picked = None;
+            }
+            #[cfg(any(target_os = "android", test))]
+            PlaybackCommand::PlayAndroidSaf { uri, display_name } => {
+                self.play_android_saf(&uri, &display_name);
+            }
+            PlaybackCommand::RestoreSession => self.restore_session(),
+            PlaybackCommand::SaveBeforeExit(ack) => {
+                self.save_before_exit();
+                if let Some(tx) = ack {
+                    let _ = tx.send(());
+                }
+            }
+            PlaybackCommand::LoadResolved {
+                generation,
+                track,
+                start,
+                autoplay,
+                fresh: _,
+                resolved,
+                loudness,
+            } => self.on_load_resolved(generation, track, start, autoplay, resolved, loudness),
+            PlaybackCommand::PersistDebounced(token) => {
+                if self.state.core.persist_token == token {
+                    self.persist_now();
+                }
+            }
+            PlaybackCommand::RadioAheadFetched { track_id, tracks } => {
+                self.radio_ahead = Some((track_id, tracks));
+            }
+            PlaybackCommand::RadioSimilarFetched { seed_id, result } => {
+                if let Ok(list) = result {
+                    let still_on_seed = self
+                        .state
+                        .current_track()
+                        .is_some_and(|t| t.id.as_str() == seed_id);
+                    if still_on_seed && self.state.status != Status::FindingSimilar {
+                        let fresh = fresh_tracks(&self.state.queue, list);
+                        if !fresh.is_empty() {
+                            let next = self.state.queue.add_last(&fresh);
+                            self.commit_queue(next);
+                        }
+                    }
+                }
+            }
+            PlaybackCommand::EndOfQueueRadioFetched { generation, result } => {
+                if self.state.core.generation == generation {
+                    self.apply_similar(result);
+                }
+            }
+            #[cfg(test)]
+            PlaybackCommand::GetSnapshot(tx) => {
+                let _ = tx.send(self.state.snapshot());
+            }
+        }
+    }
+
+    fn handle_native_event(&mut self, ev: AndroidEvent) {
+        let current = self.state.core.generation;
+        if !self.order.accept(&ev, current) {
+            return;
+        }
+        if current != self.duration_generation {
+            self.duration_generation = current;
+            self.last_dur_secs = None;
+        }
+        match ev {
+            AndroidEvent::State {
+                gen,
+                state,
+                duration_ms,
+                ..
+            } => {
+                if duration_ms > 0 {
+                    self.last_dur_secs = Some(duration_ms as f64 / 1000.0);
+                }
+                let mapped = match state {
+                    0 => return,
+                    1 => AudioState::Buffering,
+                    2 => AudioState::Playing,
+                    3 => AudioState::Paused,
+                    4 => AudioState::Ended,
+                    _ => return,
+                };
+                self.handle_audio_event(AudioEvent::State { g: gen, s: mapped });
+                if let Some(dur) = self.last_dur_secs {
+                    let pos = self.state.position;
+                    self.handle_audio_event(AudioEvent::Time {
+                        g: gen,
+                        pos,
+                        dur: Some(dur),
+                    });
+                }
+            }
+            AndroidEvent::Position { gen, pos_ms, .. } => {
+                self.handle_audio_event(AudioEvent::Time {
+                    g: gen,
+                    pos: pos_ms as f64 / 1000.0,
+                    dur: self.last_dur_secs,
+                });
+            }
+            AndroidEvent::Error { gen, message, .. } => {
+                self.state.last_media_error = Some(message);
+                self.handle_audio_event(AudioEvent::Error { g: gen, code: 1 });
+            }
+            AndroidEvent::SafPicked { uri, display_name } => {
+                if !uri.is_empty() {
+                    self.state.saf_picked = Some((uri.clone(), display_name.clone()));
+                    #[cfg(any(target_os = "android", test))]
+                    self.play_android_saf(&uri, &display_name);
+                }
+            }
+            AndroidEvent::Transport { action } => match action {
+                1 => {
+                    self.record_skip_if_early(self.state.position);
+                    self.advance(false);
+                }
+                2 => self.previous(),
+                3 if !self.state.status.is_active() => {
+                    self.toggle_pause_from(PauseSource::Ui);
+                }
+                4 => self.save_before_exit(),
+                _ => {}
+            },
+        }
+    }
+
+    fn handle_audio_event(&mut self, event: AudioEvent) {
+        if let Some(g) = event.generation() {
+            if g != self.state.core.generation {
+                return;
+            }
+        }
+        match event {
+            AudioEvent::Time { pos, dur, .. } => self.on_time(pos, dur),
+            AudioEvent::State { s, .. } => self.on_state(s),
+            AudioEvent::Error { g, .. } => {
+                if let Some(track) = self.state.current_track() {
+                    let at = self.state.position;
+                    self.on_failure(g, &track, at, MediaError::Unavailable.user_message());
+                }
+            }
+            AudioEvent::Vol { v, muted } => {
+                self.state.volume = v;
+                self.state.muted = muted;
+            }
+            AudioEvent::FxFailed => {
+                self.emit_effect(UiEffect::ToastError(t("fx.error.unavailable")));
+            }
+            AudioEvent::Devices { list } => {
+                self.state.output_devices = list.clone();
+                let selected = self.stores.settings().get().output_device.clone();
+                if super::events::fallback_to_default_device(&selected, &list) {
+                    let _ = self
+                        .stores
+                        .settings()
+                        .update(|s| s.apply(store::SettingsChange::OutputDevice(String::new())));
+                    self.backend.set_output_device("");
+                }
+            }
+            AudioEvent::DebugDevices { .. } => {}
+            AudioEvent::DeviceLost => {
+                let s = self.stores.settings().get();
+                if s.pause_on_device_change {
+                    self.pause_from(PauseSource::DeviceLost);
+                }
+                if super::events::fallback_to_default_device(
+                    &s.output_device,
+                    &self.state.output_devices,
+                ) {
+                    let _ = self.stores.settings().update(|cur| {
+                        cur.apply(store::SettingsChange::OutputDevice(String::new()))
+                    });
+                    self.backend.set_output_device("");
+                    self.emit_effect(UiEffect::Toast(t("player.output.fallback")));
+                }
+            }
+        }
+    }
+
+    fn on_time(&mut self, pos: f64, dur: Option<f64>) {
+        self.state.position = pos;
+        if let Some(d) = dur {
+            if (self.state.duration - d).abs() > 0.5 {
+                self.state.duration = d;
+            }
+        }
+        let effective_dur = dur.unwrap_or(self.state.duration);
+        self.on_play_tick(pos, effective_dur);
+        let now = library::now_ms();
+        if policy::persist_due(now, self.state.core.last_persist_ms) {
+            self.persist_now();
+        }
+        self.emit_effect(UiEffect::RefreshFxOverlay(pos));
+    }
+
+    fn on_state(&mut self, state: AudioState) {
+        let active = self.state.status.is_active();
+        match state {
+            AudioState::Playing => {
+                self.set_status(Status::Playing);
+                self.set_playing(true);
+                self.emit_effect(UiEffect::NotifyPlaybackStarted);
+                self.state.core.fail_streak = 0;
+                self.state.core.retried = false;
+            }
+            AudioState::Buffering if active => {
+                self.set_playing(false);
+                self.set_status(Status::Buffering);
+            }
+            AudioState::Paused if active || self.state.status == Status::Loading => {
+                self.set_playing(false);
+                self.set_status(Status::Paused);
+                self.emit_effect(UiEffect::NotifyEnginePaused);
+                self.persist_now();
+            }
+            AudioState::Ended if super::sleep::take_end_of_track_armed() => {
+                self.emit_effect(UiEffect::ClearSleep);
+                self.pause_from(PauseSource::Ui);
+            }
+            AudioState::Ended => {
+                self.set_playing(false);
+                self.mark_current_podcast_ended();
+                self.emit_effect(UiEffect::NotifyEndpointSynced);
+                self.advance(true);
+            }
+            _ => {}
+        }
+    }
+
+    fn set_status(&mut self, status: Status) {
+        if status == Status::Playing {
+            self.state.core.ended = false;
+        }
+        self.state.status = status;
+    }
+
+    fn commit_queue(&mut self, next: Queue) {
+        let changed_track = next.current().map(|e| e.track.id.clone())
+            != self.state.queue.current().map(|e| e.track.id.clone());
+        let (can_next, can_prev) = (
+            !next.is_empty()
+                && (next.current_index().is_some_and(|i| i + 1 < next.len())
+                    || matches!(next.repeat(), Repeat::All)),
+            !next.is_empty(),
+        );
+        self.state.queue = next;
+        self.backend.set_capabilities(can_next, can_prev);
+        if changed_track {
+            self.clear_ab_loop();
+        }
+        self.schedule_persist();
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    fn play_android_saf(&mut self, uri: &str, display_name: &str) {
+        let id = format!("android-uri-{}", uuid::Uuid::new_v4());
+        #[cfg(target_os = "android")]
+        super::register_android_uri(&id, uri);
+        let _ = uri;
+        let tr = Track {
+            id: crate::model::Id::from(id),
+            title: if display_name.is_empty() {
+                "SAF Audio File".into()
+            } else {
+                display_name.into()
+            },
+            artists: vec![crate::model::ArtistRef {
+                id: crate::model::Id::from(""),
+                name: "Android SAF content://".into(),
+            }],
+            album: None,
+            duration_ms: 0,
+            cover: None,
+            explicit: false,
+            license: None,
+            ia_source: None,
+        };
+        self.play_now(&[tr], 0);
+    }
+
+    fn play_now(&mut self, tracks: &[Track], start: usize) {
+        self.emit_effect(UiEffect::RestoreTransientPreset);
+        self.state.core.play_request = self.state.core.play_request.saturating_add(1);
+        self.play_request
+            .store(self.state.core.play_request, Ordering::Release);
+        let next = self.state.queue.play_now(tracks, start, fresh_seed());
+        let empty = next.is_empty();
+        self.commit_queue(next);
+        if empty {
+            self.stop_engine();
+        } else {
+            self.start_current(0.0, true);
+        }
+    }
+
+    fn play_now_at(&mut self, tracks: &[Track], secs: f64, autoplay: bool) {
+        self.emit_effect(UiEffect::RestoreTransientPreset);
+        self.state.core.play_request = self.state.core.play_request.saturating_add(1);
+        self.play_request
+            .store(self.state.core.play_request, Ordering::Release);
+        let next = self.state.queue.play_now(tracks, 0, fresh_seed());
+        let empty = next.is_empty();
+        self.commit_queue(next);
+        if empty {
+            self.stop_engine();
+        } else {
+            self.start_current(secs, autoplay);
+        }
+    }
+
+    fn replace_upcoming(&mut self, tracks: &[Track]) {
+        let next = self.state.queue.clear_upcoming().add_last(tracks);
+        self.commit_queue(next);
+        self.prefetch_next();
+    }
+
+    fn add_tracks(&mut self, tracks: &[Track], next: bool) {
+        if tracks.is_empty() || crate::features::listen::suggest(tracks) {
+            return;
+        }
+        let was_empty = self.state.queue.is_empty();
+        let ended = self.state.core.ended && !self.state.status.is_active();
+        let updated = if next {
+            self.state.queue.add_next(tracks)
+        } else {
+            self.state.queue.add_last(tracks)
+        };
+        self.commit_queue(updated);
+        if was_empty {
+            let step = self.state.queue.next(false);
+            self.commit_queue(step.queue);
+            self.start_current(0.0, true);
+        } else if ended {
+            self.advance(false);
+        } else {
+            self.prefetch_next();
+        }
+    }
+
+    fn toggle_pause_from(&mut self, source: PauseSource) {
+        let Some(track) = self.state.current_track() else {
+            return;
+        };
+        let is_radio = crate::backend::provider::is_radio_id(&track.id);
+        let is_podcast = crate::backend::provider::is_podcast_id(&track.id);
+        let is_played = is_podcast
+            && self
+                .stores
+                .podcasts()
+                .get()
+                .find_episode(&track.id)
+                .is_some_and(|(_, e)| e.played);
+        let loaded = self.state.core.loaded;
+        let resume = self.state.core.resume_secs;
+        let ended = self.state.core.ended;
+        let position = self.state.position;
+        match self.state.status {
+            Status::Playing | Status::Buffering => self.pause_from(source),
+            Status::Paused | Status::Idle => {
+                self.state.core.ended = false;
+                match super::controller::resume_action_on_play(
+                    is_radio, is_podcast, is_played, ended, loaded,
+                ) {
+                    super::controller::ResumeOnPlay::RestartFromZero => self.restart(),
+                    super::controller::ResumeOnPlay::ResumeLoaded => self.backend.play(),
+                    super::controller::ResumeOnPlay::ReloadFromPos => {
+                        self.start_current(if is_radio { 0.0 } else { resume.max(position) }, true)
+                    }
+                }
+            }
+            Status::Loading | Status::FindingSimilar => {}
+        }
+    }
+
+    fn pause_from(&mut self, source: PauseSource) {
+        if self.state.status.is_active() {
+            if source != PauseSource::DeviceWatcher {
+                self.emit_effect(UiEffect::NotifyPaused(source));
+            }
+            self.backend.pause();
+            self.set_status(Status::Paused);
+            self.persist_now();
+        }
+    }
+
+    fn advance(&mut self, auto: bool) {
+        let step = self.state.queue.next(auto);
+        self.commit_queue(step.queue);
+        match step.action {
+            Action::Play => self.start_current(0.0, true),
+            Action::Restart => self.restart(),
+            Action::Stop => self.on_queue_end(),
+        }
+    }
+
+    fn previous(&mut self) {
+        if policy::previous_restarts(self.state.position) {
+            self.restart();
+            return;
+        }
+        let step = self.state.queue.previous();
+        self.commit_queue(step.queue);
+        match step.action {
+            Action::Play => self.start_current(0.0, true),
+            Action::Restart | Action::Stop => self.restart(),
+        }
+    }
+
+    fn restart(&mut self) {
+        match policy::restart_plan(self.state.core.loaded, self.state.current_track().is_some()) {
+            policy::Restart::Seek => {
+                self.state.core.play_tracker.reset();
+                self.state
+                    .core
+                    .scrobble_tracker
+                    .reset(crate::backend::scrobble::now_secs());
+                self.seek_to(0.0);
+                self.backend.play();
+                if let Some(tr) = self.state.current_track() {
+                    let cfg = (*self.stores.settings().get()).clone();
+                    self.resolver.notify_scrobble_now_playing(tr, cfg);
+                }
+            }
+            policy::Restart::Reload => self.start_current(0.0, true),
+            policy::Restart::Nothing => {}
+        }
+    }
+
+    fn play_uid(&mut self, uid: u64) {
+        let step = self.state.queue.play_uid(uid);
+        self.commit_queue(step.queue);
+        match step.action {
+            Action::Play => self.start_current(0.0, true),
+            Action::Restart => self.restart(),
+            Action::Stop => {}
+        }
+    }
+
+    fn seek_to(&mut self, seconds: f64) {
+        if self
+            .state
+            .current_track()
+            .is_some_and(|t| crate::backend::provider::is_radio_id(&t.id))
+        {
+            return;
+        }
+        let target = seek_target(seconds, 0.0, self.state.display_duration());
+        self.state.core.play_tracker.on_seek(target);
+        self.state.core.scrobble_tracker.on_seek(target);
+        self.state.position = target;
+        if self.state.core.loaded {
+            if self.state.current_track().is_some_and(|t| {
+                crate::backend::provider::is_podcast_id(&t.id) && api::podcast_is_no_range(&t.id)
+            }) {
+                self.emit_effect(UiEffect::Toast(t("podcasts.no_range_seek")));
+                return;
+            }
+            self.backend.seek(target);
+        } else {
+            self.state.core.resume_secs = target;
+        }
+        self.schedule_persist();
+    }
+
+    fn set_volume(&mut self, volume: f64) {
+        let (v, next_muted) = super::controller::apply_volume_step(volume, 0.0, self.state.muted);
+        self.state.volume = v;
+        if !next_muted && self.state.muted {
+            self.set_muted(false);
+        }
+        self.backend.set_volume(v);
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        self.state.muted = muted;
+        self.backend.set_muted(muted);
+    }
+
+    fn toggle_ab_loop(&mut self) {
+        if self.state.current_track().is_none() {
+            return;
+        }
+        let next = self
+            .state
+            .ab_loop
+            .toggle(self.state.position, self.state.display_duration());
+        self.state.ab_loop = next;
+        self.backend.set_ab_loop(next.active_range());
+    }
+
+    fn clear_ab_loop(&mut self) {
+        if self.state.ab_loop != super::ab_loop::AbLoopState::Off {
+            self.state.ab_loop = super::ab_loop::AbLoopState::Off;
+            self.backend.set_ab_loop(None);
+        }
+    }
+
+    fn remove_uid(&mut self, uid: u64) {
+        let before = self.state.queue.clone();
+        let was_active = self.state.status.is_active();
+        self.commit_queue(before.remove(uid));
+        match super::queue_edit::removal_outcome(&before, uid) {
+            super::queue_edit::Removal::PlayFollowing => self.start_current(0.0, was_active),
+            super::queue_edit::Removal::Stop => self.stop_engine(),
+            super::queue_edit::Removal::Keep => {}
+        }
+    }
+
+    fn move_uid_by(&mut self, uid: u64, delta: isize) {
+        let q = &self.state.queue;
+        let Some(from) = q.entries().iter().position(|e| e.uid == uid) else {
+            return;
+        };
+        let to = from
+            .saturating_add_signed(delta)
+            .min(q.len().saturating_sub(1));
+        let next = q.move_entry(from, to);
+        self.commit_queue(next);
+    }
+
+    fn move_uid_before(&mut self, uid: u64, before: u64) {
+        let q = &self.state.queue;
+        let Some(to) = super::queue_edit::drop_index(q, uid, before) else {
+            return;
+        };
+        let from = q.entries().iter().position(|e| e.uid == uid).unwrap_or(to);
+        let next = q.move_entry(from, to);
+        self.commit_queue(next);
+    }
+
+    fn clear_queue(&mut self) {
+        if self.state.queue.current().is_some() && self.state.status != Status::Idle {
+            let next = self.state.queue.clear_upcoming();
+            self.commit_queue(next);
+        } else {
+            let next = self.state.queue.clear();
+            self.commit_queue(next);
+            self.stop_engine();
+        }
+    }
+
+    fn start_current(&mut self, start_secs: f64, autoplay: bool) {
+        let Some(track) = self.state.current_track() else {
+            self.stop_engine();
+            return;
+        };
+        self.state.core.generation += 1;
+        let generation = self.state.core.generation;
+        self.state.core.loaded = false;
+        self.state.core.retried = false;
+        self.state.core.play_tracker.reset();
+        self.state
+            .core
+            .scrobble_tracker
+            .reset(crate::backend::scrobble::now_secs());
+        self.state.core.resume_secs = 0.0;
+        self.state.core.ended = false;
+
+        let mut effective_start = start_secs;
+        if crate::backend::provider::is_podcast_id(&track.id) {
+            api::podcast_clear_no_range(&track.id);
+            let pod = self.stores.podcasts().get();
+            if effective_start <= 0.0 {
+                if let Some((_, ep)) = pod.find_episode(&track.id) {
+                    if !ep.played && ep.resume_ms > 0 {
+                        effective_start = ep.resume_ms as f64 / 1000.0;
+                    }
+                }
+            }
+            if let Some(sp) = pod.feed_speed_for_episode(&track.id) {
+                if (f64::from(sp) - 1.0).abs() > 0.01 {
+                    self.emit_effect(UiEffect::ApplyTransientSpeed(f64::from(sp)));
+                } else {
+                    self.emit_effect(UiEffect::RestoreTransientPreset);
+                }
+            } else {
+                self.emit_effect(UiEffect::RestoreTransientPreset);
+            }
+        } else {
+            self.emit_effect(UiEffect::RestoreTransientPreset);
+        }
+
+        self.state.position = effective_start;
+        self.state.duration = track.duration_ms as f64 / 1000.0;
+        self.set_status(Status::Loading);
+        self.spawn_load_task(generation, track, effective_start, autoplay, false);
+    }
+
+    fn spawn_load_task(
+        &self,
+        generation: u64,
+        track: Track,
+        start: f64,
+        autoplay: bool,
+        fresh: bool,
+    ) {
+        let resolver = self.resolver.clone();
+        let cmd_tx = self.cmd_tx.clone();
+        let quality = self.stores.settings().get().quality();
+        let is_missing_local = track.is_local()
+            && self
+                .stores
+                .library()
+                .get()
+                .is_missing_local(track.id.as_str());
+
+        tokio::spawn(async move {
+            let resolved = if is_missing_local {
+                ResolvedStream::MissingLocal
+            } else {
+                resolver.resolve(track.clone(), fresh, quality).await
+            };
+            let loudness = match &resolved {
+                ResolvedStream::Url { is_local: true, .. }
+                    if !crate::backend::provider::is_non_music_id(&track.id) =>
+                {
+                    resolver.local_loudness(track.id.to_string()).await
+                }
+                _ => None,
+            };
+            let _ = cmd_tx.send(PlaybackCommand::LoadResolved {
+                generation,
+                track,
+                start,
+                autoplay,
+                fresh,
+                resolved,
+                loudness,
+            });
+        });
+    }
+
+    fn on_load_resolved(
+        &mut self,
+        generation: u64,
+        track: Track,
+        start: f64,
+        autoplay: bool,
+        resolved: ResolvedStream,
+        loudness: Option<TrackLoudness>,
+    ) {
+        if self.state.core.generation != generation {
+            return;
+        }
+        match resolved {
+            ResolvedStream::DirectUri { url } => {
+                self.state.core.loaded = true;
+                self.emit_effect(UiEffect::SetTrackLoudness(TrackLoudness::default()));
+                self.backend
+                    .load(generation, &url, start, autoplay, Some(&track));
+                if !autoplay {
+                    self.set_status(Status::Paused);
+                }
+            }
+            ResolvedStream::MissingLocal => {
+                self.state.core.retried = true;
+                self.on_failure(generation, &track, start, t("watched.missing_play_error"));
+            }
+            ResolvedStream::Url {
+                url,
+                via,
+                loudness_lufs,
+                is_local,
+            } => {
+                self.state.core.loaded = true;
+                if crate::backend::provider::is_radio_id(&track.id) {
+                    clear_radio_failure(track.id.as_str());
+                    self.state.unavailable_radio.remove(track.id.as_str());
+                }
+                if let Some(via) = via.as_deref() {
+                    if super::loader::take_fallback_toast(&mut self.state.core, generation) {
+                        self.emit_effect(UiEffect::Toast(t_args(
+                            "player.playing_via",
+                            &[("source", via)],
+                        )));
+                    }
+                }
+                let track_loudness = if crate::backend::provider::is_non_music_id(&track.id) {
+                    TrackLoudness::default()
+                } else if is_local {
+                    loudness.unwrap_or_default()
+                } else {
+                    loudness_lufs
+                        .map(|l| TrackLoudness::from_lufs(l, None))
+                        .unwrap_or_default()
+                };
+                self.emit_effect(UiEffect::SetTrackLoudness(track_loudness));
+                self.backend
+                    .load(generation, &url, start, autoplay, Some(&track));
+                if autoplay {
+                    let cfg = (*self.stores.settings().get()).clone();
+                    if cfg.radio_click_counting {
+                        if let Some(uuid) = track.id.strip_prefix("radio-") {
+                            self.resolver.record_radio_click(uuid.to_owned());
+                        }
+                    }
+                    self.resolver.notify_scrobble_now_playing(track, cfg);
+                } else {
+                    self.set_status(Status::Paused);
+                }
+                self.prefetch_next();
+            }
+            ResolvedStream::Error { message, is_local } => {
+                if is_local {
+                    self.state.core.retried = true;
+                }
+                self.on_failure(generation, &track, start, message);
+            }
+        }
+    }
+
+    fn on_failure(&mut self, generation: u64, track: &Track, start: f64, detail: String) {
+        if self.state.core.generation != generation {
+            return;
+        }
+        let step = policy::failure_step(self.state.core.retried, self.state.core.fail_streak);
+        if step == Failure::Retry {
+            self.state.core.retried = true;
+            self.spawn_load_task(generation, track.clone(), start, true, true);
+            return;
+        }
+        self.state.core.fail_streak += 1;
+        let skipping = step == Failure::Skip
+            && (!self.state.queue.upcoming().is_empty()
+                || (self.state.queue.repeat() == Repeat::All && self.state.queue.len() > 1));
+        let mut msg = format!("\"{}\": {detail}", track.title);
+        if skipping {
+            msg = format!("{msg} {}", t("player.skipping"));
+        }
+        self.emit_effect(UiEffect::ToastError(msg));
+        self.state.core.loaded = false;
+        if crate::backend::provider::is_radio_id(&track.id)
+            && record_radio_failure(track.id.as_str(), &detail)
+        {
+            self.state.unavailable_radio.insert(track.id.to_string());
+        }
+        if skipping {
+            self.advance(false);
+        } else {
+            self.set_status(Status::Paused);
+        }
+    }
+
+    fn prefetch_next(&mut self) {
+        if self.state.queue.repeat() == Repeat::One {
+            return;
+        }
+        let near_end = self.state.queue.upcoming().len() <= 1;
+        let ids = online_ids(
+            self.state.queue.upcoming().iter().map(|e| &e.track),
+            PREFETCH_AHEAD,
+        );
+        let local_next: Vec<String> = self
+            .state
+            .queue
+            .upcoming()
+            .iter()
+            .filter(|e| e.track.is_local())
+            .take(PREFETCH_AHEAD)
+            .map(|e| e.track.id.to_string())
+            .collect();
+        if !ids.is_empty() || !local_next.is_empty() {
+            let quality = self.stores.settings().get().quality();
+            self.resolver.prefetch_next(ids, local_next, quality);
+        }
+        if near_end {
+            self.prefetch_radio();
+        }
+    }
+
+    fn prefetch_radio(&mut self) {
+        if self.state.queue.upcoming().len() > 1 || self.state.queue.repeat() != Repeat::Off {
+            return;
+        }
+        let seed = self
+            .state
+            .queue
+            .upcoming()
+            .last()
+            .map(|e| e.track.clone())
+            .or_else(|| self.state.current_track());
+        let Some(track) = seed else { return };
+        if !self.stores.settings().get().autoplay_similar || track.is_local() {
+            return;
+        }
+        let id = track.id.to_string();
+        let known = self.radio_ahead.as_ref().is_some_and(|(i, _)| *i == id)
+            || self.radio_ahead_for.as_deref() == Some(id.as_str());
+        if known {
+            return;
+        }
+        self.radio_ahead_for = Some(id.clone());
+        let resolver = self.resolver.clone();
+        let cmd_tx = self.cmd_tx.clone();
+        tokio::spawn(async move {
+            if let Ok(tracks) = resolver.radio_similar(id.clone()).await {
+                let _ = cmd_tx.send(PlaybackCommand::RadioAheadFetched {
+                    track_id: id,
+                    tracks,
+                });
+            }
+        });
+    }
+
+    fn queue_similar(&mut self, seed: Track) {
+        if seed.is_local() {
+            return;
+        }
+        let seed_id = seed.id.to_string();
+        let resolver = self.resolver.clone();
+        let cmd_tx = self.cmd_tx.clone();
+        tokio::spawn(async move {
+            let result = resolver.radio_similar(seed_id.clone()).await;
+            let _ = cmd_tx.send(PlaybackCommand::RadioSimilarFetched { seed_id, result });
+        });
+    }
+
+    fn on_queue_end(&mut self) {
+        self.set_status(Status::Paused);
+        self.backend.pause();
+        self.state.core.ended = true;
+        let settings = self.stores.settings().get();
+        let Some(track) = self.state.current_track() else {
+            return;
+        };
+        if !settings.autoplay_similar
+            || track.is_local()
+            || crate::backend::provider::is_non_music_id(&track.id)
+        {
+            return;
+        }
+        if let Some((id, list)) = self.radio_ahead.take() {
+            if id == track.id.as_str() {
+                self.apply_similar(Ok(list));
+                return;
+            }
+            self.radio_ahead = Some((id, list));
+        }
+        self.set_status(Status::FindingSimilar);
+        let generation = self.state.core.generation;
+        let track_id = track.id.to_string();
+        let resolver = self.resolver.clone();
+        let cmd_tx = self.cmd_tx.clone();
+        tokio::spawn(async move {
+            let result = resolver.radio_similar(track_id).await;
+            let _ = cmd_tx.send(PlaybackCommand::EndOfQueueRadioFetched { generation, result });
+        });
+    }
+
+    fn apply_similar(&mut self, found: Result<Vec<Track>, String>) {
+        let fresh = match found {
+            Ok(list) => fresh_tracks(&self.state.queue, list),
+            Err(e) => {
+                self.emit_effect(UiEffect::ToastError(e));
+                vec![]
+            }
+        };
+        if fresh.is_empty() {
+            self.set_status(Status::Paused);
+            self.backend.pause();
+            return;
+        }
+        let next = self.state.queue.add_last(&fresh);
+        self.commit_queue(next);
+        self.advance(false);
+    }
+
+    fn stop_engine(&mut self) {
+        self.state.core.generation += 1;
+        self.state.core.loaded = false;
+        self.state.core.resume_secs = 0.0;
+        self.backend.stop();
+        self.state.position = 0.0;
+        self.state.duration = 0.0;
+        self.set_status(Status::Idle);
+    }
+
+    fn set_playing(&mut self, playing: bool) {
+        self.state.core.play_tracker.set_playing(playing);
+        self.state.core.scrobble_tracker.set_playing(playing);
+    }
+
+    fn update_library(&mut self, f: impl FnOnce(&Library) -> Library) {
+        if self.stores.library().update(f).is_err() {
+            self.emit_effect(UiEffect::ToastError(t("error.store.write")));
+        }
+        self.state.library_rev = self.state.library_rev.saturating_add(1);
+    }
+
+    fn on_play_tick(&mut self, pos: f64, duration_secs: f64) {
+        let play_hit = self.state.core.play_tracker.on_tick(pos, duration_secs);
+        let scrobble_ts = self.state.core.scrobble_tracker.on_tick(pos, duration_secs);
+        if play_hit {
+            if let Some(track) = self.state.current_track() {
+                let now = library::now_ms();
+                self.update_library(|lib| lib.record_play(&track, now));
+            }
+        }
+        if let Some(started_at) = scrobble_ts {
+            if let Some(track) = self.state.current_track() {
+                let cfg = (*self.stores.settings().get()).clone();
+                self.resolver.record_scrobble(track, started_at, cfg);
+            }
+        }
+        if let Some(track) = self.state.current_track() {
+            if crate::backend::provider::is_podcast_id(track.id.as_ref()) {
+                self.record_podcast_progress(track.id.as_ref(), pos, duration_secs);
+            }
+        }
+    }
+
+    fn record_podcast_progress(&mut self, id: &str, pos_secs: f64, duration_secs: f64) {
+        let pos_ms = (pos_secs.max(0.0) * 1000.0).round() as u64;
+        let dur_ms = (duration_secs.max(0.0) * 1000.0).round() as u64;
+        let near_end =
+            dur_ms > 0 && (pos_ms as f64 / dur_ms as f64) >= crate::store::podcasts::PLAYED_RATIO;
+        if !near_end && pos_ms.abs_diff(self.state.last_podcast_saved_ms) < 5_000 {
+            return;
+        }
+        self.state.last_podcast_saved_ms = pos_ms;
+        let mut bumped = false;
+        let newly_played =
+            apply_podcast_progress_with(self.stores.podcasts(), id, pos_ms, dur_ms, || {
+                bumped = true
+            });
+        if bumped {
+            self.state.podcast_rev = self.state.podcast_rev.saturating_add(1);
+        }
+        if newly_played && self.stores.settings().get().podcast_delete_after_played {
+            self.resolver.remove_podcast_download(id.to_owned());
+        }
+    }
+
+    fn mark_current_podcast_ended(&mut self) {
+        let Some(track) = self.state.current_track() else {
+            return;
+        };
+        if !crate::backend::provider::is_podcast_id(track.id.as_ref()) {
+            return;
+        }
+        let id = track.id.as_ref();
+        let mut bumped = false;
+        let newly_played =
+            mark_podcast_ended_with(self.stores.podcasts(), id, track.duration_ms, || {
+                bumped = true
+            });
+        if bumped {
+            self.state.podcast_rev = self.state.podcast_rev.saturating_add(1);
+        }
+        if newly_played && self.stores.settings().get().podcast_delete_after_played {
+            self.resolver.remove_podcast_download(id.to_owned());
+        }
+    }
+
+    fn record_skip_if_early(&mut self, position: f64) {
+        if !self.state.core.play_tracker.try_record_skip(position) {
+            return;
+        }
+        if let Some(track) = self.state.current_track() {
+            self.update_library(|lib| lib.record_skip(&track.id));
+        }
+    }
+
+    fn schedule_persist(&mut self) {
+        self.state.core.persist_token += 1;
+        let token = self.state.core.persist_token;
+        let cmd_tx = self.cmd_tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(policy::PERSIST_DEBOUNCE_MS)).await;
+            let _ = cmd_tx.send(PlaybackCommand::PersistDebounced(token));
+        });
+    }
+
+    fn persist_now(&mut self) {
+        self.state.core.persist_token += 1;
+        self.state.core.last_persist_ms = library::now_ms();
+        let snapshot = (!self.state.queue.is_empty()).then(|| {
+            let duration_ms = self
+                .state
+                .queue
+                .current()
+                .map_or(0, |e| e.track.duration_ms);
+            self.state.queue.snapshot(policy::snapshot_position_ms(
+                self.state.position,
+                duration_ms,
+            ))
+        });
+        self.update_library(|lib| lib.set_last_queue(snapshot));
+    }
+
+    fn save_before_exit(&mut self) {
+        self.persist_now();
+        self.stores.flush_all();
+    }
+
+    fn restore_session(&mut self) {
+        if !self.state.queue.is_empty() || !self.stores.settings().get().resume_queue {
+            return;
+        }
+        let lib = self.stores.library().get();
+        let Some(snapshot) = lib.last_queue.as_ref() else {
+            return;
+        };
+        if snapshot.tracks.is_empty() || snapshot.current.is_none() {
+            return;
+        }
+        let queue = Queue::restore(snapshot, fresh_seed());
+        let secs = restore_position_secs(&queue, snapshot);
+        let duration = queue
+            .current()
+            .map_or(0.0, |e| e.track.duration_ms as f64 / 1000.0);
+        self.commit_queue(queue);
+        self.state.core.resume_secs = secs;
+        self.state.position = secs;
+        self.state.duration = duration;
+    }
+}
+
+#[cfg(target_os = "android")]
+mod android_impl {
+    use super::*;
+    use std::sync::OnceLock;
+
+    struct AndroidPlaybackBackend;
+
+    impl PlaybackBackend for AndroidPlaybackBackend {
+        fn load(
+            &self,
+            generation: u64,
+            uri: &str,
+            start_secs: f64,
+            autoplay: bool,
+            track: Option<&Track>,
+        ) {
+            let (title, artist, album, artwork) = track
+                .map(|t| {
+                    (
+                        t.title.to_string(),
+                        t.artists_label(),
+                        t.album
+                            .as_ref()
+                            .map(|a| a.title.to_string())
+                            .unwrap_or_default(),
+                        t.cover
+                            .as_ref()
+                            .map(|c| c.url.to_string())
+                            .unwrap_or_default(),
+                    )
+                })
+                .unwrap_or_else(|| {
+                    (
+                        "Whytify PoC".to_string(),
+                        "Local Audio".to_string(),
+                        String::new(),
+                        String::new(),
+                    )
+                });
+            crate::android::media3_load(
+                generation,
+                uri,
+                autoplay,
+                (start_secs.max(0.0) * 1000.0) as u64,
+                &title,
+                &artist,
+                &album,
+                &artwork,
+            );
+        }
+
+        fn play(&self) {
+            crate::android::media3_play();
+        }
+
+        fn pause(&self) {
+            crate::android::media3_pause();
+        }
+
+        fn stop(&self) {
+            crate::android::media3_stop();
+        }
+
+        fn seek(&self, seconds: f64) {
+            crate::android::media3_seek((seconds.max(0.0) * 1000.0) as u64);
+        }
+
+        fn set_capabilities(&self, can_next: bool, can_prev: bool) {
+            crate::android::media3_set_capabilities(can_next, can_prev);
+        }
+    }
+
+    struct AndroidStreamResolver;
+
+    impl StreamResolver for AndroidStreamResolver {
+        fn resolve(
+            &self,
+            track: Track,
+            fresh: bool,
+            quality: api::Quality,
+        ) -> Pin<Box<dyn Future<Output = ResolvedStream> + Send>> {
+            Box::pin(async move {
+                if let Some(url) = super::super::loader::resolve_android_uri(track.id.as_str()) {
+                    return ResolvedStream::DirectUri { url };
+                }
+                if let Some((ident, file)) = &track.ia_source {
+                    crate::backend::providers::archive::register_source(&track.id, ident, file);
+                }
+                let result = if fresh {
+                    match api::stream_fresh(&track.id, quality).await {
+                        Err(e)
+                            if !track.is_local()
+                                && !crate::backend::provider::is_non_music_id(&track.id) =>
+                        {
+                            api::stream_fallback(&track, quality).await.map_err(|_| e)
+                        }
+                        other => other,
+                    }
+                } else {
+                    api::stream(&track.id, quality).await
+                };
+                match result {
+                    Ok(stream) => ResolvedStream::Url {
+                        url: stream.url,
+                        via: stream.via,
+                        loudness_lufs: stream.loudness_lufs,
+                        is_local: track.is_local(),
+                    },
+                    Err(e) => ResolvedStream::Error {
+                        message: e.user_message(),
+                        is_local: track.is_local(),
+                    },
+                }
+            })
+        }
+
+        fn local_loudness(
+            &self,
+            track_id: String,
+        ) -> Pin<Box<dyn Future<Output = Option<TrackLoudness>> + Send>> {
+            Box::pin(async move { api::local_loudness(&track_id, true).await })
+        }
+
+        fn radio_similar(
+            &self,
+            track_id: String,
+        ) -> Pin<Box<dyn Future<Output = Result<Vec<Track>, String>> + Send>> {
+            Box::pin(async move { api::radio(&track_id).await.map_err(|e| e.user_message()) })
+        }
+
+        fn prefetch_next(
+            &self,
+            online_ids: Vec<String>,
+            local_ids: Vec<String>,
+            quality: api::Quality,
+        ) {
+            if !online_ids.is_empty() {
+                api::prefetch(&online_ids, quality);
+            }
+            for id in local_ids {
+                api::prefetch_local_loudness(&id);
+            }
+        }
+
+        fn record_radio_click(&self, uuid: String) {
+            api::radio_record_click(uuid);
+        }
+
+        fn notify_scrobble_now_playing(&self, track: Track, cfg: Settings) {
+            api::notify_scrobble_now_playing(&track, cfg);
+        }
+
+        fn record_scrobble(&self, track: Track, started_at: u64, cfg: Settings) {
+            api::record_scrobble(&track, started_at, cfg);
+        }
+
+        fn remove_podcast_download(&self, episode_id: String) {
+            tokio::spawn(async move {
+                let _ = api::remove_download(&episode_id).await;
+            });
+        }
+    }
+
+    static ANDROID_RUNTIME: OnceLock<PlaybackHandle> = OnceLock::new();
+
+    /// Return the single process-wide Android playback runtime, starting it once on first call.
+    pub fn android_runtime() -> &'static PlaybackHandle {
+        ANDROID_RUNTIME.get_or_init(|| {
+            let rx = crate::android::init_event_channel();
+            let handle = PlaybackHandle::start_thread(
+                Arc::new(AndroidPlaybackBackend),
+                Arc::new(AndroidStreamResolver),
+                StoreSource::Global,
+                Some(rx),
+            );
+            handle.send(PlaybackCommand::RestoreSession);
+            handle
+        })
+    }
+}
+
+#[cfg(target_os = "android")]
+pub use android_impl::android_runtime;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::native_bridge::EventChannel;
+    use std::sync::Mutex as StdMutex;
+
+    #[derive(Clone, Debug, PartialEq)]
+    enum BackendCall {
+        Load {
+            gen: u64,
+            uri: String,
+            start_secs: f64,
+            autoplay: bool,
+        },
+        Play,
+        Pause,
+        Stop,
+        Seek(f64),
+        Capabilities(bool, bool),
+    }
+
+    #[derive(Default)]
+    struct MockBackend {
+        calls: StdMutex<Vec<BackendCall>>,
+    }
+
+    impl MockBackend {
+        fn take_calls(&self) -> Vec<BackendCall> {
+            std::mem::take(&mut *self.calls.lock().unwrap())
+        }
+
+        fn loads(&self) -> Vec<(u64, String, f64, bool)> {
+            self.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|c| match c {
+                    BackendCall::Load {
+                        gen,
+                        uri,
+                        start_secs,
+                        autoplay,
+                    } => Some((*gen, uri.clone(), *start_secs, *autoplay)),
+                    _ => None,
+                })
+                .collect()
+        }
+    }
+
+    impl PlaybackBackend for MockBackend {
+        fn load(
+            &self,
+            generation: u64,
+            uri: &str,
+            start_secs: f64,
+            autoplay: bool,
+            _track: Option<&Track>,
+        ) {
+            self.calls.lock().unwrap().push(BackendCall::Load {
+                gen: generation,
+                uri: uri.to_owned(),
+                start_secs,
+                autoplay,
+            });
+        }
+
+        fn play(&self) {
+            self.calls.lock().unwrap().push(BackendCall::Play);
+        }
+
+        fn pause(&self) {
+            self.calls.lock().unwrap().push(BackendCall::Pause);
+        }
+
+        fn stop(&self) {
+            self.calls.lock().unwrap().push(BackendCall::Stop);
+        }
+
+        fn seek(&self, seconds: f64) {
+            self.calls.lock().unwrap().push(BackendCall::Seek(seconds));
+        }
+
+        fn set_capabilities(&self, can_next: bool, can_prev: bool) {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(BackendCall::Capabilities(can_next, can_prev));
+        }
+    }
+
+    struct MockResolver;
+
+    impl StreamResolver for MockResolver {
+        fn resolve(
+            &self,
+            track: Track,
+            _fresh: bool,
+            _quality: api::Quality,
+        ) -> Pin<Box<dyn Future<Output = ResolvedStream> + Send>> {
+            Box::pin(async move {
+                ResolvedStream::DirectUri {
+                    url: format!("mock://{}", track.id),
+                }
+            })
+        }
+    }
+
+    fn test_track(id: &str, duration_ms: u64) -> Track {
+        Track {
+            id: id.into(),
+            title: id.into(),
+            duration_ms,
+            ..Default::default()
+        }
+    }
+
+    fn temp_stores(prefix: &str) -> (std::path::PathBuf, StoreSource) {
+        let dir = std::env::temp_dir().join(format!(
+            "whytify_runtime_test_{prefix}_{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = Arc::new(Store::<Settings>::open(dir.clone()));
+        let _ = settings.update(|s: &Settings| {
+            let mut next = s.clone();
+            next.resume_queue = true;
+            next
+        });
+        let stores = StoreSource::Custom {
+            library: Arc::new(Store::open(dir.clone())),
+            settings,
+            podcasts: Arc::new(Store::open(dir.clone())),
+        };
+        (dir, stores)
+    }
+
+    fn sync_snapshot(handle: &PlaybackHandle) -> PlaybackSnapshot {
+        let (tx, rx) = oneshot::channel();
+        handle.send(PlaybackCommand::GetSnapshot(tx));
+        rx.blocking_recv().expect("actor alive")
+    }
+
+    fn wait_for_loads(backend: &MockBackend, expected: usize) -> Vec<(u64, String, f64, bool)> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let loads = backend.loads();
+            if loads.len() >= expected {
+                return loads;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for {expected} loads, got {loads:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn playback_completion_advances_without_active_ui() {
+        let (dir, stores) = temp_stores("no_ui");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![test_track("t1", 20_000), test_track("t2", 20_000)],
+            start: 0,
+        });
+
+        let loads = wait_for_loads(&backend, 1);
+        assert_eq!(loads[0].0, 1);
+        assert_eq!(loads[0].1, "mock://t1");
+
+        // Simulate Media3 Playing -> Ended without any Dioxus UI mounted.
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 1,
+            state: 2,
+            duration_ms: 20_000,
+        });
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 2,
+            state: 4,
+            duration_ms: 20_000,
+        });
+
+        let loads = wait_for_loads(&backend, 2);
+        assert_eq!(loads[1].0, 2);
+        assert_eq!(loads[1].1, "mock://t2");
+
+        let snap = sync_snapshot(&handle);
+        assert_eq!(snap.queue.current_index(), Some(1));
+        assert_eq!(
+            snap.queue.current().map(|e| e.track.id.as_str()),
+            Some("t2")
+        );
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn repeat_all_advances_and_wraps_across_tracks() {
+        let (dir, stores) = temp_stores("repeat_all");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![
+                test_track("a", 20_000),
+                test_track("b", 20_000),
+                test_track("c", 20_000),
+            ],
+            start: 0,
+        });
+        // Off -> All
+        handle.send(PlaybackCommand::CycleRepeat);
+        wait_for_loads(&backend, 1);
+
+        let mut seq = 0u64;
+        for (gen, expected_idx, expected_id) in [(1, 1, "b"), (2, 2, "c"), (3, 0, "a")] {
+            seq += 1;
+            channel.emit(AndroidEvent::State {
+                gen,
+                sequence: seq,
+                state: 2,
+                duration_ms: 20_000,
+            });
+            seq += 1;
+            channel.emit(AndroidEvent::State {
+                gen,
+                sequence: seq,
+                state: 4,
+                duration_ms: 20_000,
+            });
+            let loads = wait_for_loads(&backend, (gen + 1) as usize);
+            assert_eq!(loads[gen as usize].0, gen + 1);
+            assert_eq!(loads[gen as usize].1, format!("mock://{expected_id}"));
+            let snap = sync_snapshot(&handle);
+            assert_eq!(snap.queue.current_index(), Some(expected_idx));
+            assert_eq!(snap.queue.repeat(), Repeat::All);
+        }
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn repeat_one_restarts_current_track_without_advancing() {
+        let (dir, stores) = temp_stores("repeat_one");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![test_track("a", 20_000), test_track("b", 20_000)],
+            start: 0,
+        });
+        handle.send(PlaybackCommand::CycleRepeat); // Off -> All
+        handle.send(PlaybackCommand::CycleRepeat); // All -> One
+        wait_for_loads(&backend, 1);
+        let _ = backend.take_calls();
+
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 1,
+            state: 2,
+            duration_ms: 20_000,
+        });
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 2,
+            state: 4,
+            duration_ms: 20_000,
+        });
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let calls = backend.calls.lock().unwrap().clone();
+            if calls.contains(&BackendCall::Seek(0.0)) && calls.contains(&BackendCall::Play) {
+                assert!(!calls.iter().any(|c| matches!(c, BackendCall::Load { .. })));
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for repeat-one restart, got {calls:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let snap = sync_snapshot(&handle);
+        assert_eq!(snap.queue.current_index(), Some(0));
+        assert_eq!(snap.queue.repeat(), Repeat::One);
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stale_and_duplicate_completion_events_are_rejected() {
+        let (dir, stores) = temp_stores("stale_dup");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![
+                test_track("t1", 20_000),
+                test_track("t2", 20_000),
+                test_track("t3", 20_000),
+            ],
+            start: 0,
+        });
+        wait_for_loads(&backend, 1);
+
+        // Stale generation 99 and 0 must be ignored.
+        channel.emit(AndroidEvent::State {
+            gen: 99,
+            sequence: 1,
+            state: 4,
+            duration_ms: 20_000,
+        });
+        assert_eq!(sync_snapshot(&handle).queue.current_index(), Some(0));
+
+        // Valid Playing + Ended on gen=1 advances to t2 (gen=2).
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 2,
+            state: 2,
+            duration_ms: 20_000,
+        });
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 3,
+            state: 4,
+            duration_ms: 20_000,
+        });
+        wait_for_loads(&backend, 2);
+
+        // Duplicate Ended on gen=1 or out-of-order seq on gen=2 must not advance to t3.
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 4,
+            state: 4,
+            duration_ms: 20_000,
+        });
+        channel.emit(AndroidEvent::State {
+            gen: 2,
+            sequence: 5,
+            state: 2,
+            duration_ms: 20_000,
+        });
+        channel.emit(AndroidEvent::State {
+            gen: 2,
+            sequence: 5, // duplicate sequence
+            state: 4,
+            duration_ms: 20_000,
+        });
+
+        let snap = sync_snapshot(&handle);
+        assert_eq!(snap.queue.current_index(), Some(1));
+        assert_eq!(backend.loads().len(), 2);
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn concurrent_ui_and_native_transport_commands_stay_consistent() {
+        let (dir, stores) = temp_stores("concurrent");
+        let backend = Arc::new(MockBackend::default());
+        let channel = Arc::new(EventChannel::new());
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        let tracks: Vec<Track> = (0..10)
+            .map(|i| test_track(&format!("t{i}"), 30_000))
+            .collect();
+        handle.send(PlaybackCommand::PlayNow { tracks, start: 0 });
+        handle.send(PlaybackCommand::CycleRepeat); // Off -> All
+        wait_for_loads(&backend, 1);
+
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let h = handle.clone();
+                let ch = channel.clone();
+                scope.spawn(move || {
+                    for i in 0..25 {
+                        match (worker + i) % 4 {
+                            0 => h.send(PlaybackCommand::Next),
+                            1 => h.send(PlaybackCommand::SeekTo(f64::from(i))),
+                            2 => ch.emit(AndroidEvent::Transport { action: 1 }),
+                            _ => h.send(PlaybackCommand::TogglePause(PauseSource::Ui)),
+                        }
+                    }
+                });
+            }
+        });
+
+        let snap = sync_snapshot(&handle);
+        assert_eq!(snap.queue.len(), 10);
+        assert!(snap.queue.current_index().is_some_and(|i| i < 10));
+        assert_eq!(snap.queue.repeat(), Repeat::All);
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn session_state_persists_and_restores_idle_without_autoplay() {
+        let (dir, stores) = temp_stores("session");
+        {
+            let backend = Arc::new(MockBackend::default());
+            let handle = PlaybackHandle::start_thread(
+                backend.clone(),
+                Arc::new(MockResolver),
+                stores.clone(),
+                None,
+            );
+            handle.send(PlaybackCommand::PlayNow {
+                tracks: vec![
+                    test_track("s1", 60_000),
+                    test_track("s2", 60_000),
+                    test_track("s3", 60_000),
+                ],
+                start: 1,
+            });
+            wait_for_loads(&backend, 1);
+            handle.send(PlaybackCommand::CycleRepeat); // Off -> All
+            handle.send(PlaybackCommand::SeekTo(17.5));
+            handle.save_before_exit_blocking();
+        }
+
+        let backend2 = Arc::new(MockBackend::default());
+        let handle2 =
+            PlaybackHandle::start_thread(backend2.clone(), Arc::new(MockResolver), stores, None);
+        handle2.send(PlaybackCommand::RestoreSession);
+        let snap = sync_snapshot(&handle2);
+
+        assert_eq!(snap.queue.len(), 3);
+        assert_eq!(snap.queue.current_index(), Some(1));
+        assert_eq!(snap.queue.repeat(), Repeat::All);
+        assert_eq!(snap.status, Status::Idle);
+        assert!((snap.position - 17.5).abs() < 1e-6);
+        assert!(backend2.loads().is_empty(), "restore must not autoplay");
+
+        drop(handle2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn multiple_snapshot_subscribers_do_not_duplicate_event_consumers() {
+        let (dir, stores) = temp_stores("single_consumer");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        let sub1 = handle.subscribe_snapshots();
+        let sub2 = handle.subscribe_snapshots();
+
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![test_track("x1", 20_000), test_track("x2", 20_000)],
+            start: 0,
+        });
+        wait_for_loads(&backend, 1);
+
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 1,
+            state: 2,
+            duration_ms: 20_000,
+        });
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 2,
+            state: 4,
+            duration_ms: 20_000,
+        });
+
+        wait_for_loads(&backend, 2);
+        let snap = sync_snapshot(&handle);
+        assert_eq!(snap.queue.current_index(), Some(1));
+        assert_eq!(backend.loads().len(), 2);
+        assert_eq!(sub1.borrow().queue.current_index(), Some(1));
+        assert_eq!(sub2.borrow().queue.current_index(), Some(1));
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

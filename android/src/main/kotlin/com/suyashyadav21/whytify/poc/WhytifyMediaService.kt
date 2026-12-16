@@ -14,7 +14,6 @@ import androidx.media3.session.MediaSessionService
 
 class WhytifyMediaService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
-
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
@@ -27,6 +26,7 @@ class WhytifyMediaService : MediaSessionService() {
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)

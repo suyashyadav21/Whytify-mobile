@@ -5,26 +5,47 @@ use super::queue::{fresh_seed, Queue};
 use dioxus::prelude::ReadableExt;
 
 pub fn toggle_shuffle() {
-    let q = QUEUE.peek().clone();
-    let on = !q.shuffle();
-    commit_queue(q.set_shuffle(on, fresh_seed()));
+    #[cfg(target_os = "android")]
+    {
+        super::runtime::android_runtime().send(super::runtime::PlaybackCommand::ToggleShuffle);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let q = QUEUE.peek().clone();
+        let on = !q.shuffle();
+        commit_queue(q.set_shuffle(on, fresh_seed()));
+    }
 }
 
 pub fn cycle_repeat() {
-    let q = QUEUE.peek().cycle_repeat();
-    commit_queue(q);
+    #[cfg(target_os = "android")]
+    {
+        super::runtime::android_runtime().send(super::runtime::PlaybackCommand::CycleRepeat);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let q = QUEUE.peek().cycle_repeat();
+        commit_queue(q);
+    }
 }
 
 /// Remove an entry; removing the playing one moves on to the following entry. Removing the last
 /// playing entry stops playback and leaves the new last entry as the (idle) current one.
 pub fn remove_uid(uid: u64) {
-    let before = QUEUE.peek().clone();
-    let was_active = STATUS.peek().is_active();
-    commit_queue(before.remove(uid));
-    match removal_outcome(&before, uid) {
-        Removal::PlayFollowing => start_current(0.0, was_active),
-        Removal::Stop => stop_engine(),
-        Removal::Keep => {}
+    #[cfg(target_os = "android")]
+    {
+        super::runtime::android_runtime().send(super::runtime::PlaybackCommand::RemoveUid(uid));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let before = QUEUE.peek().clone();
+        let was_active = STATUS.peek().is_active();
+        commit_queue(before.remove(uid));
+        match removal_outcome(&before, uid) {
+            Removal::PlayFollowing => start_current(0.0, was_active),
+            Removal::Stop => stop_engine(),
+            Removal::Keep => {}
+        }
     }
 }
 
@@ -50,28 +71,44 @@ pub(super) fn removal_outcome(queue: &Queue, uid: u64) -> Removal {
 
 /// Move an entry by `delta` places (keyboard-accessible reorder).
 pub fn move_uid_by(uid: u64, delta: isize) {
-    let q = QUEUE.peek().clone();
-    let Some(from) = q.entries().iter().position(|e| e.uid == uid) else {
-        return;
-    };
-    let to = from
-        .saturating_add_signed(delta)
-        .min(q.len().saturating_sub(1));
-    commit_queue(q.move_entry(from, to));
+    #[cfg(target_os = "android")]
+    {
+        super::runtime::android_runtime()
+            .send(super::runtime::PlaybackCommand::MoveUidBy { uid, delta });
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let q = QUEUE.peek().clone();
+        let Some(from) = q.entries().iter().position(|e| e.uid == uid) else {
+            return;
+        };
+        let to = from
+            .saturating_add_signed(delta)
+            .min(q.len().saturating_sub(1));
+        commit_queue(q.move_entry(from, to));
+    }
 }
 
 /// Drop `uid` in front of `before` (0 = at the end), as reported by the drag script.
 pub fn move_uid_before(uid: u64, before: u64) {
-    let q = QUEUE.peek().clone();
-    let Some(to) = drop_index(&q, uid, before) else {
-        return;
-    };
-    let from = q.entries().iter().position(|e| e.uid == uid).unwrap_or(to);
-    commit_queue(q.move_entry(from, to));
+    #[cfg(target_os = "android")]
+    {
+        super::runtime::android_runtime()
+            .send(super::runtime::PlaybackCommand::MoveUidBefore { uid, before });
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let q = QUEUE.peek().clone();
+        let Some(to) = drop_index(&q, uid, before) else {
+            return;
+        };
+        let from = q.entries().iter().position(|e| e.uid == uid).unwrap_or(to);
+        commit_queue(q.move_entry(from, to));
+    }
 }
 
 /// Final index of `uid` after it is dropped in front of `before` (0 = end of the list).
-fn drop_index(queue: &Queue, uid: u64, before: u64) -> Option<usize> {
+pub(super) fn drop_index(queue: &Queue, uid: u64, before: u64) -> Option<usize> {
     let entries = queue.entries();
     let from = entries.iter().position(|e| e.uid == uid)?;
     if before == 0 {
@@ -83,12 +120,19 @@ fn drop_index(queue: &Queue, uid: u64, before: u64) -> Option<usize> {
 
 /// "Sırayı temizle": keeps only the playing song (everything when nothing plays).
 pub fn clear_queue() {
-    let q = QUEUE.peek().clone();
-    if q.current().is_some() && *STATUS.peek() != Status::Idle {
-        commit_queue(q.clear_upcoming());
-    } else {
-        commit_queue(q.clear());
-        stop_engine();
+    #[cfg(target_os = "android")]
+    {
+        super::runtime::android_runtime().send(super::runtime::PlaybackCommand::ClearQueue);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let q = QUEUE.peek().clone();
+        if q.current().is_some() && *STATUS.peek() != Status::Idle {
+            commit_queue(q.clear_upcoming());
+        } else {
+            commit_queue(q.clear());
+            stop_engine();
+        }
     }
 }
 

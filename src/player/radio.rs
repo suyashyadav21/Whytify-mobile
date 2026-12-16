@@ -70,25 +70,32 @@ fn take_ahead(id: &str) -> Option<Vec<Track>> {
 /// on by the time the catalog answers, or when the queue already ended and the end-of-queue
 /// lookup (`on_queue_end`) is filling it, so the two never race.
 pub(super) fn queue_similar(seed: Track) {
-    if seed.is_local() {
-        return;
+    #[cfg(target_os = "android")]
+    {
+        super::runtime::android_runtime().send(super::runtime::PlaybackCommand::QueueSimilar(seed));
     }
-    spawn_forever(async move {
-        let Ok(list) = api::radio(&seed.id).await else {
-            return;
-        };
-        let still_on_seed = current_track().is_some_and(|t| t.id == seed.id);
-        if !still_on_seed || *STATUS.peek() == Status::FindingSimilar {
+    #[cfg(not(target_os = "android"))]
+    {
+        if seed.is_local() {
             return;
         }
-        let fresh = fresh_tracks(&QUEUE.peek(), list);
-        if fresh.is_empty() {
-            return;
-        }
-        // Build the new queue first: the read borrow must end before `commit_queue` writes.
-        let queue = QUEUE.peek().add_last(&fresh);
-        commit_queue(queue);
-    });
+        spawn_forever(async move {
+            let Ok(list) = api::radio(&seed.id).await else {
+                return;
+            };
+            let still_on_seed = current_track().is_some_and(|t| t.id == seed.id);
+            if !still_on_seed || *STATUS.peek() == Status::FindingSimilar {
+                return;
+            }
+            let fresh = fresh_tracks(&QUEUE.peek(), list);
+            if fresh.is_empty() {
+                return;
+            }
+            // Build the new queue first: the read borrow must end before `commit_queue` writes.
+            let queue = QUEUE.peek().add_last(&fresh);
+            commit_queue(queue);
+        });
+    }
 }
 
 pub(super) fn on_queue_end() {

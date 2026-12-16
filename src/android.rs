@@ -18,6 +18,11 @@ static EVENT_TX: EventChannel = EventChannel::new();
 
 pub fn init_event_channel() -> UnboundedReceiver<AndroidEvent> {
     let rx = EVENT_TX.subscribe();
+    media3_connect();
+    rx
+}
+
+pub fn media3_connect() {
     with_bridge(|env, cls, ctx| {
         let _ = env.call_static_method(
             cls,
@@ -26,7 +31,6 @@ pub fn init_event_channel() -> UnboundedReceiver<AndroidEvent> {
             &[JValue::Object(ctx)],
         );
     });
-    rx
 }
 
 fn emit_event(ev: AndroidEvent) {

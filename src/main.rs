@@ -163,6 +163,7 @@ fn main() {
     if let Err(e) = backend::init() {
         startup::report_init_failure(&dir, &e);
     }
+    let _ = player::runtime::android_runtime();
     let config = dioxus::mobile::Config::new().with_custom_head(app::head_html());
     dioxus::LaunchBuilder::mobile()
         .with_cfg(config)

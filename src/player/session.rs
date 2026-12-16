@@ -44,8 +44,15 @@ pub fn persist_now() {
 /// Save the queue and write every store now. The window loop ends with `process::exit`, so
 /// nothing runs after the window closes: call this before it does.
 pub fn save_before_exit() {
-    persist_now();
-    store::flush_all();
+    #[cfg(target_os = "android")]
+    {
+        super::runtime::android_runtime().save_before_exit_blocking();
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        persist_now();
+        store::flush_all();
+    }
 }
 
 /// Called with every time update from the engine: saves the position now and then.
@@ -325,25 +332,32 @@ pub fn restore_position_secs(queue: &Queue, snapshot: &crate::player::queue::Que
 
 /// Restore the last queue (paused, nothing loaded yet) when "resume queue" is on.
 pub fn restore() {
-    if !QUEUE.peek().is_empty() || !store::settings().get().resume_queue {
-        return;
+    #[cfg(target_os = "android")]
+    {
+        super::runtime::android_runtime().send(super::runtime::PlaybackCommand::RestoreSession);
     }
-    let lib = store::library().get();
-    let Some(snapshot) = lib.last_queue.as_ref() else {
-        return;
-    };
-    if snapshot.tracks.is_empty() || snapshot.current.is_none() {
-        return;
+    #[cfg(not(target_os = "android"))]
+    {
+        if !QUEUE.peek().is_empty() || !store::settings().get().resume_queue {
+            return;
+        }
+        let lib = store::library().get();
+        let Some(snapshot) = lib.last_queue.as_ref() else {
+            return;
+        };
+        if snapshot.tracks.is_empty() || snapshot.current.is_none() {
+            return;
+        }
+        let queue = Queue::restore(snapshot, fresh_seed());
+        let secs = restore_position_secs(&queue, snapshot);
+        let duration = queue
+            .current()
+            .map_or(0.0, |e| e.track.duration_ms as f64 / 1000.0);
+        controller::commit_queue(queue);
+        with_core(|c| c.resume_secs = secs);
+        *POSITION.write() = secs;
+        *DURATION.write() = duration;
     }
-    let queue = Queue::restore(snapshot, fresh_seed());
-    let secs = restore_position_secs(&queue, snapshot);
-    let duration = queue
-        .current()
-        .map_or(0.0, |e| e.track.duration_ms as f64 / 1000.0);
-    controller::commit_queue(queue);
-    with_core(|c| c.resume_secs = secs);
-    *POSITION.write() = secs;
-    *DURATION.write() = duration;
 }
 
 #[cfg(test)]
