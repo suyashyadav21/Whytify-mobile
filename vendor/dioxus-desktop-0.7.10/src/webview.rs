@@ -282,16 +282,19 @@ impl WebviewInstance {
         }));
         let edit_queue = shared.websocket.create_queue();
         let asset_handlers = AssetHandlerRegistry::new();
+        let registered_assets = asset_handlers.registered();
         let edits = WebviewEdits::new(dom.runtime(), edit_queue.clone());
         let file_hover = NativeFileHover::default();
         let headless = !cfg.window.window.visible;
 
         let request_handler = {
+            let proxy = shared.proxy.clone();
+            let window_id = window.id();
             to_owned![
                 cfg.custom_head,
                 cfg.custom_index,
                 cfg.root_name,
-                asset_handlers,
+                registered_assets,
                 edits
             ];
 
@@ -304,7 +307,9 @@ impl WebviewInstance {
 
                 protocol::desktop_handler(
                     request,
-                    &asset_handlers,
+                    &registered_assets,
+                    &proxy,
+                    window_id,
                     responder,
                     &edits,
                     custom_head.clone(),

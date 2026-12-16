@@ -35,7 +35,9 @@ static DEFAULT_INDEX: &str = include_str!("./assets/prod.index.html");
 /// - If that doesn't match, tries to serve a file from the filesystem
 pub(super) fn desktop_handler(
     request: Request<Vec<u8>>,
-    asset_handlers: &AssetHandlerRegistry,
+    registered_assets: &RegisteredAssetHandlers,
+    proxy: &tao::event_loop::EventLoopProxy<crate::ipc::UserWindowEvent>,
+    window_id: tao::window::WindowId,
     responder: RequestAsyncResponder,
     edit_state: &WebviewEdits,
     custom_head: Option<String>,
@@ -74,9 +76,41 @@ pub(super) fn desktop_handler(
 
     // todo: we want to move the custom assets onto a different protocol or something
     if let Some(name) = request.uri().path().split('/').nth(1) {
-        if asset_handlers.has_handler(name) {
-            let _name = name.to_string();
-            return asset_handlers.handle_request(&_name, request, responder);
+        if registered_assets.has_handler(name) {
+            #[cfg(target_os = "android")]
+            let generation = request
+                .headers()
+                .get("wry-attachment")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0);
+            #[cfg(target_os = "android")]
+            if generation == 0 || generation != tao::platform::android::prelude::activity_generation()
+            {
+                return responder.respond(
+                    Response::builder()
+                        .status(StatusCode::GONE)
+                        .body(Vec::new())
+                        .unwrap(),
+                );
+            }
+            #[cfg(not(target_os = "android"))]
+            let generation = 0;
+
+            let pending = PendingAssetRequest::new(generation, name.to_string(), request, responder);
+            let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(pending)));
+            if proxy
+                .send_event(crate::ipc::UserWindowEvent::AssetRequest {
+                    id: window_id,
+                    request: slot.clone(),
+                })
+                .is_err()
+            {
+                if let Some(pending) = slot.lock().unwrap().take() {
+                    pending.respond_status(StatusCode::SERVICE_UNAVAILABLE);
+                }
+            }
+            return;
         }
     }
 

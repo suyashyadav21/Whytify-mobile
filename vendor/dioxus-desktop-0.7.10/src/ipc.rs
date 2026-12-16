@@ -20,6 +20,12 @@ pub enum UserWindowEvent {
     /// Poll the virtualdom
     Poll(WindowId),
 
+    /// Dispatch a custom asset request to the runtime thread
+    AssetRequest {
+        id: WindowId,
+        request: std::sync::Arc<std::sync::Mutex<Option<crate::assets::PendingAssetRequest>>>,
+    },
+
     /// Handle an ipc message eminating from the window.postMessage of a given webview
     Ipc {
         id: WindowId,

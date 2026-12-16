@@ -18,8 +18,11 @@ make the build independent of edits to the global registry cache.
   attachment generation, disposal and stale callback rejection.
 - `dioxus-desktop/src/{app.rs,assets.rs,edits.rs,ipc.rs,launch.rs,protocol.rs,webview.rs}`:
   retain the process VirtualDom, reset document/socket state, guard request and
-  queued IPC generations, and synchronize asset-registry access on request workers.
-  Desktop initial rebuild and window-exit behavior are preserved.
+  queued IPC generations, keep `AssetHandlerRegistry` (`Rc<RefCell<...>>` and
+  `Callback`) exclusively on the runtime thread, and dispatch custom asset
+  requests from request workers over `UserWindowEvent::AssetRequest` with a
+  `Send`/`Sync` name index (`RegisteredAssetHandlers`) and `503`/`410` lifecycle
+  guards. Desktop initial rebuild and window-exit behavior are preserved.
 - `dioxus-core/src/virtual_dom.rs`: a 16-line remount API reuses existing suspense
   unmount/create machinery without rerunning or duplicating component scopes.
   It is called by the patched Android host; a portable Rust regression exercises

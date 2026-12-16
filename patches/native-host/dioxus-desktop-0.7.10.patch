@@ -254,16 +254,179 @@
  
 --- a/src/assets.rs
 +++ b/src/assets.rs
-@@ -23,6 +23,8 @@
-     }
+@@ -1,45 +1,173 @@
+ use dioxus_core::Callback;
+-use rustc_hash::FxHashMap;
+-use std::{cell::RefCell, rc::Rc};
+-use wry::{http::Request, RequestAsyncResponder};
++use rustc_hash::{FxHashMap, FxHashSet};
++use std::{
++    cell::RefCell,
++    fmt,
++    rc::Rc,
++    sync::{Arc, RwLock},
++};
++use wry::{
++    http::{status::StatusCode, Request, Response},
++    RequestAsyncResponder,
++};
  
+ /// A request for an asset within dioxus-desktop.
+ pub type AssetRequest = Request<Vec<u8>>;
+ 
+ pub struct AssetHandler {
+     f: Callback<(AssetRequest, RequestAsyncResponder)>,
++}
++
++/// Thread-safe index of registered custom asset handler names.
++///
++/// Only handler names (`String`) are shared with WebView worker threads;
++/// the actual `!Send`/`!Sync` `Callback`s remain exclusively on the runtime thread.
++#[derive(Clone, Default)]
++pub struct RegisteredAssetHandlers {
++    names: Arc<RwLock<FxHashSet<String>>>,
++}
++
++impl RegisteredAssetHandlers {
++    #[allow(dead_code)]
++    pub fn has_handler(&self, name: &str) -> bool {
++        self.names
++            .read()
++            .unwrap_or_else(|poisoned| poisoned.into_inner())
++            .contains(name)
++    }
++
++    fn insert(&self, name: String) {
++        self.names
++            .write()
++            .unwrap_or_else(|poisoned| poisoned.into_inner())
++            .insert(name);
++    }
++
++    fn remove(&self, name: &str) {
++        self.names
++            .write()
++            .unwrap_or_else(|poisoned| poisoned.into_inner())
++            .remove(name);
++    }
++}
++
++/// Owned, `Send`-safe custom asset request dispatched from a WebView worker thread
++/// to the Dioxus runtime thread.
++///
++/// Dropping this without responding automatically replies with `503 Service Unavailable`
++/// so synchronous platform bridges (such as Android `RequestAsyncResponder`) never hang
++/// or panic on channel disconnect during shutdown or detachment.
++pub struct PendingAssetRequest {
++    pub generation: u64,
++    pub name: String,
++    pub request: Option<AssetRequest>,
++    responder: Option<RequestAsyncResponder>,
++}
++
++impl fmt::Debug for PendingAssetRequest {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("PendingAssetRequest")
++            .field("generation", &self.generation)
++            .field("name", &self.name)
++            .finish()
++    }
++}
++
++impl PendingAssetRequest {
++    pub fn new(
++        generation: u64,
++        name: String,
++        request: AssetRequest,
++        responder: RequestAsyncResponder,
++    ) -> Self {
++        Self {
++            generation,
++            name,
++            request: Some(request),
++            responder: Some(responder),
++        }
++    }
++
++    pub fn into_parts(mut self) -> (String, Option<AssetRequest>, Option<RequestAsyncResponder>) {
++        (
++            std::mem::take(&mut self.name),
++            self.request.take(),
++            self.responder.take(),
++        )
++    }
++
++    pub fn respond_status(mut self, status: StatusCode) {
++        if let Some(responder) = self.responder.take() {
++            responder.respond(Response::builder().status(status).body(Vec::new()).unwrap());
++        }
++    }
++}
++
++impl Drop for PendingAssetRequest {
++    fn drop(&mut self) {
++        if let Some(responder) = self.responder.take() {
++            responder.respond(
++                Response::builder()
++                    .status(StatusCode::SERVICE_UNAVAILABLE)
++                    .body(Vec::new())
++                    .unwrap(),
++            );
++        }
++    }
+ }
+ 
+ #[derive(Clone)]
+ pub struct AssetHandlerRegistry {
+     handlers: Rc<RefCell<FxHashMap<String, AssetHandler>>>,
++    registered: RegisteredAssetHandlers,
+ }
+ 
+ impl AssetHandlerRegistry {
+     pub fn new() -> Self {
+         AssetHandlerRegistry {
+             handlers: Default::default(),
+-        }
+-    }
+-
++            registered: RegisteredAssetHandlers::default(),
++        }
++    }
++
++    pub fn registered(&self) -> RegisteredAssetHandlers {
++        self.registered.clone()
++    }
++
++    #[allow(dead_code)]
      pub fn has_handler(&self, name: &str) -> bool {
-+        #[cfg(target_os = "android")]
-+        let _lock = crate::android_sync_lock::android_runtime_lock();
          self.handlers.borrow().contains_key(name)
      }
  
-@@ -32,13 +34,17 @@
++    pub fn try_handle_request(
++        &self,
++        name: &str,
++        request: AssetRequest,
++        responder: RequestAsyncResponder,
++    ) -> Result<(), (AssetRequest, RequestAsyncResponder)> {
++        // Clone the callback and drop the RefCell borrow before invoking user code
++        // so re-entrant register_handler / remove_handler calls do not panic.
++        let handler = self
++            .handlers
++            .borrow()
++            .get(name)
++            .map(|handler| handler.f.clone());
++        if let Some(handler) = handler {
++            handler.call((request, responder));
++            Ok(())
++        } else {
++            Err((request, responder))
++        }
++    }
++
++    #[allow(dead_code)]
+     pub fn handle_request(
+         &self,
+         name: &str,
          request: AssetRequest,
          responder: RequestAsyncResponder,
      ) {
@@ -274,20 +437,88 @@
 -
 -            // And run the handler in the scope of the component that created it
 -            handler.f.call((request, responder));
-+        // The registry is shared with Android request workers. Borrow only under
-+        // the runtime lock, and release the RefCell borrow before invoking user code.
-+        #[cfg(target_os = "android")]
-+        let _lock = crate::android_sync_lock::android_runtime_lock();
-+        let handler = self
-+            .handlers
-+            .borrow()
-+            .get(name)
-+            .map(|handler| handler.f.clone());
-+        if let Some(handler) = handler {
-+            handler.call((request, responder));
-         }
+-        }
++        let _ = self.try_handle_request(name, request, responder);
      }
  
+     pub fn register_handler(
+@@ -47,10 +175,72 @@
+         name: String,
+         f: Callback<(AssetRequest, RequestAsyncResponder)>,
+     ) {
+-        self.handlers.borrow_mut().insert(name, AssetHandler { f });
++        self.handlers
++            .borrow_mut()
++            .insert(name.clone(), AssetHandler { f });
++        self.registered.insert(name);
+     }
+ 
+     pub fn remove_handler(&self, name: &str) -> Option<AssetHandler> {
+-        self.handlers.borrow_mut().remove(name)
+-    }
+-}
++        let removed = self.handlers.borrow_mut().remove(name);
++        self.registered.remove(name);
++        removed
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::thread;
++
++    #[test]
++    fn registered_names_sync_across_worker_threads() {
++        let registry = AssetHandlerRegistry::new();
++        let shared = registry.registered();
++        assert!(!shared.has_handler("art"));
++
++        shared.insert("art".to_string());
++        let handles: Vec<_> = (0..8)
++            .map(|_| {
++                let shared = shared.clone();
++                thread::spawn(move || {
++                    for _ in 0..500 {
++                        assert!(shared.has_handler("art"));
++                        assert!(!shared.has_handler("missing"));
++                    }
++                })
++            })
++            .collect();
++        for h in handles {
++            h.join().unwrap();
++        }
++
++        shared.remove("art");
++        assert!(!shared.has_handler("art"));
++    }
++
++    #[test]
++    fn register_replace_and_remove_sync_with_shared_index() {
++        let mut dom = dioxus_core::VirtualDom::new(|| dioxus_core::VNode::empty());
++        dom.rebuild_in_place();
++        let registry = AssetHandlerRegistry::new();
++        let shared = registry.registered();
++
++        dom.in_scope(dioxus_core::ScopeId::ROOT, || {
++            let cb1 = Callback::new(|(_req, _resp): (AssetRequest, RequestAsyncResponder)| {});
++            let cb2 = Callback::new(|(_req, _resp): (AssetRequest, RequestAsyncResponder)| {});
++            registry.register_handler("art".to_string(), cb1);
++            assert!(registry.has_handler("art"));
++            assert!(shared.has_handler("art"));
++
++            // Replacement keeps the shared index active and drops the prior callback on runtime thread.
++            registry.register_handler("art".to_string(), cb2);
++            assert!(registry.has_handler("art"));
++            assert!(shared.has_handler("art"));
++
++            assert!(registry.remove_handler("art").is_some());
++            assert!(!registry.has_handler("art"));
++            assert!(!shared.has_handler("art"));
++        });
++    }
++}
 --- a/src/edits.rs
 +++ b/src/edits.rs
 @@ -51,6 +51,25 @@
@@ -419,7 +650,20 @@
          }
 --- a/src/ipc.rs
 +++ b/src/ipc.rs
-@@ -50,6 +50,9 @@
+@@ -19,6 +19,12 @@
+ 
+     /// Poll the virtualdom
+     Poll(WindowId),
++
++    /// Dispatch a custom asset request to the runtime thread
++    AssetRequest {
++        id: WindowId,
++        request: std::sync::Arc<std::sync::Mutex<Option<crate::assets::PendingAssetRequest>>>,
++    },
+ 
+     /// Handle an ipc message eminating from the window.postMessage of a given webview
+     Ipc {
+@@ -50,6 +56,9 @@
  /// This needs to be serializable across the JS boundary, so the method names and structs are sensitive.
  #[derive(Deserialize, Serialize, Debug, Clone)]
  pub struct IpcMessage {
@@ -431,7 +675,7 @@
  }
 --- a/src/launch.rs
 +++ b/src/launch.rs
-@@ -89,13 +89,21 @@
+@@ -89,13 +89,56 @@
                      }
                  }
  
@@ -457,21 +701,103 @@
 +                        IpcMethod::Other(_) => {}
 +                    }
 +                }
++
++                UserWindowEvent::AssetRequest { id, request } => {
++                    let Some(pending) = request.lock().unwrap().take() else {
++                        return;
++                    };
++                    #[cfg(target_os = "android")]
++                    if pending.generation == 0
++                        || pending.generation != tao::platform::android::prelude::activity_generation()
++                    {
++                        pending.respond_status(wry::http::status::StatusCode::GONE);
++                        return;
++                    }
++                    let Some(webview) = app.webviews.get(&id) else {
++                        pending.respond_status(wry::http::status::StatusCode::GONE);
++                        return;
++                    };
++                    let (name, Some(req), Some(responder)) = pending.into_parts() else {
++                        return;
++                    };
++                    if let Err((req, responder)) = webview
++                        .desktop_context
++                        .asset_handlers
++                        .try_handle_request(&name, req, responder)
++                    {
++                        match dioxus_asset_resolver::native::serve_asset(req.uri().path()) {
++                            std::result::Result::Ok(res) => responder.respond(res),
++                            std::result::Result::Err(_) => responder.respond(
++                                wry::http::Response::builder()
++                                    .status(wry::http::status::StatusCode::NOT_FOUND)
++                                    .body(Vec::new())
++                                    .unwrap(),
++                            ),
++                        }
++                    }
++                }
              },
              _ => {}
          }
 --- a/src/protocol.rs
 +++ b/src/protocol.rs
-@@ -35,7 +35,7 @@
+@@ -35,7 +35,9 @@
  /// - If that doesn't match, tries to serve a file from the filesystem
  pub(super) fn desktop_handler(
      request: Request<Vec<u8>>,
 -    asset_handlers: AssetHandlerRegistry,
-+    asset_handlers: &AssetHandlerRegistry,
++    registered_assets: &RegisteredAssetHandlers,
++    proxy: &tao::event_loop::EventLoopProxy<crate::ipc::UserWindowEvent>,
++    window_id: tao::window::WindowId,
      responder: RequestAsyncResponder,
      edit_state: &WebviewEdits,
      custom_head: Option<String>,
-@@ -112,6 +112,27 @@
+@@ -74,9 +76,41 @@
+ 
+     // todo: we want to move the custom assets onto a different protocol or something
+     if let Some(name) = request.uri().path().split('/').nth(1) {
+-        if asset_handlers.has_handler(name) {
+-            let _name = name.to_string();
+-            return asset_handlers.handle_request(&_name, request, responder);
++        if registered_assets.has_handler(name) {
++            #[cfg(target_os = "android")]
++            let generation = request
++                .headers()
++                .get("wry-attachment")
++                .and_then(|v| v.to_str().ok())
++                .and_then(|v| v.parse::<u64>().ok())
++                .unwrap_or(0);
++            #[cfg(target_os = "android")]
++            if generation == 0 || generation != tao::platform::android::prelude::activity_generation()
++            {
++                return responder.respond(
++                    Response::builder()
++                        .status(StatusCode::GONE)
++                        .body(Vec::new())
++                        .unwrap(),
++                );
++            }
++            #[cfg(not(target_os = "android"))]
++            let generation = 0;
++
++            let pending = PendingAssetRequest::new(generation, name.to_string(), request, responder);
++            let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(pending)));
++            if proxy
++                .send_event(crate::ipc::UserWindowEvent::AssetRequest {
++                    id: window_id,
++                    request: slot.clone(),
++                })
++                .is_err()
++            {
++                if let Some(pending) = slot.lock().unwrap().take() {
++                    pending.respond_status(StatusCode::SERVICE_UNAVAILABLE);
++                }
++            }
++            return;
+         }
+     }
+ 
+@@ -112,6 +146,27 @@
      if request.uri().path() != "/" {
          return None;
      }
@@ -527,16 +853,39 @@
                  self.handle_html_event(event)
              }
              Err(err) => {
-@@ -294,7 +304,7 @@
+@@ -272,16 +282,19 @@
+         }));
+         let edit_queue = shared.websocket.create_queue();
+         let asset_handlers = AssetHandlerRegistry::new();
++        let registered_assets = asset_handlers.registered();
+         let edits = WebviewEdits::new(dom.runtime(), edit_queue.clone());
+         let file_hover = NativeFileHover::default();
+         let headless = !cfg.window.window.visible;
+ 
+         let request_handler = {
++            let proxy = shared.proxy.clone();
++            let window_id = window.id();
+             to_owned![
+                 cfg.custom_head,
+                 cfg.custom_index,
+                 cfg.root_name,
+-                asset_handlers,
++                registered_assets,
+                 edits
+             ];
+ 
+@@ -294,7 +307,9 @@
  
                  protocol::desktop_handler(
                      request,
 -                    asset_handlers.clone(),
-+                    &asset_handlers,
++                    &registered_assets,
++                    &proxy,
++                    window_id,
                      responder,
                      &edits,
                      custom_head.clone(),
-@@ -310,8 +320,21 @@
+@@ -310,8 +325,21 @@
              to_owned![shared.proxy];
              move |payload: wry::http::Request<String>| {
                  // defer the event to the main thread
@@ -559,7 +908,7 @@
                      _ = proxy.send_event(UserWindowEvent::Ipc { id: window_id, msg });
                  }
              }
-@@ -354,7 +377,7 @@
+@@ -354,7 +382,7 @@
          };
  
          let navigation_handler = cfg.navigation_handler.take();
@@ -568,7 +917,7 @@
  
          let mut webview = WebViewBuilder::new_with_web_context(&mut web_context)
              .with_bounds(wry::Rect {
-@@ -374,8 +397,13 @@
+@@ -374,8 +402,13 @@
                      || var.starts_with("https://dioxus.")
                  {
                      // After the page has loaded once, don't allow any more navigation
@@ -584,7 +933,7 @@
                  }
  
                  // External links always open somewhere else. Prevents the webview from navigating
-@@ -546,21 +574,23 @@
+@@ -546,21 +579,23 @@
              // find the socket has been closed, we create a new socket and send it to
              // the webview to continue on
              // https://github.com/DioxusLabs/dioxus/issues/4374

@@ -93,8 +93,10 @@ The ndk-context 0.1.1 initialization assertion remains intact and its crate is u
   synchronous DOM events check it again before dispatch. Edit-socket cleanup uses
   connection identity so an old worker cannot overwrite a replacement socket.
   Wry callback-registry locks and UI pipe borrows are released before callbacks/JNI.
-  Dioxus request workers borrow the asset registry without cloning its Rc; registry
-  access and browser-edit mutation use the existing Android runtime synchronization.
+  `AssetHandlerRegistry` (`Rc<RefCell<...>>` and `Callback`) remains exclusively on
+  the runtime thread; request workers check a `Send`/`Sync` name index and dispatch
+  custom asset requests via `UserWindowEvent::AssetRequest` with `503`/`410` guards.
+  Browser-edit mutation uses the existing Android runtime synchronization.
 - **Playback:** the current Activity is explicitly registered through a weak
   reference. The controller remains connected across UI recreation and sends its
   observed snapshot to the recreated UI. Scoped JSON appearance operations are

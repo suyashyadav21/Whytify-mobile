@@ -104,6 +104,41 @@ pub fn launch_virtual_dom_blocking(virtual_dom: VirtualDom, mut desktop_config: 
                         IpcMethod::Other(_) => {}
                     }
                 }
+
+                UserWindowEvent::AssetRequest { id, request } => {
+                    let Some(pending) = request.lock().unwrap().take() else {
+                        return;
+                    };
+                    #[cfg(target_os = "android")]
+                    if pending.generation == 0
+                        || pending.generation != tao::platform::android::prelude::activity_generation()
+                    {
+                        pending.respond_status(wry::http::status::StatusCode::GONE);
+                        return;
+                    }
+                    let Some(webview) = app.webviews.get(&id) else {
+                        pending.respond_status(wry::http::status::StatusCode::GONE);
+                        return;
+                    };
+                    let (name, Some(req), Some(responder)) = pending.into_parts() else {
+                        return;
+                    };
+                    if let Err((req, responder)) = webview
+                        .desktop_context
+                        .asset_handlers
+                        .try_handle_request(&name, req, responder)
+                    {
+                        match dioxus_asset_resolver::native::serve_asset(req.uri().path()) {
+                            std::result::Result::Ok(res) => responder.respond(res),
+                            std::result::Result::Err(_) => responder.respond(
+                                wry::http::Response::builder()
+                                    .status(wry::http::status::StatusCode::NOT_FOUND)
+                                    .body(Vec::new())
+                                    .unwrap(),
+                            ),
+                        }
+                    }
+                }
             },
             _ => {}
         }
