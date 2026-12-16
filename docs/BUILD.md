@@ -112,3 +112,22 @@ pauses and does not continue through the phone speaker. For lock-screen controls
 start a fixture, press the physical power button, and use the visible play/pause,
 next and previous controls on the actual lock screen. ADB MediaSession dispatch
 does not substitute for these checks.
+
+## R2.3 release performance sample (SM-A176B, API 37)
+
+The 2026-12-16 partial sample used the existing development-signed release APK. Three
+`am start -W` launches after force-stopping the app measured 397/407/716 ms (`TotalTime`,
+median 407 ms); these are process-cold launches with OS caches warm, not device-reboot cold
+starts. Three starts after Home measured 45/60/67 ms (median 60 ms). `dumpsys meminfo`
+reported main-process PSS/RSS of 189,777/310,248 KiB (an earlier sample was 215,095/326,409)
+and WebView renderer PSS/RSS of 69,315/137,512 KiB. One idle `top` sample showed 0% process
+CPU. `gfxinfo` immediately after initial rendering reported 22 frames, 15 janky, and p90/p95/p99
+of 300/400/450 ms. These are snapshots and startup frames, not sustained playback/CPU data or a
+controlled scrolling run. The PoC interface is not representative of the future mobile UI.
+
+R2.3 playback results are still pending: no 10-minute background interval was started, and no
+repeat/shuffle/end, HTTPS audio streaming/recovery, missing-media, rapid-transport, or release
+session-restoration check was completed in this attempt. An HTTPS provider search alone does not
+verify audio streaming. The JDK 25.0.3 `lintVitalAnalyzeRelease` failure, API 30
+`getCurrentWindowMetrics()` guard issue for the configured min SDK 26, API 26-36 runtime coverage,
+and unexplained 44.6 MiB zero-filled debug APK ZIP gap remain open; see `PROJECT_STATUS.md`.
