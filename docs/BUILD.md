@@ -64,3 +64,51 @@ Get-Command link
 No compiler installation is needed. Node's built-in test runner checks the packaged
 DOM dispatcher: `node --test scripts/test-dom.cjs`. The Android script also copies
 `android/src/main/assets` into the generated Gradle project's assets directory.
+
+## ARM64 Release APK (development signing only)
+
+Run from the repository root:
+
+```powershell
+.\scripts\build-android.ps1 -Release
+```
+
+On the verified JDK 25.0.3 installation, AGP's `lintVitalAnalyzeRelease` fails
+with the unhelpful value `25.0.3`. The release bundle and R8 complete; assemble
+the APK with that analysis task excluded:
+
+```powershell
+Push-Location target\dx\whytify\release\android\app
+.\gradlew.bat assembleRelease -x lintVitalAnalyzeRelease --no-daemon
+Pop-Location
+```
+
+This produces an **unsigned** APK. For local device verification only, sign it
+with the existing Android debug keystore. Never use this certificate for a
+published release:
+
+```powershell
+$buildTools = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0"
+$unsigned = "target\dx\whytify\release\android\app\app\build\outputs\apk\release\app-release-unsigned.apk"
+$signed = "target\dx\whytify\release\android\app\app\build\outputs\apk\release\app-release-dev-signed.apk"
+& "$buildTools\apksigner.bat" sign --ks "$env:USERPROFILE\.android\debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out $signed $unsigned
+& "$buildTools\apksigner.bat" verify --print-certs $signed
+```
+
+`android/proguard-rules.pro` preserves names for Kotlin classes Rust calls by
+JNI/reflection. Without these keep rules R8 removes or renames
+`getHostGeneration()` and release startup aborts in `WryActivity_create`.
+Release diagnostics are guarded by `BuildConfig.DEBUG`; the verified release
+DEX contains no `TEST_RECREATE`, `TEST_HOST_STATS` or `TEST_DROP_SESSION` strings.
+
+The release APK retains the temporary ID `com.suyashyadav21.whytify.poc`.
+Install with `adb install -r` and wait three seconds before launch; this updates
+the package without clearing app data. The tested debug APK was 109.97 MiB and
+the development-signed release APK was 18.68 MiB.
+
+For physical headphone verification, start a bundled fixture, connect wired or
+Bluetooth headphones, then unplug or power off the headphones. Confirm playback
+pauses and does not continue through the phone speaker. For lock-screen controls,
+start a fixture, press the physical power button, and use the visible play/pause,
+next and previous controls on the actual lock screen. ADB MediaSession dispatch
+does not substitute for these checks.

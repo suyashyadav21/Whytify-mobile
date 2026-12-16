@@ -20,6 +20,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $appRoot = Join-Path $PSScriptRoot "..\target\dx\whytify\$profileDir\android\app"
 $mainSrc = Join-Path $appRoot "app\src\main"
+$proguardDst = Join-Path $appRoot "app\proguard-rules.pro"
 
 # Overlay version-controlled Android Kotlin & raw audio resources onto generated Gradle project.
 $ktSrc = Join-Path $PSScriptRoot "..\android\src\main\kotlin"
@@ -27,6 +28,8 @@ $rawSrc = Join-Path $PSScriptRoot "..\android\res\raw"
 if (Test-Path $ktSrc) {
     Copy-Item -Path "$ktSrc\*" -Destination (Join-Path $mainSrc "kotlin") -Recurse -Force
 }
+$proguardSrc = Join-Path $PSScriptRoot "..\android\proguard-rules.pro"
+Copy-Item -Path $proguardSrc -Destination $proguardDst -Force
 if (Test-Path $rawSrc) {
     $rawDst = Join-Path $mainSrc "res\raw"
     New-Item -ItemType Directory -Force -Path $rawDst | Out-Null

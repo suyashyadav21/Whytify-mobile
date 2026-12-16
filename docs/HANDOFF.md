@@ -4,7 +4,7 @@
 - Repository: Whytify-mobile, https://github.com/suyashyadav21/Whytify-mobile.git, branch main.
 - Provenance: desktop a4d9b85 -> validated Android df55687 -> independent M0 baseline bc5ebdea20ed34c094060d326d9226c99c6a64e5. Preserve LICENSE, NOTICE.md and THIRD_PARTY_NOTICES.md.
 - PoC ID remains com.suyashyadav21.whytify.poc (Whytify PoC). No production cutover, pushes, tags, releases, dependency upgrades or other repository changes.
-- R2.1, R2.1.2, R2.1.3 (native-host memory-safety fix), and R2.2 (production playback & queue integration) are implemented and verified (**PASS**). R2.3 and R3 are NOT started or approved.
+- R2.1, R2.1.2, R2.1.3 (native-host memory-safety fix), and R2.2 (production playback & queue integration) are implemented and verified (**PASS**). R2.3 is in progress; R3 remains unstarted and awaits approval.
 
 ## Current contracts
 - Read AGENTS.md, PROJECT_STATUS.md, ARCHITECTURE.md and BUILD.md before changing code.
@@ -19,7 +19,7 @@
 - Existing MSVC developer shell works; see BUILD.md. No tool installation needed.
 - `python scripts/verify-native-host.py` PASS (314 files verified against `patches/native-host/sources.json`, no registry edits).
 - fmt and Clippy with denied warnings PASS. Rust: 414 passed / 7 ignored / 0 failed (includes `transport_events_bypass_generation_filter_and_dispatch`). Node DOM dispatcher tests: 2 passed.
-- ARM64 debug script builds (`109.97 MB`). Android-only unused-code and generated Gradle/SDK warnings remain. Release performance was not tested.
+- ARM64 debug script builds (`109.97 MiB`). R2.3 has an ARM64 release APK (`18.68 MiB`, development-debug certificate only); release playback/performance verification is still pending. See the R2.3 record in PROJECT_STATUS.md and commands in BUILD.md.
 - SM-A176B/API 37 (`node scripts/test-android-lifecycle.cjs` & `node scripts/test-android-queue.cjs`): PASS. Verified 10 consecutive recreations, 3-track queue auto-advance, seek/pause/resume, live queue mutations, `ForwardingPlayer` MediaSession `next`/`previous`/`play` dispatch, shuffle/repeat, service-loss recovery, and cold-restart queue restoration (`Idle`) without auto-play. Bluetooth was disabled during automated scripts and restored in `finally`.
 - Pending: physical headphone/lock-screen tests, API 26-36, release benchmarks and SAF metadata/revocation.
 
@@ -43,3 +43,8 @@
 ## R2.1.2 resolution
 - Implemented repository-managed Cargo patches in `vendor/` (`tao-0.34.8`, `wry-0.53.5`, `dioxus-desktop-0.7.10`, `dioxus-core-0.7.10`) with review diffs and checksums in `patches/native-host/` and architecture/provenance in `docs/NATIVE_HOST_PATCHES.md` and `docs/ARCHITECTURE.md`.
 - Raw acceptance logs/memory dumps are local and gitignored under `target/r212-evidence/`; R2.1.1 raw artifacts remain under `target/r211-evidence/`. Do not commit/upload raw memory dumps. R2.2 remains unstarted.
+
+## R2.3 release verification (in progress)
+- Added release keep rules for `dev.dioxus.main` and `com.suyashyadav21.whytify.poc`. Without them, R8 removes JNI-reflected methods and release startup aborts in `WryActivity_create`. The fixed release APK starts on SM-A176B/API 37; `TEST_*` controls are absent from DEX.
+- Build details, APK analysis, the JDK 25.0.3 lint task failure, and API 26-29 `getCurrentWindowMetrics()` guard concern are in `docs/PROJECT_STATUS.md`; reproducible commands are in `docs/BUILD.md`.
+- The phone relocked before UI playback and performance verification. Do not claim R2.3 playback, HTTPS stream, launch-time, renderer-memory, CPU, background-resource or frame-timing results until rerun unlocked. R2.3 has not passed acceptance.
