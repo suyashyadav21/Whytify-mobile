@@ -34,7 +34,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 # Cover palette extraction (JPEG/PNG/WebP decode only). MIT OR Apache-2.0.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # Local file tags and embedded covers (ID3, MP4, Vorbis, FLAC...). MIT OR Apache-2.0.
-lofty = "0.25"
+lofty = "0.26"
 # Share links: playlists are stored as signed Nostr events on public relays (see docs/PRIVACY.md).
 # BIP-340 Schnorr signing. Apache-2.0 OR MIT.
 k256 = { version = "0.14", default-features = false, features = ["schnorr", "std"] }
