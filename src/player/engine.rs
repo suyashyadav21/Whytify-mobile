@@ -203,6 +203,13 @@ pub async fn run_events(mut handler: impl FnMut(AudioEvent)) {
                     super::controller::play_android_saf(&uri, &display_name);
                 }
             }
+            AndroidEvent::Transport { action } => match action {
+                1 => super::controller::next(),
+                2 => super::controller::previous(),
+                3 => super::controller::resume(),
+                4 => super::session::save_before_exit(),
+                _ => {}
+            },
         }
     }
 }
@@ -213,9 +220,29 @@ pub fn load(generation: u64, url: &str, start: f64, autoplay: bool) {
     cmd(json!({ "c": "load", "g": generation, "url": url, "start": start, "play": autoplay }));
     #[cfg(target_os = "android")]
     {
-        let (title, artist) = super::controller::current_track()
-            .map(|t| (t.title.to_string(), t.artists_label()))
-            .unwrap_or_else(|| ("Whytify PoC".to_string(), "Local Audio".to_string()));
+        let (title, artist, album, artwork) = super::controller::current_track()
+            .map(|t| {
+                (
+                    t.title.to_string(),
+                    t.artists_label(),
+                    t.album
+                        .as_ref()
+                        .map(|a| a.title.to_string())
+                        .unwrap_or_default(),
+                    t.cover
+                        .as_ref()
+                        .map(|c| c.url.to_string())
+                        .unwrap_or_default(),
+                )
+            })
+            .unwrap_or_else(|| {
+                (
+                    "Whytify PoC".to_string(),
+                    "Local Audio".to_string(),
+                    String::new(),
+                    String::new(),
+                )
+            });
         crate::android::media3_load(
             generation,
             url,
@@ -223,6 +250,8 @@ pub fn load(generation: u64, url: &str, start: f64, autoplay: bool) {
             (start.max(0.0) * 1000.0) as u64,
             &title,
             &artist,
+            &album,
+            &artwork,
         );
     }
 }

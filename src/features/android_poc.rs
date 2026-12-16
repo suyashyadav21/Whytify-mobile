@@ -40,16 +40,19 @@ fn apply_render_mode(mode: RenderMode) {
     }
 }
 
-fn fixture_track() -> Track {
+fn fixture_track_n(id: &str, title: &str, duration_ms: u64) -> Track {
     Track {
-        id: Id::from("android-raw-poc_fixture"),
-        title: "Whytify PoC Chime (Bundled WAV)".into(),
+        id: Id::from(id),
+        title: title.into(),
         artists: vec![ArtistRef {
             id: Id::from(""),
             name: "Local Fixture (44.1 kHz PCM)".into(),
         }],
-        album: None,
-        duration_ms: 12_000,
+        album: Some(crate::model::AlbumRef {
+            id: Id::from(""),
+            title: "Whytify R2.2 Fixtures".into(),
+        }),
+        duration_ms,
         cover: Some(Cover {
             url: "https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg".into(),
             width: 480,
@@ -59,6 +62,34 @@ fn fixture_track() -> Track {
         license: Some("CC0 / Self-Generated".into()),
         ia_source: None,
     }
+}
+
+fn fixture_track() -> Track {
+    fixture_track_n(
+        "android-raw-poc_fixture",
+        "Whytify PoC Chime (Bundled WAV)",
+        12_000,
+    )
+}
+
+fn fixture_queue_tracks() -> Vec<Track> {
+    vec![
+        fixture_track_n(
+            "android-raw-poc_fixture_short",
+            "Fixture 1: Short (3s)",
+            3_000,
+        ),
+        fixture_track_n(
+            "android-raw-poc_fixture_two",
+            "Fixture 2: Mid (20s)",
+            20_000,
+        ),
+        fixture_track_n(
+            "android-raw-poc_fixture_three",
+            "Fixture 3: Long (20s)",
+            20_000,
+        ),
+    ]
 }
 
 fn demo_tracks() -> Vec<Track> {
@@ -236,6 +267,106 @@ pub fn AndroidPoc() -> Element {
                             icon: "folder-open",
                             onclick: move |_| crate::android::pick_saf_audio(),
                             "Pick SAF Audio"
+                        }
+                        Button {
+                            variant: ButtonVariant::Secondary,
+                            size: ButtonSize::Md,
+                            onclick: move |_| {
+                                *LAST_MEDIA_ERROR.write() = None;
+                                ctl::play_now(&fixture_queue_tracks(), 0);
+                            },
+                            "Play 3-Track Queue"
+                        }
+                    }
+                    {
+                        let q = ctl::QUEUE.read();
+                        let q_len = q.len();
+                        let q_idx = q.current_index().map_or("-".to_string(), |i| i.to_string());
+                        let q_repeat = match q.repeat() {
+                            Repeat::Off => "Off",
+                            Repeat::All => "All",
+                            Repeat::One => "One",
+                        };
+                        let q_shuffle = if q.shuffle() { "On" } else { "Off" };
+                        let next_uid = q.current_index().and_then(|i| q.entries().get(i + 1)).map(|e| e.uid);
+                        let move_uid = q.current_index().and_then(|i| q.entries().get(i + 2)).map(|e| e.uid);
+                        let titles = q.entries().iter().map(|e| e.track.title.as_ref()).collect::<Vec<_>>().join(" | ");
+                        drop(q);
+                        rsx! {
+                            div { class: "flex flex-wrap gap-2",
+                                Button {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Sm,
+                                    disabled: q_len == 0,
+                                    onclick: move |_| ctl::previous(),
+                                    "Prev"
+                                }
+                                Button {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Sm,
+                                    disabled: q_len == 0,
+                                    onclick: move |_| ctl::next(),
+                                    "Next"
+                                }
+                                Button {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Sm,
+                                    disabled: q_len == 0,
+                                    onclick: move |_| ctl::stop_playback(),
+                                    "Stop"
+                                }
+                                Button {
+                                    variant: if q_shuffle == "On" { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                                    size: ButtonSize::Sm,
+                                    onclick: move |_| ctl::toggle_shuffle(),
+                                    "Shuffle: {q_shuffle}"
+                                }
+                                Button {
+                                    variant: if q_repeat != "Off" { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                                    size: ButtonSize::Sm,
+                                    onclick: move |_| ctl::cycle_repeat(),
+                                    "Repeat: {q_repeat}"
+                                }
+                            }
+                            div { class: "flex flex-wrap gap-2",
+                                Button {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Sm,
+                                    onclick: move |_| ctl::add_next(&[fixture_track_n("android-raw-poc_fixture_two", "Inserted Next (20s)", 20_000)]),
+                                    "Queue Next"
+                                }
+                                Button {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Sm,
+                                    onclick: move |_| ctl::add_last(&[fixture_track_n("android-raw-poc_fixture_three", "Appended Last (20s)", 20_000)]),
+                                    "Append Track"
+                                }
+                                Button {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Sm,
+                                    disabled: next_uid.is_none(),
+                                    onclick: move |_| {
+                                        if let Some(uid) = next_uid {
+                                            ctl::remove_uid(uid);
+                                        }
+                                    },
+                                    "Remove Next"
+                                }
+                                Button {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Sm,
+                                    disabled: move_uid.is_none(),
+                                    onclick: move |_| {
+                                        if let Some(uid) = move_uid {
+                                            ctl::move_uid_by(uid, -1);
+                                        }
+                                    },
+                                    "Move +2 Up"
+                                }
+                            }
+                            p { class: "text-xs text-muted font-mono",
+                                "Queue: len={q_len} idx={q_idx} shuffle={q_shuffle} repeat={q_repeat} | {titles}"
+                            }
                         }
                     }
                 }

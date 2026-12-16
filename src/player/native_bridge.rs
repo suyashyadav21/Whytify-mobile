@@ -24,6 +24,9 @@ pub enum AndroidEvent {
         uri: String,
         display_name: String,
     },
+    Transport {
+        action: i32,
+    },
 }
 
 #[derive(Default)]
@@ -62,7 +65,7 @@ impl EventOrder {
             AndroidEvent::State { gen, sequence, .. }
             | AndroidEvent::Position { gen, sequence, .. }
             | AndroidEvent::Error { gen, sequence, .. } => (*gen, *sequence),
-            AndroidEvent::SafPicked { .. } => return true,
+            AndroidEvent::SafPicked { .. } | AndroidEvent::Transport { .. } => return true,
         };
         if generation != current || sequence == 0 {
             return false;
@@ -180,5 +183,26 @@ mod tests {
         let mut replacement = channel.subscribe();
         channel.emit(state(1, 9001, 3));
         assert!(replacement.try_recv().is_ok());
+    }
+
+    #[test]
+    fn transport_events_bypass_generation_filter_and_dispatch() {
+        let mut order = EventOrder::default();
+        assert!(order.accept(&AndroidEvent::Transport { action: 1 }, 0));
+        assert!(order.accept(&AndroidEvent::Transport { action: 2 }, 5));
+        assert!(order.accept(&AndroidEvent::Transport { action: 3 }, 5));
+
+        let channel = EventChannel::new();
+        let mut rx = channel.subscribe();
+        channel.emit(AndroidEvent::Transport { action: 1 });
+        channel.emit(AndroidEvent::Transport { action: 2 });
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            AndroidEvent::Transport { action: 1 }
+        ));
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            AndroidEvent::Transport { action: 2 }
+        ));
     }
 }

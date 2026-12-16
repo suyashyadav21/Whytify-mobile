@@ -45,6 +45,33 @@ object WhytifyAudioBridge {
     private var pendingPlay: Boolean? = null
     private var reconnectAttempts = 0
 
+    @Volatile
+    var canSeekNext: Boolean = false
+    @Volatile
+    var canSeekPrev: Boolean = false
+
+    @JvmStatic
+    fun setQueueCapabilities(canNext: Boolean, canPrev: Boolean) {
+        canSeekNext = canNext
+        canSeekPrev = canPrev
+    }
+
+    fun onTransportNext() {
+        mainHandler.post { nativeOnTransport(1) }
+    }
+
+    fun onTransportPrev() {
+        mainHandler.post { nativeOnTransport(2) }
+    }
+
+    fun onTransportPlay() {
+        mainHandler.post { nativeOnTransport(3) }
+    }
+
+    private fun onTransportPersist() {
+        mainHandler.post { nativeOnTransport(4) }
+    }
+
     private fun nextSequence(): Long {
         check(Looper.myLooper() == Looper.getMainLooper())
         return ++sequence
@@ -70,7 +97,11 @@ object WhytifyAudioBridge {
             override fun onActivityCreated(a: Activity, state: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
             override fun onActivityPaused(a: Activity) {}
-            override fun onActivityStopped(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {
+                if (a.javaClass.name == "dev.dioxus.main.MainActivity") {
+                    onTransportPersist()
+                }
+            }
             override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
         })
     }
@@ -107,7 +138,9 @@ object WhytifyAudioBridge {
         val playWhenReady: Boolean,
         val startMs: Long,
         val title: String,
-        val artist: String
+        val artist: String,
+        val album: String,
+        val artworkUri: String
     )
 
     @JvmStatic
@@ -121,6 +154,9 @@ object WhytifyAudioBridge {
 
     @JvmStatic
     external fun nativeOnSafPicked(uri: String, displayName: String)
+
+    @JvmStatic
+    external fun nativeOnTransport(action: Int)
 
     private val positionTicker = object : Runnable {
         override fun run() {
@@ -256,10 +292,19 @@ object WhytifyAudioBridge {
         if (load.gen < currentGen) return
         currentGen = load.gen
         recoveryLoad = load
-        val metadata = MediaMetadata.Builder()
+        val metaBuilder = MediaMetadata.Builder()
             .setTitle(load.title)
             .setArtist(load.artist)
-            .build()
+        if (load.album.isNotEmpty()) {
+            metaBuilder.setAlbumTitle(load.album)
+        }
+        if (load.artworkUri.isNotEmpty()) {
+            val art = Uri.parse(load.artworkUri)
+            if (art.scheme in listOf("https", "http", "content", "android.resource")) {
+                metaBuilder.setArtworkUri(art)
+            }
+        }
+        val metadata = metaBuilder.build()
         val item = MediaItem.Builder()
             .setMediaId("whytify:${load.gen}")
             .setUri(Uri.parse(load.uri))
@@ -297,7 +342,9 @@ object WhytifyAudioBridge {
         playWhenReady: Boolean,
         startMs: Long,
         title: String,
-        artist: String
+        artist: String,
+        album: String,
+        artworkUri: String
     ) {
         mainHandler.post {
             if (gen <= 0 || gen < currentGen || startMs < 0 ||
@@ -307,7 +354,7 @@ object WhytifyAudioBridge {
             pendingPlay = null
             reconnectAttempts = 0
             ensureController(context)
-            val req = PendingLoad(gen, uri, playWhenReady, startMs, title, artist)
+            val req = PendingLoad(gen, uri, playWhenReady, startMs, title, artist, album, artworkUri)
             val c = controller
             if (c != null) {
                 applyLoad(c, req)
@@ -324,8 +371,12 @@ object WhytifyAudioBridge {
             registerLifecycle(context)
             ensureController(context)
             pendingLoad = pendingLoad?.copy(playWhenReady = true)
-            if (controller == null) pendingPlay = true
-            controller?.play()
+            val c = controller
+            if (c == null || (c.mediaItemCount == 0 && pendingLoad == null)) {
+                onTransportPlay()
+                return@post
+            }
+            c.play()
         }
     }
 

@@ -178,8 +178,17 @@ fn sync_now_playing() {
 pub(super) fn commit_queue(next: Queue) {
     let changed_track = next.current().map(|e| e.track.id.clone())
         != QUEUE.peek().current().map(|e| e.track.id.clone());
+    #[cfg(target_os = "android")]
+    let (can_next, can_prev) = (
+        !next.is_empty()
+            && (next.current_index().is_some_and(|i| i + 1 < next.len())
+                || matches!(next.repeat(), super::queue::Repeat::All)),
+        !next.is_empty(),
+    );
     *QUEUE.write() = next;
     sync_now_playing();
+    #[cfg(target_os = "android")]
+    crate::android::media3_set_capabilities(can_next, can_prev);
     if changed_track {
         clear_ab_loop();
         media_keys::update_track(current_track().as_ref());
@@ -494,6 +503,7 @@ pub fn seek_to(seconds: f64) {
     } else {
         with_core(|c| c.resume_secs = target);
     }
+    session::schedule_persist();
 }
 
 pub fn seek_by(delta: f64) {

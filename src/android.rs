@@ -160,7 +160,16 @@ pub(crate) fn apply_dom(payload: &str) {
     });
 }
 
-pub fn media3_load(gen: u64, uri: &str, play: bool, start_ms: u64, title: &str, artist: &str) {
+pub fn media3_load(
+    gen: u64,
+    uri: &str,
+    play: bool,
+    start_ms: u64,
+    title: &str,
+    artist: &str,
+    album: &str,
+    artwork_url: &str,
+) {
     if gen == 0 || gen > i64::MAX as u64 || start_ms > i64::MAX as u64 {
         return;
     }
@@ -174,10 +183,16 @@ pub fn media3_load(gen: u64, uri: &str, play: bool, start_ms: u64, title: &str, 
         let Ok(j_artist) = env.new_string(artist) else {
             return;
         };
+        let Ok(j_album) = env.new_string(album) else {
+            return;
+        };
+        let Ok(j_artwork) = env.new_string(artwork_url) else {
+            return;
+        };
         let _ = env.call_static_method(
             cls,
             "load",
-            "(Landroid/content/Context;JLjava/lang/String;ZJLjava/lang/String;Ljava/lang/String;)V",
+            "(Landroid/content/Context;JLjava/lang/String;ZJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
             &[
                 JValue::Object(ctx),
                 JValue::Long(gen as jlong),
@@ -186,6 +201,22 @@ pub fn media3_load(gen: u64, uri: &str, play: bool, start_ms: u64, title: &str, 
                 JValue::Long(start_ms as jlong),
                 JValue::Object(&j_title),
                 JValue::Object(&j_artist),
+                JValue::Object(&j_album),
+                JValue::Object(&j_artwork),
+            ],
+        );
+    });
+}
+
+pub fn media3_set_capabilities(can_next: bool, can_prev: bool) {
+    with_bridge(|env, cls, _ctx| {
+        let _ = env.call_static_method(
+            cls,
+            "setQueueCapabilities",
+            "(ZZ)V",
+            &[
+                JValue::Bool(u8::from(can_next)),
+                JValue::Bool(u8::from(can_prev)),
             ],
         );
     });
@@ -319,4 +350,16 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
         uri: uri_str,
         display_name: name_str,
     });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnTransport(
+    _env: JNIEnv,
+    _cls: JClass,
+    action: jint,
+) {
+    if !(1..=4).contains(&action) {
+        return;
+    }
+    emit_event(AndroidEvent::Transport { action });
 }
