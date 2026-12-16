@@ -97,12 +97,8 @@ The ndk-context 0.1.1 initialization assertion remains intact and its crate is u
   the runtime thread; request workers check a `Send`/`Sync` name index and dispatch
   custom asset requests via `UserWindowEvent::AssetRequest` with `503`/`410` guards.
   Browser-edit mutation uses the existing Android runtime synchronization.
-- **Playback:** the current Activity is explicitly registered through a weak
-  reference. The controller remains connected across UI recreation and sends its
-  observed snapshot to the recreated UI. Scoped JSON appearance operations are
-  replayed after page load. A real service/session loss performs one delayed
-  reconnect and restores the last observed item/position paused. User play resumes
-  the replacement service. Complete queue/durable process-death recovery is R2.2+.
+- **Playback:** Rust (`controller`, `queue`, `session`, `loader`) owns logical queue, shuffle, repeat, and track-advancement decisions; Media3 owns player execution and `MediaSession`. `WhytifyMediaService` wraps `ExoPlayer` in a `ForwardingPlayer` whose `canSeekNext`/`canSeekPrev` capabilities are synced from `commit_queue`, routing notification/headset `Next`/`Previous` and cold-restored `Play` commands back to Rust via `WhytifyAudioBridge.nativeOnTransport`. `media3_load` syncs title, artist, album, and validated artwork URI. `onActivityStopped` and `seek_to` persist queue/position state so cold restarts restore `Idle` without auto-playing.
+  The current Activity is explicitly registered through a weak reference. The controller remains connected across UI recreation and sends its observed snapshot to the recreated UI. Scoped JSON appearance operations are replayed after page load. A real service/session loss performs one delayed reconnect and restores the last observed item/position paused. User play resumes the replacement service.
 - **Termination:** normal Activity exit may leave the process available for
   reattachment. Genuine process death releases process resources through Android;
   the next cold start creates a new runtime. No SIGABRT/JNI error suppression,

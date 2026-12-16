@@ -62,10 +62,22 @@ App ID (PoC): `com.suyashyadav21.whytify.poc` (`Whytify PoC`; production target:
 - Physical SM-A176B/API 37 acceptance (`node scripts/test-android-lifecycle.cjs`): PASS. Verified 10 consecutive `Activity.recreate()` cycles (idle, playing, paused, background), original `0x10008000` task replacement, paused seek/position recovery (~5 s), Light/Rose theme/accent recovery, packaged `/whytify-dom.js` + stylesheet loading, controlled `TEST_DROP_SESSION` service destruction and reconnection/resume, `retained activities=0 views=0`, normal Back/relaunch, and cold restart. (One prior run timed out on `7/10 paused` before the WAV ended without a pause command in logcat; the subsequent cold-start run passed all assertions.)
 - Memory (`dumpsys meminfo` before -> after): `TOTAL PSS` 307,923 KB -> 271,729 KB; `Activities: 1`, `WebViews: 1`, `ViewRootImpl: 1`, `AppContexts: 7` unchanged; `Views` 8 -> 10.
 
+## R2.1.3 native-host memory-safety correction (2026-12-16)
+- **PASS.** Resolved all three Phase A asset-registry thread-affinity issues in `vendor/dioxus-desktop-0.7.10`: `AssetHandlerRegistry` (`Rc<RefCell<...>>` and `Callback`) now stays exclusively on the Dioxus runtime thread; request workers check a `Send`/`Sync` `RegisteredAssetHandlers` name set and dispatch custom asset requests over `UserWindowEvent::AssetRequest` (`PendingAssetRequest` with `503`/`410` lifecycle guards). Verified with `verify-native-host.py`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test -p dioxus-desktop --lib` (3/3), `cargo test` (413/413), `node scripts/test-dom.cjs`, and `scripts/test-android-lifecycle.cjs` on SM-A176B.
+
+## R2.2 - Production native playback and queue integration (2026-12-16)
+- **PASS.** Integrated existing Rust `controller`, `queue`, `session`, and `loader` with Android Media3:
+  - `WhytifyMediaService` wraps `ExoPlayer` in a `ForwardingPlayer` synced from `commit_queue` (`canSeekNext`/`canSeekPrev`), routing MediaSession `Next`/`Previous`/restored-`Play` to Rust via `WhytifyAudioBridge.nativeOnTransport`.
+  - `engine::load` -> `media3_load` syncs title, artist, album, and validated artwork URI (`https`/`http`/`content`/`android.resource`).
+  - `seek_to` schedules persistence and `WhytifyAudioBridge.onActivityStopped` flushes `session::save_before_exit()`; cold restart restores queue, track, position, shuffle, and repeat in `Idle` (paused) without auto-playing.
+  - Added legal PCM fixtures (`poc_fixture_short.wav`, `poc_fixture_two.wav`, `poc_fixture_three.wav`) and minimal PoC queue diagnostic controls in `src/features/android_poc.rs`.
+- Verification: `cargo fmt --check` PASS; `cargo clippy --all-targets -- -D warnings` PASS; `cargo test` PASS (414 passed, 0 failed, 7 ignored, including `transport_events_bypass_generation_filter_and_dispatch`); `node scripts/test-dom.cjs` PASS (2/2); `python scripts/verify-native-host.py` PASS (314 files); ARM64 build PASS (`109.97 MB`).
+- Physical SM-A176B/API 37 (`node scripts/test-android-queue.cjs`): PASS. Verified 3-track queue auto-advance, seek/pause/resume, queue mutations (`Queue Next`, `Append Track`, `Move +2 Up`, `Remove Next`) during playback, `cmd media_session dispatch next/previous/play`, shuffle + repeat One, background + `TEST_RECREATE` while playing, `TEST_DROP_SESSION` service recovery, and `force-stop` cold restart queue restoration (`Idle`, position/shuffle/repeat preserved) + MediaSession resume.
+
 ## Outstanding items and next gate
-1. **Physical headphone and lock-screen controls**: wired/Bluetooth disconnection and physical lock-screen buttons still need manual checks; ADB transport dispatch is not equivalent.
+1. **Physical headphone and lock-screen controls**: wired/Bluetooth disconnection and physical lock-screen buttons still need manual checks; `adb shell cmd media_session dispatch` is not equivalent.
 2. **Release performance and API coverage**: release ARM64 size/startup/rendering benchmarks and API 26-36 runtime compatibility remain pending. Current device coverage is API 37.
 3. **SAF metadata/revocation**: embedded tags, revoked/deleted persisted URIs and full SAF library/folder handling remain planned.
-4. **Mobile UI/feature integration (R2.2+)**: `AndroidPoc` remains the root. Full shell/mini-player/Now Playing and online/native queue integration remain unstarted until separately approved.
+4. **Mobile UI/feature integration (R3+)**: `AndroidPoc` remains the root. Full navigation shell, persistent mini-player, and Now Playing belong to R3 and remain unstarted until approved.
 
-Recommendation: **PASS for R2.1.2 and R2.1 lifecycle acceptance**. Security, concurrency, builds, and physical-device recreation/service-recovery checks pass. R2.2 remains unstarted.
+Recommendation: **PASS for R2.2**. R2.3/R3 remain unstarted.

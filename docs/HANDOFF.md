@@ -4,7 +4,7 @@
 - Repository: Whytify-mobile, https://github.com/suyashyadav21/Whytify-mobile.git, branch main.
 - Provenance: desktop a4d9b85 -> validated Android df55687 -> independent M0 baseline bc5ebdea20ed34c094060d326d9226c99c6a64e5. Preserve LICENSE, NOTICE.md and THIRD_PARTY_NOTICES.md.
 - PoC ID remains com.suyashyadav21.whytify.poc (Whytify PoC). No production cutover, pushes, tags, releases, dependency upgrades or other repository changes.
-- R2.1 foundation changes and R2.1.2 pinned native-host lifecycle correction are implemented and verified (**PASS**). R2.2 is NOT started or approved.
+- R2.1, R2.1.2, R2.1.3 (native-host memory-safety fix), and R2.2 (production playback & queue integration) are implemented and verified (**PASS**). R2.3 and R3 are NOT started or approved.
 
 ## Current contracts
 - Read AGENTS.md, PROJECT_STATUS.md, ARCHITECTURE.md and BUILD.md before changing code.
@@ -18,9 +18,9 @@
 ## Verification and blocker
 - Existing MSVC developer shell works; see BUILD.md. No tool installation needed.
 - `python scripts/verify-native-host.py` PASS (314 files verified against `patches/native-host/sources.json`, no registry edits).
-- fmt and Clippy with denied warnings PASS. Rust: 413 passed / 7 ignored / 0 failed (includes remount host regression test). Node DOM dispatcher tests: 2 passed.
-- ARM64 debug script builds. Android-only unused-code and generated Gradle/SDK warnings remain. Release performance was not tested.
-- SM-A176B/API 37 (`node scripts/test-android-lifecycle.cjs`): PASS. Verified 10 consecutive `Activity.recreate()` cycles (idle, playing, paused, background), `0x10008000` clear-task replacement, paused seek/position recovery (~5 s), Light/Rose appearance recovery, packaged `/whytify-dom.js` + stylesheet loading, controlled `TEST_DROP_SESSION` service destruction and reconnection/resume, `retained activities=0 views=0` (`Activities: 1`, `WebViews: 1`, `TOTAL PSS` 307,923 KB -> 271,729 KB), normal Back/relaunch, and cold restart. Bluetooth was disabled during the script and restored in `finally`.
+- fmt and Clippy with denied warnings PASS. Rust: 414 passed / 7 ignored / 0 failed (includes `transport_events_bypass_generation_filter_and_dispatch`). Node DOM dispatcher tests: 2 passed.
+- ARM64 debug script builds (`109.97 MB`). Android-only unused-code and generated Gradle/SDK warnings remain. Release performance was not tested.
+- SM-A176B/API 37 (`node scripts/test-android-lifecycle.cjs` & `node scripts/test-android-queue.cjs`): PASS. Verified 10 consecutive recreations, 3-track queue auto-advance, seek/pause/resume, live queue mutations, `ForwardingPlayer` MediaSession `next`/`previous`/`play` dispatch, shuffle/repeat, service-loss recovery, and cold-restart queue restoration (`Idle`) without auto-play. Bluetooth was disabled during automated scripts and restored in `finally`.
 - Pending: physical headphone/lock-screen tests, API 26-36, release benchmarks and SAF metadata/revocation.
 
 ## Device commands
