@@ -1090,5 +1090,8 @@
   "window.restore": "Herstellen",
   "ytdlp.error.bad_release": "De releasegegevens van het hulpbestand konden niet worden gelezen. Probeer het zo opnieuw.",
   "ytdlp.error.broken": "Het gedownloade hulpbestand werkte niet. Probeer het opnieuw te downloaden.",
-  "ytdlp.error.checksum": "Het gedownloade bestand kon niet worden gecontroleerd en is daarom niet geïnstalleerd."
+  "ytdlp.error.checksum": "Het gedownloade bestand kon niet worden gecontroleerd en is daarom niet geïnstalleerd.",
+  "nav.more": "Meer",
+  "settings.general.theme.help.mobile": "Licht, donker of het systeemuiterlijk volgen.",
+  "settings.mobile.appearance": "Uiterlijk"
 }

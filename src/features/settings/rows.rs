@@ -13,7 +13,7 @@ pub fn SectionTitle(
     #[props(into, default)] icon: Option<String>,
 ) -> Element {
     rsx! {
-        div { class: "ow-card-glass ow-corner-glow ow-span-all mb-5 flex items-center gap-4 px-6 py-5",
+        div { class: "ow-settings-section-header ow-card-glass ow-corner-glow ow-span-all mb-5 flex items-center gap-4 px-6 py-5",
             if let Some(name) = icon {
                 span { class: "ow-chip-icon h-12 w-12 rounded-lg", "aria-hidden": "true",
                     Icon { name, size: 24 }

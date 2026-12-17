@@ -83,8 +83,15 @@ pub static LOW_POWER: GlobalSignal<bool> = Signal::global(|| false);
 /// Call once near the root: keeps the document appearance in sync.
 pub fn use_theme_sync() {
     use_effect(move || {
+        let theme = THEME();
+        #[cfg(target_os = "android")]
+        let fullscreen = crate::features::player::state::FULLSCREEN();
+        #[cfg(not(target_os = "android"))]
+        let fullscreen = false;
+        let system_bars_theme = system_bars_theme(theme, fullscreen);
         super::dom::apply(super::dom::Update::Theme {
-            theme: THEME().attr().unwrap_or("system"),
+            theme: theme.attr().unwrap_or("system"),
+            system_bars_theme,
             accent: ACCENT().attr(),
             low_power: LOW_POWER(),
         });
@@ -100,6 +107,14 @@ pub fn exit_ms(base: u64) -> u64 {
     }
 }
 
+fn system_bars_theme(theme: Theme, fullscreen: bool) -> &'static str {
+    if fullscreen {
+        "dark"
+    } else {
+        theme.attr().unwrap_or("system")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,5 +126,14 @@ mod tests {
         }
         assert_eq!(Theme::parse("dark"), Theme::Dark);
         assert_eq!(Theme::parse("x"), Theme::System);
+    }
+
+    #[test]
+    fn fullscreen_player_keeps_system_bars_dark_and_restores_the_app_theme() {
+        assert_eq!(system_bars_theme(Theme::Light, true), "dark");
+        assert_eq!(system_bars_theme(Theme::System, true), "dark");
+        assert_eq!(system_bars_theme(Theme::Light, false), "light");
+        assert_eq!(system_bars_theme(Theme::Dark, false), "dark");
+        assert_eq!(system_bars_theme(Theme::System, false), "system");
     }
 }

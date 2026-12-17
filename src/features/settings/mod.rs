@@ -88,12 +88,25 @@ impl Section {
     fn label(self) -> String {
         t(&format!("settings.section.{}", self.slug()))
     }
+
+    fn mobile_label(self) -> String {
+        if self == Section::Customize {
+            t("settings.mobile.appearance")
+        } else {
+            self.label()
+        }
+    }
 }
 
 #[component]
 fn SectionList(current: Section) -> Element {
+    let mobile_class = if cfg!(target_os = "android") {
+        "ow-mobile-settings-nav"
+    } else {
+        ""
+    };
     rsx! {
-        nav { "aria-label": t("settings.sections"), class: "ow-card-glass sticky top-4 flex flex-col gap-1 self-start p-2",
+        nav { "aria-label": t("settings.sections"), class: "{mobile_class} ow-card-glass sticky top-4 flex flex-col gap-1 self-start p-2",
             for s in Section::ALL {
                 {
                     let active = s == current;
@@ -122,25 +135,64 @@ fn SectionList(current: Section) -> Element {
 }
 
 #[component]
+fn MobileSectionList() -> Element {
+    rsx! {
+        nav {
+            "aria-label": t("settings.sections"),
+            class: "ow-mobile-settings-categories flex flex-col gap-2",
+            for section in Section::ALL
+                .into_iter()
+                .filter(|section| !(cfg!(target_os = "android") && *section == Section::Shortcuts))
+            {
+                Link {
+                    key: "mobile-{section.slug()}",
+                    to: Route::Settings { section: section.slug().to_string() },
+                    class: "flex min-h-16 items-center gap-4 rounded-xl border border-line bg-surface px-4 text-fg transition-colors hover:bg-hover",
+                    Icon { name: section.icon(), size: 21, class: "text-accent-text" }
+                    span { class: "min-w-0 flex-1 truncate text-base font-semibold", {section.mobile_label()} }
+                    Icon { name: "chevron-right", size: 19, class: "text-muted" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
 pub fn Settings(section: String) -> Element {
-    let current = Section::from_slug(&section);
+    let is_mobile = cfg!(target_os = "android");
+    let mut current = Section::from_slug(&section);
+    if is_mobile && current == Section::Shortcuts {
+        current = Section::General;
+    }
+    let category_index = is_mobile && section == "index";
+    let title = if category_index {
+        t("settings.title")
+    } else if is_mobile {
+        current.mobile_label()
+    } else {
+        t("settings.title")
+    };
     let mut snapshot = use_signal(|| store::settings().get());
     let on_change = move |change: SettingsChange| snapshot.set(boot::commit(change));
     let settings = snapshot();
     rsx! {
-        Page { title: t("settings.title"),
-            div { class: "grid grid-cols-[208px_minmax(0,1fr)] gap-6 max-[1099px]:gap-5",
-                SectionList { current }
-                div { class: "ow-settings-flow min-w-0", "data-settings-section": current.slug(),
-                    match current {
-                        Section::General => rsx! { general::General { settings, on_change } },
-                        Section::Customize => rsx! { customize::Customize { settings, on_change } },
-                        Section::Playback => rsx! { playback::Playback { settings, on_change } },
-                        Section::Lyrics => rsx! { playback::Lyrics { settings, on_change } },
-                        Section::Storage => rsx! { storage::Storage {} },
-                        Section::Privacy => rsx! { privacy::Privacy {} },
-                        Section::Shortcuts => rsx! { shortcuts::Shortcuts {} },
-                        Section::About => rsx! { about::About {} },
+        Page { title, back: is_mobile,
+            if category_index {
+                MobileSectionList {}
+            } else {
+                div { class: if is_mobile { "ow-mobile-settings" } else { "grid grid-cols-[208px_minmax(0,1fr)] gap-6 max-[1099px]:gap-5" },
+                    if !is_mobile { SectionList { current } }
+                    div { class: "ow-settings-flow min-w-0", "data-settings-section": current.slug(),
+                        match current {
+                            Section::General => rsx! { general::General { settings, on_change } },
+                            Section::Customize => rsx! { customize::Customize { settings, on_change } },
+                            Section::Playback => rsx! { playback::Playback { settings, on_change } },
+                            Section::Lyrics => rsx! { playback::Lyrics { settings, on_change } },
+                            Section::Storage => rsx! { storage::Storage {} },
+                            Section::Privacy => rsx! { privacy::Privacy {} },
+                            Section::Shortcuts => rsx! { shortcuts::Shortcuts {} },
+                            Section::About => rsx! { about::About {} },
+                        }
                     }
                 }
             }

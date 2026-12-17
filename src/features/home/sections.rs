@@ -6,7 +6,7 @@ use std::time::Duration;
 use dioxus::prelude::*;
 
 use super::cache::{self, Mix, MixCache};
-use super::logic::{build_mix, Seed};
+use super::logic::{build_mix, dedupe_identical_mixes, Seed};
 use super::row::{RowHeading, RowSkeleton, ScrollRow};
 use crate::backend::api;
 use crate::features::tracks::actions::open_album;
@@ -42,6 +42,7 @@ pub fn TrackCards(tracks: Vec<Track>, #[props(into)] row_id: String) -> Element 
                     let play = tracks[i].clone();
                     rsx! {
                         MediaCard {
+                            class: "ow-mobile-home-card",
                             key: "{track.id}",
                             title: track.title.to_string(),
                             subtitle: track.artists_label(),
@@ -71,7 +72,7 @@ enum MixStatus {
 
 /// Cached mixes at once; a background refresh when the cache is old or the seeds changed.
 fn use_mixes(seeds: Vec<Seed>) -> (Signal<Vec<Mix>>, Signal<MixStatus>, Signal<u32>) {
-    let mut mixes = use_signal(|| cache::load(&api::data_dir()).mixes);
+    let mut mixes = use_signal(|| dedupe_identical_mixes(cache::load(&api::data_dir()).mixes));
     let mut status = use_signal(|| MixStatus::Idle);
     let nonce = use_signal(|| 0u32);
     let mut running = use_signal(|| None::<dioxus::core::Task>);
@@ -99,6 +100,7 @@ fn use_mixes(seeds: Vec<Seed>) -> (Signal<Vec<Mix>>, Signal<MixStatus>, Signal<u
                 status.set(MixStatus::Failed);
                 return;
             }
+            let built = dedupe_identical_mixes(built);
             cache::save(
                 &dir,
                 &MixCache {
@@ -119,7 +121,7 @@ pub fn Mixes(seeds: Vec<Seed>) -> Element {
     if seeds.is_empty() {
         return rsx! {};
     }
-    let list = mixes();
+    let list = dedupe_identical_mixes(mixes());
     rsx! {
         section { class: "mb-10", "aria-labelledby": "ow-home-mixes",
             RowHeading { title: t("home.mixes"), id: "ow-home-mixes", row: "ow-row-mixes",
@@ -148,6 +150,7 @@ pub fn Mixes(seeds: Vec<Seed>) -> Element {
                             let play = tracks.clone();
                             rsx! {
                                 MediaCard {
+                                    class: "ow-mobile-home-card",
                                     key: "{mix.seed_id}",
                                     title: title.clone(),
                                     subtitle: t_args("home.mix_hint", &[("artist", mix.artist.as_str())]),

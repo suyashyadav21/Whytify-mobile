@@ -9,8 +9,11 @@ use crate::model::SearchResults;
 
 /// Wait this long after the last keystroke before asking the catalog.
 pub const DEBOUNCE_MS: u64 = 250;
-/// A term is added to "Son aramalar" only after its results stayed on screen this long.
-pub const REMEMBER_AFTER_MS: u64 = 1500;
+
+/// A query belongs in history only after the user submits/selects it and results contain items.
+pub fn should_remember_query(submitted: &str, query: &str, found: bool, is_link: bool) -> bool {
+    !query.is_empty() && submitted == query && found && !is_link
+}
 
 /// Hands out increasing tickets; only the newest ticket may publish a result, so a slow old
 /// request can never overwrite a newer one (out-of-order responses are ignored).
@@ -223,6 +226,20 @@ mod tests {
     fn queries_are_normalized() {
         assert_eq!(normalize_query("  daft   punk \n"), "daft punk");
         assert_eq!(normalize_query("   "), "");
+    }
+
+    #[test]
+    fn only_explicitly_submitted_completed_searches_enter_history() {
+        assert!(should_remember_query("daft punk", "daft punk", true, false));
+        assert!(!should_remember_query("daft punk", "daft", true, false));
+        assert!(!should_remember_query("", "daft punk", true, false));
+        assert!(!should_remember_query(
+            "daft punk",
+            "daft punk",
+            false,
+            false
+        ));
+        assert!(!should_remember_query("daft punk", "daft punk", true, true));
     }
 
     #[test]

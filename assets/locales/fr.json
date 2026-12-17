@@ -1090,5 +1090,8 @@
   "window.restore": "Restaurer",
   "ytdlp.error.bad_release": "Impossible de lire les informations de version du fichier d'assistance. Réessaie dans un instant.",
   "ytdlp.error.broken": "Le fichier d'assistance téléchargé ne s'est pas lancé. Essaie de le retélécharger.",
-  "ytdlp.error.checksum": "Le fichier téléchargé n'a pas pu être vérifié, il n'a donc pas été installé."
+  "ytdlp.error.checksum": "Le fichier téléchargé n'a pas pu être vérifié, il n'a donc pas été installé.",
+  "nav.more": "Plus",
+  "settings.general.theme.help.mobile": "Clair, sombre ou suivre l'apparence du syst\u00e8me.",
+  "settings.mobile.appearance": "Apparence"
 }

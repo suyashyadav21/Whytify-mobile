@@ -42,7 +42,17 @@ pub fn BackButton() -> Element {
             size: ButtonSize::Sm,
             icon: "arrow-left",
             class: "-ml-3 mb-2",
-            onclick: move |_| nav.go_back(),
+            onclick: move |_| {
+                if cfg!(target_os = "android") {
+                    if let Some(route) = crate::features::mobile::pop_mobile_back_route() {
+                        nav.replace(route);
+                    } else {
+                        nav.go_back();
+                    }
+                } else {
+                    nav.go_back();
+                }
+            },
             {t("common.back")}
         }
     }
@@ -65,6 +75,11 @@ pub fn Home() -> Element {
 #[component]
 pub fn Search(q: String) -> Element {
     rsx! { crate::features::search::Search { q } }
+}
+
+#[component]
+pub fn More() -> Element {
+    rsx! { crate::features::mobile::More {} }
 }
 
 #[component]

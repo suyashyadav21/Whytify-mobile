@@ -106,13 +106,18 @@ pub fn Shell() -> Element {
             if crate::features::player::state::close_top_overlay() {
                 return;
             }
-            if router().current::<Route>().is_detail() {
+            #[cfg(target_os = "android")]
+            if let Some(route) = crate::features::mobile::pop_mobile_back_route() {
+                nav.replace(route);
+            }
+            #[cfg(not(target_os = "android"))]
+            if nav.can_go_back() {
                 nav.go_back();
             }
         }
     });
     #[cfg(target_os = "android")]
-    return rsx! { crate::features::android_poc::AndroidPoc {} };
+    return rsx! { crate::features::mobile::MobileShell {} };
     #[cfg(not(target_os = "android"))]
     rsx! {
         div {

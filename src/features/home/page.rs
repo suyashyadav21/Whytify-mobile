@@ -77,17 +77,17 @@ pub fn Home() -> Element {
                     Mixes { seeds }
                 }
             }
-            if custom.home_discover {
-                DiscoverRows {}
-            }
-            if has_seeds && custom.home_genres {
-                GenreRows {}
-            }
             if !recent.is_empty() && custom.home_recent {
                 section { class: "mb-10", "aria-labelledby": "ow-home-recent",
                     RowHeading { title: t("home.recent"), id: "ow-home-recent", row: "ow-row-recent" }
                     TrackCards { tracks: recent, row_id: "ow-row-recent" }
                 }
+            }
+            if custom.home_discover {
+                DiscoverRows {}
+            }
+            if has_seeds && custom.home_genres {
+                GenreRows {}
             }
             if !liked.is_empty() && custom.home_liked {
                 section { class: "mb-10", "aria-labelledby": "ow-home-liked",

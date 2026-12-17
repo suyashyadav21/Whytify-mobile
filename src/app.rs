@@ -134,6 +134,7 @@ pub fn App() -> Element {
         provide_debug_start();
         debug_scroll();
     }
+    use_hook(crate::features::settings::boot::apply_stored);
     use_theme_sync();
     crate::theme::use_ambient_theme();
     crate::features::settings::boot::use_custom_style();

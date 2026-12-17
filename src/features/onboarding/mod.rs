@@ -10,6 +10,5 @@ pub use banner::EngineBanner;
 
 #[component]
 pub fn Onboarding() -> Element {
-    use_hook(crate::features::settings::boot::apply_stored);
     rsx! { EngineBanner {} }
 }

@@ -7,15 +7,39 @@ import android.os.Looper
 import android.util.Log
 import android.webkit.WebView
 import java.lang.ref.WeakReference
+import androidx.activity.OnBackPressedCallback
 import com.suyashyadav21.whytify.poc.WhytifyAudioBridge
 
 typealias BuildConfig = com.suyashyadav21.whytify.poc.BuildConfig
 
 class MainActivity : WryActivity() {
+    private var appWebView: WebView? = null
+
     override fun onCreate(state: Bundle?) {
         // The native process context is an Application, not this Activity.
         WhytifyAudioBridge.attachActivity(this)
         super.onCreate(state)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val webView = appWebView
+                if (webView == null) {
+                    fallBackToActivityBack()
+                    return
+                }
+                WhytifyAudioBridge.dispatchAndroidBack(this@MainActivity, webView) { handled ->
+                    if (!handled) fallBackToActivityBack()
+                }
+            }
+
+            private fun fallBackToActivityBack() {
+                if (this@MainActivity.isFinishing || this@MainActivity.isDestroyed) return
+                this@MainActivity.runOnUiThread {
+                    isEnabled = false
+                    this@MainActivity.onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
         if (BuildConfig.DEBUG) {
             activities.add(WeakReference(this))
             Log.i("WhytifyHost", "created generation=$hostGeneration")
@@ -23,6 +47,7 @@ class MainActivity : WryActivity() {
     }
 
     override fun onWebViewReady(webView: WebView) {
+        appWebView = webView
         WhytifyAudioBridge.restoreAppearance(this)
         if (BuildConfig.DEBUG) {
             views.add(WeakReference(webView))

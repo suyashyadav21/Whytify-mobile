@@ -13,6 +13,7 @@ use crate::ui::{Button, ButtonSize, ButtonVariant, Icon};
 const TILE_HUES: [&str; 6] = ["bg-surface"; 6];
 
 fn go(term: &str) {
+    super::page::request_search_commit(term);
     navigator().push(Route::Search { q: term.to_owned() });
 }
 
@@ -21,7 +22,7 @@ fn RecentChip(term: String) -> Element {
     let (open, forget) = (term.clone(), term.clone());
     let remove = t_args("search.recent_remove", &[("term", term.as_str())]);
     rsx! {
-        li { class: "group inline-flex h-10 items-center rounded-full border border-line-strong bg-surface transition-colors duration-(--ow-dur-hover) hover:bg-hover",
+        li { class: "ow-mobile-recent-chip group inline-flex h-10 items-center rounded-full border border-line-strong bg-surface transition-colors duration-(--ow-dur-hover) hover:bg-hover",
             button {
                 r#type: "button",
                 class: "flex h-10 max-w-[260px] items-center gap-2 rounded-full pl-4 pr-1 text-sm font-medium text-fg",
@@ -32,7 +33,7 @@ fn RecentChip(term: String) -> Element {
             button {
                 r#type: "button",
                 "aria-label": "{remove}",
-                class: "mr-1 flex h-8 w-8 flex-none items-center justify-center rounded-full text-muted hover:bg-press hover:text-fg",
+                class: "mr-1 flex h-10 w-10 flex-none items-center justify-center rounded-full text-muted hover:bg-press hover:text-fg",
                 onclick: move |_| update_library(|l| l.forget_search(&forget)),
                 Icon { name: "x", size: 14 }
             }
@@ -82,7 +83,7 @@ pub fn IdleView() -> Element {
     let recent = library().recent_searches.clone();
     rsx! {
         div { class: "ow-enter",
-            div { class: "mb-10 max-w-[620px]",
+            div { class: "ow-mobile-search-intro mb-10 max-w-[620px]",
                 p { class: "ow-display text-[clamp(24px,2.6vw,30px)] font-bold leading-[1.15] tracking-[-0.02em] text-fg",
                     {t("search.empty.title")}
                 }

@@ -18,11 +18,16 @@ pub fn LibraryTabs(
     let values: Vec<String> = items.iter().map(|i| i.value.clone()).collect();
     let current = values.iter().position(|v| *v == value).unwrap_or(0);
     let group_c = group.clone();
+    let mobile_class = if cfg!(target_os = "android") {
+        "ow-mobile-library-tabs"
+    } else {
+        ""
+    };
     rsx! {
         div {
             role: "tablist",
             "aria-label": "{aria_label}",
-            class: "inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-line bg-surface p-1 {class}",
+            class: "inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-line bg-surface p-1 {mobile_class} {class}",
             onkeydown: move |e| {
                 if let Some(next) = roving_target(&e.key(), current, values.len()) {
                     e.prevent_default();

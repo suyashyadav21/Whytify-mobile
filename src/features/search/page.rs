@@ -7,7 +7,7 @@ use dioxus::dioxus_core::Task;
 use dioxus::prelude::*;
 
 use super::idle::IdleView;
-use super::logic::{normalize_query, Phase, RequestGuard, Tab, DEBOUNCE_MS, REMEMBER_AFTER_MS};
+use super::logic::{normalize_query, should_remember_query, Phase, RequestGuard, Tab, DEBOUNCE_MS};
 use super::results::{SearchResultsView, SearchStatus};
 use crate::backend::import::youtube_video_id;
 use crate::backend::{api, Coded};
@@ -15,9 +15,15 @@ use crate::features::shell::pages::Page;
 use crate::features::tracks::state::remember_search;
 use crate::i18n::t;
 use crate::player::controller;
-use crate::ui::{TabItem, TabPanel, Tabs};
+use crate::routes::Route;
+use crate::ui::{SearchInput, TabItem, TabPanel, Tabs};
 
 const GROUP: &str = "search";
+static SUBMITTED_QUERY: GlobalSignal<String> = Signal::global(String::new);
+
+pub(super) fn request_search_commit(query: &str) {
+    *SUBMITTED_QUERY.write() = normalize_query(query);
+}
 
 /// Runs the debounced, cancellable search; returns the phase the page should show.
 fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
@@ -60,11 +66,16 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
                         controller::play_now(&r.tracks, 0);
                     }
                     phase.set(Phase::Done(Arc::new(r)));
-                    if found && !link {
-                        tokio::time::sleep(Duration::from_millis(REMEMBER_AFTER_MS)).await;
-                        if guard.is_current(ticket) {
+                    if SUBMITTED_QUERY.peek().as_str() == term.as_str() {
+                        if should_remember_query(
+                            SUBMITTED_QUERY.peek().as_str(),
+                            &term,
+                            found,
+                            link,
+                        ) {
                             remember_search(&term);
                         }
+                        SUBMITTED_QUERY.write().clear();
                     }
                 }
                 Err(e) => phase.set(Phase::Failed(e.user_message())),
@@ -77,12 +88,14 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
 
 #[component]
 pub fn Search(q: String) -> Element {
+    let nav = navigator();
     let mut picked = use_signal(Tab::default);
     // A pasted video link finds one song, so it always shows the Songs tab.
     let link = youtube_video_id(&normalize_query(&q)).is_some();
     let tab = move || if link { Tab::Songs } else { picked() };
     let mut nonce = use_signal(|| 0u64);
     let phase = use_search(q.clone(), tab(), nonce());
+    let submit_tab = tab();
     let idle = normalize_query(&q).is_empty();
     let items: Vec<TabItem> = Tab::ALL
         .iter()
@@ -90,6 +103,40 @@ pub fn Search(q: String) -> Element {
         .collect();
     rsx! {
         Page { title: t("search.title"),
+            if cfg!(target_os = "android") {
+                SearchInput {
+                    id: "ow-mobile-search",
+                    class: "mb-4",
+                    value: q.clone(),
+                    aria_label: t("search.aria_label"),
+                    placeholder: t("search.placeholder"),
+                    oninput: move |value: String| {
+                        let normalized = normalize_query(&value);
+                        if SUBMITTED_QUERY.peek().as_str() != normalized {
+                            SUBMITTED_QUERY.write().clear();
+                        }
+                        nav.replace(Route::Search { q: value });
+                    },
+                    onsubmit: move |value: String| {
+                        let term = normalize_query(&value);
+                        if term.is_empty() {
+                            return;
+                        }
+                        *SUBMITTED_QUERY.write() = term.clone();
+                        let completed = match &*phase.peek() {
+                            Phase::Done(results) => submit_tab.count(results) > 0,
+                            _ => false,
+                        };
+                        if completed {
+                            let is_link = youtube_video_id(&term).is_some();
+                            if should_remember_query(&term, &term, true, is_link) {
+                                remember_search(&term);
+                            }
+                            SUBMITTED_QUERY.write().clear();
+                        }
+                    },
+                }
+            }
             SearchStatus { tab: tab(), phase: phase() }
             if idle {
                 IdleView {}

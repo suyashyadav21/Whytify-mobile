@@ -75,7 +75,16 @@ mod tests {
 
     #[test]
     fn core_icons_are_bundled() {
-        for n in ["play", "pause", "heart", "house", "search", "x", "music"] {
+        for n in [
+            "play",
+            "pause",
+            "heart",
+            "house",
+            "search",
+            "chart-column",
+            "x",
+            "music",
+        ] {
             assert!(icon_body(n).is_some(), "missing {n}");
         }
         assert!(ICON_NAMES.len() >= 60);

@@ -1090,5 +1090,8 @@
   "window.restore": "还原",
   "ytdlp.error.bad_release": "无法读取辅助文件的发布信息，请稍后重试。",
   "ytdlp.error.broken": "下载的辅助文件无法运行，请尝试重新下载。",
-  "ytdlp.error.checksum": "无法验证下载的文件，因此未安装。"
+  "ytdlp.error.checksum": "无法验证下载的文件，因此未安装。",
+  "nav.more": "\u66f4\u591a",
+  "settings.general.theme.help.mobile": "\u6d45\u8272\u3001\u6df1\u8272\u6216\u8ddf\u968f\u7cfb\u7edf\u5916\u89c2\u3002",
+  "settings.mobile.appearance": "\u5916\u89c2"
 }

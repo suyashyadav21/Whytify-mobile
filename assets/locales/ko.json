@@ -1090,5 +1090,8 @@
   "window.restore": "이전 크기로",
   "ytdlp.error.bad_release": "도우미 파일의 릴리스 정보를 읽지 못했어요. 잠시 후 다시 시도해 주세요.",
   "ytdlp.error.broken": "다운로드한 도우미 파일이 실행되지 않았어요. 다시 다운로드해 보세요.",
-  "ytdlp.error.checksum": "다운로드한 파일을 검증하지 못해서 설치하지 않았어요."
+  "ytdlp.error.checksum": "다운로드한 파일을 검증하지 못해서 설치하지 않았어요.",
+  "nav.more": "\ub354\ubcf4\uae30",
+  "settings.general.theme.help.mobile": "\ub77c\uc774\ud2b8, \ub2e4\ud06c \ub610\ub294 \uc2dc\uc2a4\ud15c \ubaa8\uc591\uc5d0 \ub9de\ucda4.",
+  "settings.mobile.appearance": "\ubaa8\uc591"
 }

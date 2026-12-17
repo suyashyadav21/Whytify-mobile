@@ -66,6 +66,29 @@ pub fn build_mix(seed: &Seed, radio: Vec<Track>) -> Option<Mix> {
     })
 }
 
+/// Remove recommendations with the same track membership while preserving their first order.
+/// Artist names and seed identity are deliberately excluded: different mixes can share an artist.
+pub fn dedupe_identical_mixes(mixes: Vec<Mix>) -> Vec<Mix> {
+    let mut seen = HashSet::<Vec<String>>::new();
+    mixes
+        .into_iter()
+        .filter(|mix| {
+            let mut ids: Vec<String> = mix
+                .tracks
+                .iter()
+                .map(|track| track.id.to_string())
+                .filter(|id| !id.is_empty())
+                .collect();
+            if ids.is_empty() {
+                return true;
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            seen.insert(ids)
+        })
+        .collect()
+}
+
 /// The newest `n` played tracks.
 pub fn recent_tracks(history: &[HistoryEntry], n: usize) -> Vec<Track> {
     history.iter().take(n).map(|h| h.track.clone()).collect()
@@ -151,6 +174,26 @@ mod tests {
             cover: None,
         };
         assert!(build_mix(&seed, vec![track("s", "A")]).is_none());
+    }
+
+    #[test]
+    fn identical_mix_membership_is_deduplicated_but_shared_artists_are_kept() {
+        let make_mix = |seed_id: &str, artist: &str, ids: &[&str]| Mix {
+            seed_id: seed_id.into(),
+            artist: artist.into(),
+            tracks: ids.iter().map(|id| track(id, artist)).collect(),
+            ..Default::default()
+        };
+        let mixes = vec![
+            make_mix("seed-1", "Shared artist", &["a", "b"]),
+            make_mix("seed-2", "Another artist", &["b", "a"]),
+            make_mix("seed-3", "Shared artist", &["a", "c"]),
+        ];
+
+        let unique = dedupe_identical_mixes(mixes);
+        assert_eq!(unique.len(), 2);
+        assert_eq!(unique[0].seed_id, "seed-1");
+        assert_eq!(unique[1].seed_id, "seed-3");
     }
 
     #[test]

@@ -1090,5 +1090,8 @@
   "window.restore": "Restaurar",
   "ytdlp.error.bad_release": "No se pudo leer la información de la versión del archivo auxiliar. Inténtalo de nuevo en un momento.",
   "ytdlp.error.broken": "El archivo auxiliar descargado no se ejecutó. Prueba a descargarlo de nuevo.",
-  "ytdlp.error.checksum": "No se pudo verificar el archivo descargado, así que no se instaló."
+  "ytdlp.error.checksum": "No se pudo verificar el archivo descargado, así que no se instaló.",
+  "nav.more": "M\u00e1s",
+  "settings.general.theme.help.mobile": "Claro, oscuro o seguir la apariencia del sistema.",
+  "settings.mobile.appearance": "Apariencia"
 }

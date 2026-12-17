@@ -15,8 +15,8 @@ use crate::i18n::{t, t_args, t_count};
 use crate::routes::Route;
 use crate::store::library::{new_id, now_ms};
 use crate::ui::{
-    toast, Button, ButtonVariant, Dialog, DialogSize, DropdownMenu, Icon, MenuAlign, MenuItem,
-    TextInput,
+    toast, Button, ButtonSize, ButtonVariant, Dialog, DialogSize, DropdownMenu, Icon, MenuAlign,
+    MenuItem, TextInput,
 };
 
 #[component]
@@ -120,30 +120,37 @@ pub fn PlaylistsTab() -> Element {
         && lib.smart_playlists.is_empty()
     {
         return rsx! {
-            IllustratedEmpty {
-                icon: "list-music",
-                title: t("library.empty.playlists.title"),
-                text: t("library.empty.playlists.body"),
-                Button { icon: "plus", onclick: move |_| open_new_playlist(), {t("library.empty.playlists.create")} }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    icon: "sliders-horizontal",
-                    onclick: move |_| new_smart_open.set(true),
-                    {t("smart.new")}
-                }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    icon: "copy",
-                    onclick: move |_| {
-                        nav.push(Route::DuplicatesPage {});
-                    },
-                    {t("dup.find")}
-                }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    icon: "download",
-                    onclick: move |_| open_import(),
-                    {t("library.empty.import")}
+            div { class: "ow-mobile-library-empty",
+                IllustratedEmpty {
+                    icon: "list-music",
+                    title: t("library.empty.playlists.title"),
+                    text: t("library.empty.playlists.body"),
+                    Button { icon: "plus", onclick: move |_| open_new_playlist(), {t("library.empty.playlists.create")} }
+                    div { class: "ow-mobile-library-secondary flex flex-wrap items-center justify-center gap-2",
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Secondary,
+                            icon: "sliders-horizontal",
+                            onclick: move |_| new_smart_open.set(true),
+                            {t("smart.new")}
+                        }
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Secondary,
+                            icon: "copy",
+                            onclick: move |_| {
+                                nav.push(Route::DuplicatesPage {});
+                            },
+                            {t("dup.find")}
+                        }
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Secondary,
+                            icon: "download",
+                            onclick: move |_| open_import(),
+                            {t("library.empty.import")}
+                        }
+                    }
                 }
             }
             SmartPlaylistDialog {

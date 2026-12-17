@@ -10,6 +10,7 @@ pub mod home;
 pub mod import;
 pub mod library;
 pub mod listen;
+pub mod mobile;
 pub mod onboarding;
 pub mod player;
 pub mod podcasts;

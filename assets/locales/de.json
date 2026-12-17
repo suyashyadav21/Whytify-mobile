@@ -1090,5 +1090,8 @@
   "window.restore": "Wiederherstellen",
   "ytdlp.error.bad_release": "Die Release-Infos der Hilfsdatei konnten nicht gelesen werden. Versuch es gleich noch einmal.",
   "ytdlp.error.broken": "Die heruntergeladene Hilfsdatei ließ sich nicht ausführen. Lade sie erneut herunter.",
-  "ytdlp.error.checksum": "Die heruntergeladene Datei konnte nicht überprüft werden und wurde daher nicht installiert."
+  "ytdlp.error.checksum": "Die heruntergeladene Datei konnte nicht überprüft werden und wurde daher nicht installiert.",
+  "nav.more": "Mehr",
+  "settings.general.theme.help.mobile": "Hell, dunkel oder dem Erscheinungsbild des Systems folgen.",
+  "settings.mobile.appearance": "Darstellung"
 }

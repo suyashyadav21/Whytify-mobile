@@ -1,0 +1,560 @@
+//! Android-first application shell and the real-data More screen.
+
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+
+use dioxus::prelude::*;
+
+use crate::features::player::PlayerRoot;
+use crate::features::shell::pages::Page;
+use crate::i18n::{t, t_count};
+use crate::player::controller as ctl;
+use crate::routes::Route;
+use crate::ui::{Emblem, Icon};
+
+pub static MOBILE_SEARCH_QUERY: GlobalSignal<String> = Signal::global(String::new);
+static MOBILE_ROUTE_HISTORY: GlobalSignal<Vec<Route>> = Signal::global(Vec::new);
+
+fn record_mobile_route(history: &mut Vec<Route>, route: Route) {
+    if let Some(last) = history.last_mut() {
+        if same_mobile_page(last, &route) {
+            *last = route;
+            return;
+        }
+    }
+    history.push(route);
+}
+
+fn same_mobile_page(left: &Route, right: &Route) -> bool {
+    match (left, right) {
+        (Route::Search { .. }, Route::Search { .. }) => true,
+        _ => left == right,
+    }
+}
+
+fn record_mobile_navigation(history: &mut Vec<Route>, source: Route, destination: Route) {
+    record_mobile_route(history, source);
+    record_mobile_route(history, destination);
+}
+
+fn remember_mobile_navigation(source: Route, destination: Route) {
+    let mut history = MOBILE_ROUTE_HISTORY.write();
+    record_mobile_navigation(&mut history, source, destination);
+}
+
+fn pop_route(history: &mut Vec<Route>) -> Option<Route> {
+    if history.len() < 2 {
+        return None;
+    }
+    history.pop();
+    history.last().cloned()
+}
+
+pub fn pop_mobile_back_route() -> Option<Route> {
+    let mut history = MOBILE_ROUTE_HISTORY.write();
+    pop_route(&mut history)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Home,
+    Search,
+    Library,
+    More,
+}
+
+impl Tab {
+    const ALL: [Self; 4] = [Self::Home, Self::Search, Self::Library, Self::More];
+
+    fn route(self) -> Route {
+        match self {
+            Self::Home => Route::Home {},
+            Self::Search => Route::Search {
+                q: MOBILE_SEARCH_QUERY.peek().clone(),
+            },
+            Self::Library => Route::Library {
+                tab: "playlists".into(),
+            },
+            Self::More => Route::More {},
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Self::Home => t("nav.home"),
+            Self::Search => t("search.title"),
+            Self::Library => t("library.title"),
+            Self::More => t(if cfg!(target_os = "android") {
+                "nav.more"
+            } else {
+                "common.more"
+            }),
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::Search => "search",
+            Self::Library => "library",
+            Self::More => "more",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Home => "house",
+            Self::Search => "search",
+            Self::Library => "library",
+            Self::More => "ellipsis",
+        }
+    }
+
+    fn matches(self, route: &Route) -> bool {
+        match self {
+            Self::Home => matches!(route, Route::Home {}),
+            Self::Search => matches!(route, Route::Search { .. }),
+            Self::Library => matches!(
+                route,
+                Route::Library { .. }
+                    | Route::Playlist { .. }
+                    | Route::SmartPlaylist { .. }
+                    | Route::DuplicatesPage {}
+                    | Route::Album { .. }
+                    | Route::Artist { .. }
+            ),
+            Self::More => matches!(
+                route,
+                Route::More {}
+                    | Route::Settings { .. }
+                    | Route::Stats {}
+                    | Route::RadioPage {}
+                    | Route::PodcastsPage {}
+            ),
+        }
+    }
+}
+
+#[component]
+pub fn MobileShell() -> Element {
+    let route = use_route::<Route>();
+    let nav = navigator();
+    let active = Tab::ALL
+        .into_iter()
+        .find(|tab| tab.matches(&route))
+        .unwrap_or(Tab::Home);
+    use_effect(use_reactive!(|route| {
+        let mut history = MOBILE_ROUTE_HISTORY.write();
+        record_mobile_route(&mut history, route);
+    }));
+    let can_handle_back = !matches!(&route, Route::Home {})
+        || MOBILE_ROUTE_HISTORY.read().len() > 1
+        || crate::features::player::state::DRAWER.read().is_some()
+        || *crate::features::player::state::FULLSCREEN.read()
+        || *crate::features::player::state::SHORTCUTS_OPEN.read();
+    use_effect(use_reactive!(|route| {
+        if let Route::Search { q } = route {
+            *MOBILE_SEARCH_QUERY.write() = q;
+        }
+    }));
+    use_effect(use_reactive!(|active| {
+        let tab = active.key();
+        document::eval(&format!(
+            "(function(){{var m=document.getElementById('ow-main');if(!m)return;var s=window.__owMobileScroll||(window.__owMobileScroll={{tab:null,top:Object.create(null)}});if(s.tab!==null&&s.tab!=='{tab}')s.top[s.tab]=m.scrollTop;s.tab='{tab}';if(Object.prototype.hasOwnProperty.call(s.top,'{tab}'))setTimeout(function(){{m.scrollTop=s.top['{tab}']}},0);}})()"
+        ));
+    }));
+    let has_track = ctl::current_track().is_some();
+    let home_link_source = route.clone();
+    let settings_link_source = route.clone();
+    let home_link_destination = Route::Home {};
+    let settings_link_destination = settings_entry_route();
+    let back_nav = nav;
+
+    rsx! {
+        div {
+            class: "ow-mobile-shell relative z-10 flex h-[100dvh] min-h-0 w-full overflow-hidden text-fg",
+            "data-mobile-can-back": if can_handle_back { "true" } else { "false" },
+            button {
+                r#type: "button",
+                class: "hidden",
+                tabindex: "-1",
+                "aria-hidden": "true",
+                "data-mobile-back-dispatch": "true",
+                onclick: move |_| {
+                    if crate::features::player::state::close_top_overlay() {
+                        return;
+                    }
+                    if let Some(target) = pop_mobile_back_route() {
+                        back_nav.replace(target);
+                    }
+                }
+            }
+            NavigationRail { active }
+            div { class: "flex min-h-0 min-w-0 flex-1 flex-col",
+                header { class: "ow-mobile-header flex h-14 flex-none items-center justify-between gap-3 px-4",
+                    if route.is_detail() {
+                        button {
+                            r#type: "button",
+                            class: "flex h-12 w-12 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg",
+                            "aria-label": t("common.back"),
+                            onclick: move |_| nav.go_back(),
+                            Icon { name: "arrow-left", size: 21 }
+                        }
+                    }
+                    Link {
+                        to: home_link_destination.clone(),
+                        class: "flex min-h-12 min-w-0 items-center gap-3 rounded-lg text-fg",
+                        "aria-label": t("nav.home"),
+                        onclick: move |_| remember_mobile_navigation(home_link_source.clone(), home_link_destination.clone()),
+                        Emblem { height: 28, class: "flex-none text-accent-text" }
+                        span { class: "ow-display truncate text-lg font-bold", "Whytify" }
+                    }
+                    Link {
+                        to: settings_link_destination.clone(),
+                        class: "flex h-12 w-12 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg",
+                        "aria-label": t("settings.title"),
+                        onclick: move |_| remember_mobile_navigation(settings_link_source.clone(), settings_link_destination.clone()),
+                        Icon { name: "settings", size: 21 }
+                    }
+                }
+                main {
+                    id: "ow-main",
+                    class: if has_track { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-40" } else { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-24" },
+                    "data-mobile-content": "true",
+                    Outlet::<Route> {}
+                }
+                BottomNavigation { active }
+            }
+            if has_track {
+                MiniPlayer {}
+            }
+            crate::features::import::ImportDialog {}
+            PlayerRoot {}
+        }
+    }
+}
+
+#[component]
+fn NavigationRail(active: Tab) -> Element {
+    let current_route = use_route::<Route>();
+    let settings_route = settings_entry_route();
+    rsx! {
+        nav {
+            class: "ow-mobile-nav-rail hidden flex-none flex-col items-center gap-2 border-r border-line px-2 py-3",
+            "aria-label": "Primary navigation",
+            for tab in Tab::ALL {
+                NavItem { tab, active: tab == active, rail: true }
+            }
+            div { class: "flex-1" }
+            Link {
+                to: settings_route.clone(),
+                class: "flex min-h-12 w-16 flex-col items-center justify-center gap-1 rounded-xl text-muted hover:bg-hover hover:text-fg",
+                "aria-label": t("settings.title"),
+                onclick: move |_| remember_mobile_navigation(current_route.clone(), settings_route.clone()),
+                Icon { name: "settings", size: 21 }
+                span { class: "max-w-full truncate text-[11px]", {t("settings.title")} }
+            }
+        }
+    }
+}
+
+#[component]
+fn BottomNavigation(active: Tab) -> Element {
+    rsx! {
+        nav {
+            class: "ow-mobile-nav-bottom flex flex-none items-stretch justify-around border-t border-line px-2 pt-1",
+            "aria-label": "Primary navigation",
+            for tab in Tab::ALL {
+                NavItem { tab, active: tab == active, rail: false }
+            }
+        }
+    }
+}
+
+#[component]
+fn NavItem(tab: Tab, active: bool, rail: bool) -> Element {
+    let current_route = use_route::<Route>();
+    let target_route = tab.route();
+    let classes = if active {
+        "ow-mobile-nav-item ow-nav-active text-accent-text"
+    } else {
+        "ow-mobile-nav-item text-muted hover:bg-hover hover:text-fg"
+    };
+    let layout = if rail {
+        "flex min-h-14 w-16 flex-col items-center justify-center gap-1 rounded-xl"
+    } else {
+        "flex min-h-14 min-w-16 flex-1 flex-col items-center justify-center gap-1 rounded-xl"
+    };
+    rsx! {
+        Link {
+            to: target_route.clone(),
+            class: "{classes} {layout}",
+            "aria-label": tab.label(),
+            "aria-current": active.then_some("page"),
+            "data-mobile-tab": true,
+            onclick: move |_| remember_mobile_navigation(current_route.clone(), target_route.clone()),
+            Icon { name: tab.icon(), size: 22 }
+            span { class: "max-w-full whitespace-normal px-1 text-center text-[11px] font-semibold leading-tight", {tab.label()} }
+        }
+    }
+}
+
+/// Mobile More hub. Only routes backed by existing application features are shown.
+#[component]
+pub fn More() -> Element {
+    let settings = crate::store::settings().get();
+    let queue_len = crate::player::controller::QUEUE.read().len();
+    rsx! {
+        Page { title: t(if cfg!(target_os = "android") { "nav.more" } else { "common.more" }),
+            div { class: "flex flex-col gap-3",
+                MoreLink {
+                    source: Route::More {},
+                    to: settings_entry_route(),
+                    icon: "settings",
+                    title: t("settings.title"),
+                    detail: t("settings.section.general"),
+                }
+                MoreLink {
+                    source: Route::More {},
+                    to: Route::Stats {},
+                    icon: "chart-column",
+                    title: t("stats.title"),
+                    detail: t("library.tab.history"),
+                }
+                button {
+                    r#type: "button",
+                    class: "ow-mobile-more-row flex min-h-16 w-full items-center gap-4 rounded-xl border border-line bg-surface px-4 text-left text-fg hover:bg-hover",
+                    onclick: move |_| *crate::features::shell::slots::OPEN_IMPORT.write() = true,
+                    span { class: "flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-accent-tint text-accent-text",
+                        Icon { name: "download", size: 21 }
+                    }
+                    span { class: "min-w-0 flex-1",
+                        span { class: "block truncate text-sm font-semibold", {t("home.import_card.title")} }
+                        span { class: "block truncate text-xs text-muted", {t("home.import_card.body")} }
+                    }
+                    Icon { name: "chevron-right", size: 19, class: "text-muted" }
+                }
+                if settings.radio_enabled {
+                    MoreLink {
+                        source: Route::More {},
+                        to: Route::RadioPage {},
+                        icon: "radio",
+                        title: t("radio.title"),
+                        detail: "Enabled stations and favorites",
+                    }
+                }
+                if settings.podcasts_enabled {
+                    MoreLink {
+                        source: Route::More {},
+                        to: Route::PodcastsPage {},
+                        icon: "podcast",
+                        title: t("podcasts.title"),
+                        detail: "Saved podcast feeds and episodes",
+                    }
+                }
+                button {
+                    r#type: "button",
+                    class: "ow-mobile-more-row flex min-h-16 w-full items-center gap-4 rounded-xl border border-line bg-surface px-4 text-left hover:bg-hover",
+                    onclick: move |_| crate::features::player::state::toggle_drawer(crate::features::player::state::DrawerTab::Queue),
+                    span { class: "flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-accent-tint text-accent-text",
+                        Icon { name: "list-music", size: 21 }
+                    }
+                    span { class: "min-w-0 flex-1",
+                        span { class: "block truncate text-sm font-semibold", {t("queue.title")} }
+                        span { class: "block truncate text-xs text-muted", {t_count("common.songs", queue_len)} }
+                    }
+                    Icon { name: "chevron-right", size: 19, class: "text-muted" }
+                }
+            }
+        }
+    }
+}
+
+fn settings_entry_route() -> Route {
+    Route::Settings {
+        section: if cfg!(target_os = "android") {
+            "index"
+        } else {
+            "general"
+        }
+        .into(),
+    }
+}
+
+#[component]
+fn MoreLink(
+    source: Route,
+    to: Route,
+    icon: &'static str,
+    title: String,
+    detail: String,
+) -> Element {
+    let target_route = to.clone();
+    rsx! {
+        Link {
+            to,
+            class: "ow-mobile-more-row flex min-h-16 items-center gap-4 rounded-xl border border-line bg-surface px-4 text-fg hover:bg-hover",
+            onclick: move |_| remember_mobile_navigation(source.clone(), target_route.clone()),
+            span { class: "flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-accent-tint text-accent-text",
+                Icon { name: icon, size: 21 }
+            }
+            span { class: "min-w-0 flex-1",
+                span { class: "block truncate text-sm font-semibold", "{title}" }
+                span { class: "block truncate text-xs text-muted", "{detail}" }
+            }
+            Icon { name: "chevron-right", size: 19, class: "text-muted" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_back_from_settings_returns_to_more() {
+        let home = Route::Home {};
+        let more = Route::More {};
+        let settings = Route::Settings {
+            section: "index".into(),
+        };
+        let mut history = Vec::new();
+
+        record_mobile_navigation(&mut history, home.clone(), more.clone());
+        record_mobile_navigation(&mut history, more.clone(), settings);
+
+        assert_eq!(pop_route(&mut history), Some(more));
+        assert_eq!(pop_route(&mut history), Some(home));
+    }
+
+    #[test]
+    fn android_back_from_appearance_returns_through_settings_to_more() {
+        let home = Route::Home {};
+        let more = Route::More {};
+        let general = Route::Settings {
+            section: "index".into(),
+        };
+        let appearance = Route::Settings {
+            section: "customize".into(),
+        };
+        let mut history = Vec::new();
+
+        record_mobile_navigation(&mut history, home, more.clone());
+        record_mobile_navigation(&mut history, more.clone(), general.clone());
+        record_mobile_navigation(&mut history, general.clone(), appearance);
+
+        assert_eq!(pop_route(&mut history), Some(general));
+        assert_eq!(pop_route(&mut history), Some(more));
+    }
+
+    #[test]
+    fn android_back_from_settings_opened_on_home_returns_home() {
+        let home = Route::Home {};
+        let settings = Route::Settings {
+            section: "index".into(),
+        };
+        let mut history = Vec::new();
+
+        record_mobile_navigation(&mut history, home.clone(), settings);
+
+        assert_eq!(pop_route(&mut history), Some(home));
+    }
+
+    #[test]
+    fn search_query_replacements_keep_one_back_history_entry() {
+        let home = Route::Home {};
+        let initial_search = Route::Search { q: String::new() };
+        let mut history = Vec::new();
+
+        record_mobile_navigation(&mut history, home.clone(), initial_search);
+        for query in ["d", "da", "daf", "daft", "daft punk"] {
+            record_mobile_route(&mut history, Route::Search { q: query.into() });
+        }
+
+        assert_eq!(history.len(), 2);
+        assert_eq!(
+            history.last(),
+            Some(&Route::Search {
+                q: "daft punk".into()
+            })
+        );
+        assert_eq!(pop_route(&mut history), Some(home));
+    }
+
+    #[test]
+    fn android_back_from_search_returns_to_previous_tab_after_tab_switches() {
+        let home = Route::Home {};
+        let library_liked = Route::Library {
+            tab: "liked".into(),
+        };
+        let more = Route::More {};
+        let search = Route::Search { q: String::new() };
+        let mut history = Vec::new();
+
+        for (source, destination) in [
+            (home, library_liked.clone()),
+            (library_liked.clone(), more.clone()),
+            (more.clone(), library_liked.clone()),
+            (library_liked.clone(), search.clone()),
+        ] {
+            record_mobile_navigation(&mut history, source, destination.clone());
+            // MobileShell also observes each router change; this must not add a second entry.
+            record_mobile_route(&mut history, destination);
+        }
+
+        assert_eq!(pop_route(&mut history), Some(library_liked));
+        assert_eq!(pop_route(&mut history), Some(more));
+    }
+}
+
+#[component]
+fn MiniPlayer() -> Element {
+    let Some(track) = ctl::current_track() else {
+        return rsx! {};
+    };
+    let playing = ctl::STATUS.read().is_active();
+    let pos = *ctl::POSITION.read();
+    let duration = ctl::display_duration();
+    let progress = if duration > 0.0 {
+        (pos / duration * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let title = track.title.to_string();
+    let artist = track.artists_label();
+    let cover = track.cover.as_ref().map(|cover| cover.url.to_string());
+    rsx! {
+        section {
+            class: "ow-mobile-mini ow-glass fixed z-20 flex items-center gap-2 rounded-xl border border-line px-2",
+            role: "region",
+            "aria-label": t("player.mini"),
+            div { class: "absolute inset-x-2 bottom-0 h-[2px] overflow-hidden rounded-full bg-surface-2", "aria-hidden": "true",
+                div { class: "h-full bg-accent", style: "width:{progress}%" }
+            }
+            button {
+                r#type: "button",
+                class: "flex min-w-0 min-h-12 flex-1 items-center gap-3 rounded-lg px-1 text-left",
+                "aria-label": format!("{}: {} — {}", t("player.fullscreen"), title, artist),
+                onclick: move |_| *crate::features::player::state::FULLSCREEN.write() = true,
+                crate::ui::CoverThumb { src: cover, size: 44u32 }
+                span { class: "min-w-0 flex-1",
+                    span { class: "block truncate text-sm font-semibold", "{title}" }
+                    span { class: "block truncate text-xs text-muted", "{artist}" }
+                }
+            }
+            button {
+                r#type: "button",
+                class: "flex h-12 w-12 flex-none items-center justify-center rounded-full text-fg hover:bg-hover",
+                "aria-label": if playing { t("player.pause") } else { t("player.play") },
+                onclick: move |_| ctl::toggle_pause(),
+                Icon { name: if playing { "pause" } else { "play" }, size: 21, filled: true }
+            }
+            button {
+                r#type: "button",
+                class: "flex h-12 w-12 flex-none items-center justify-center rounded-full text-fg hover:bg-hover",
+                "aria-label": t("player.next"),
+                onclick: move |_| ctl::next(),
+                Icon { name: "skip-forward", size: 21 }
+            }
+        }
+    }
+}

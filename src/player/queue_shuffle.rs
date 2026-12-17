@@ -1,4 +1,6 @@
 //! Seeded shuffling used by the queue: deterministic for a given seed, so it is testable.
+use std::collections::{BinaryHeap, HashMap, VecDeque};
+
 use super::QueueEntry;
 
 /// A random seed for shuffling.
@@ -33,30 +35,59 @@ pub(super) fn shuffled(
             }
         }
     }
-    separate_duplicates(&mut items, avoid_first);
+    separate_duplicates(&mut items, avoid_first, state);
     items
 }
 
-fn clashes(items: &[QueueEntry], i: usize) -> bool {
-    let same = |a: usize, b: usize| items[a].track.id == items[b].track.id;
-    (i > 0 && same(i - 1, i)) || (i + 1 < items.len() && same(i, i + 1))
-}
+/// Reorder shuffled entries so equal tracks are not neighbors whenever the queue allows it.
+/// Greedily choosing the largest remaining group avoids dead ends when a track is duplicated.
+fn separate_duplicates(items: &mut [QueueEntry], avoid_first: Option<&str>, state: &mut u64) {
+    let mut groups: Vec<(String, VecDeque<QueueEntry>)> = Vec::new();
+    let mut group_indices = HashMap::<String, usize>::new();
+    for entry in items.iter().cloned() {
+        let id = entry.track.id.to_string();
+        let index = if let Some(index) = group_indices.get(&id) {
+            *index
+        } else {
+            let index = groups.len();
+            groups.push((id.clone(), VecDeque::new()));
+            group_indices.insert(id, index);
+            index
+        };
+        groups[index].1.push_back(entry);
+    }
 
-/// Swap entries so equal tracks are not neighbours whenever the queue allows it.
-fn separate_duplicates(items: &mut [QueueEntry], avoid_first: Option<&str>) {
-    for _ in 0..3 {
-        for i in 1..items.len() {
-            if items[i].track.id != items[i - 1].track.id {
-                continue;
+    let mut remaining = BinaryHeap::<(usize, u64, usize)>::new();
+    for (index, (_, entries)) in groups.iter().enumerate() {
+        remaining.push((entries.len(), next_random(state), index));
+    }
+    let mut previous = avoid_first.and_then(|id| group_indices.get(id).copied());
+    let mut arranged = Vec::with_capacity(items.len());
+
+    while !remaining.is_empty() {
+        let mut blocked = None;
+        let chosen = loop {
+            let Some(candidate @ (_, _, index)) = remaining.pop() else {
+                break blocked.take();
+            };
+            if Some(index) == previous {
+                blocked = Some(candidate);
+            } else {
+                break Some(candidate);
             }
-            for j in (0..items.len()).filter(|j| *j != i && *j + 1 != i) {
-                items.swap(i, j);
-                let front_ok = j != 0 || avoid_first != Some(items[0].track.id.as_str());
-                if front_ok && !clashes(items, i) && !clashes(items, j) {
-                    break;
-                }
-                items.swap(i, j);
-            }
+        };
+        let Some((count, _, index)) = chosen else {
+            break;
+        };
+        if let Some(candidate) = blocked {
+            remaining.push(candidate);
+        }
+        arranged.push(groups[index].1.pop_front().expect("group count is nonzero"));
+        previous = Some(index);
+        if count > 1 {
+            remaining.push((count - 1, next_random(state), index));
         }
     }
+
+    items.clone_from_slice(&arranged);
 }

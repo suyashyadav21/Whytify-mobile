@@ -209,6 +209,11 @@ pub fn Customize(
         TabItem::new("preset", t("custom.accent.mode.preset")),
         TabItem::new("custom", t("custom.accent.mode.custom")),
     ];
+    let themes = vec![
+        TabItem::new("light", t("settings.general.theme.light")).icon("sun"),
+        TabItem::new("dark", t("settings.general.theme.dark")).icon("moon"),
+        TabItem::new("system", t("settings.general.theme.system")).icon("monitor"),
+    ];
     let fonts = vec![
         TabItem::new("inter", "Inter"),
         TabItem::new("jakarta", "Plus Jakarta Sans"),
@@ -232,6 +237,18 @@ pub fn Customize(
 
         GroupTitle { text: t("custom.group.color") }
         Card {
+            if cfg!(target_os = "android") {
+                Row { label: t("settings.general.theme"),
+                    SegmentedControl {
+                        items: themes,
+                        value: super::general::theme_value(settings.theme),
+                        group: "theme",
+                        class: "ow-seg",
+                        aria_label: t("settings.general.theme"),
+                        on_change: move |v: String| on_change.call(SettingsChange::Theme(super::general::parse_theme(&v))),
+                    }
+                }
+            }
             Row { label: t("custom.accent.mode"), help: t("custom.accent.mode.help"),
                 SegmentedControl {
                     items: accents,
@@ -298,6 +315,14 @@ pub fn Customize(
                 }
             }
             {toggle!(t("custom.animations"), t("custom.animations.help"), animations)}
+            if cfg!(target_os = "android") {
+                ToggleRow {
+                    label: t("settings.general.low_power"),
+                    help: t("settings.general.low_power.help"),
+                    checked: settings.low_power,
+                    on_change: move |v| on_change.call(SettingsChange::LowPower(v)),
+                }
+            }
         }
 
         GroupTitle { text: t("custom.group.home") }
@@ -311,35 +336,41 @@ pub fn Customize(
             {toggle!(t("custom.home_import"), None::<String>, home_import)}
         }
 
-        GroupTitle { text: t("custom.group.sidebar") }
-        Card {
-            {toggle!(t("custom.sidebar_playlists"), t("custom.sidebar_playlists.help"), sidebar_playlists)}
+        if !cfg!(target_os = "android") {
+            GroupTitle { text: t("custom.group.sidebar") }
+            Card {
+                {toggle!(t("custom.sidebar_playlists"), t("custom.sidebar_playlists.help"), sidebar_playlists)}
+            }
         }
 
-        GroupTitle { text: t("custom.group.bar") }
-        Card {
-            {toggle!(t("custom.bar_like"), None::<String>, bar_like)}
-            {toggle!(t("custom.bar_shuffle_repeat"), None::<String>, bar_shuffle_repeat)}
-            {toggle!(t("player.lyrics"), None::<String>, bar_lyrics)}
-            {toggle!(t("player.queue"), None::<String>, bar_queue)}
-            {toggle!(t("fx.title"), None::<String>, bar_effects)}
-            {toggle!(t("custom.bar_volume"), None::<String>, bar_volume)}
-            {toggle!(t("player.fullscreen"), None::<String>, bar_fullscreen)}
-            {toggle!(t("sleep.title"), None::<String>, bar_sleep)}
-            {toggle!(t("player.mini"), None::<String>, bar_mini)}
-            {toggle!(t("player.shortcuts"), None::<String>, bar_help)}
+        if !cfg!(target_os = "android") {
+            GroupTitle { text: t("custom.group.bar") }
+            Card {
+                {toggle!(t("custom.bar_like"), None::<String>, bar_like)}
+                {toggle!(t("custom.bar_shuffle_repeat"), None::<String>, bar_shuffle_repeat)}
+                {toggle!(t("player.lyrics"), None::<String>, bar_lyrics)}
+                {toggle!(t("player.queue"), None::<String>, bar_queue)}
+                {toggle!(t("fx.title"), None::<String>, bar_effects)}
+                {toggle!(t("custom.bar_volume"), None::<String>, bar_volume)}
+                {toggle!(t("player.fullscreen"), None::<String>, bar_fullscreen)}
+                {toggle!(t("sleep.title"), None::<String>, bar_sleep)}
+                {toggle!(t("player.mini"), None::<String>, bar_mini)}
+                {toggle!(t("player.shortcuts"), None::<String>, bar_help)}
+            }
         }
 
-        GroupTitle { text: t("custom.group.fullscreen") }
+        GroupTitle { text: t(if cfg!(target_os = "android") { "player.lyrics" } else { "custom.group.fullscreen" }) }
         Card {
-            Row { label: t("custom.fullscreen_art"),
-                SegmentedControl {
-                    items: size_items(),
-                    value: size_value(c.fullscreen_art),
-                    group: "fs-art",
-                    class: "ow-seg",
-                    aria_label: t("custom.fullscreen_art"),
-                    on_change: move |v: String| save(Customization { fullscreen_art: parse_size(&v), ..b5.clone() }),
+            if !cfg!(target_os = "android") {
+                Row { label: t("custom.fullscreen_art"),
+                    SegmentedControl {
+                        items: size_items(),
+                        value: size_value(c.fullscreen_art),
+                        group: "fs-art",
+                        class: "ow-seg",
+                        aria_label: t("custom.fullscreen_art"),
+                        on_change: move |v: String| save(Customization { fullscreen_art: parse_size(&v), ..b5.clone() }),
+                    }
                 }
             }
             {range!(t("custom.lyrics_size"), None::<String>, lyrics_size, LYRICS_SIZE_RANGE.0, LYRICS_SIZE_RANGE.1, 5, "%")}

@@ -1090,5 +1090,8 @@
   "window.restore": "Ripristina",
   "ytdlp.error.bad_release": "Impossibile leggere le informazioni sulla versione del file di supporto. Riprova tra poco.",
   "ytdlp.error.broken": "Il file di supporto scaricato non si è avviato. Prova a scaricarlo di nuovo.",
-  "ytdlp.error.checksum": "Impossibile verificare il file scaricato, quindi non è stato installato."
+  "ytdlp.error.checksum": "Impossibile verificare il file scaricato, quindi non è stato installato.",
+  "nav.more": "Altro",
+  "settings.general.theme.help.mobile": "Chiaro, scuro o segui l'aspetto del sistema.",
+  "settings.mobile.appearance": "Aspetto"
 }

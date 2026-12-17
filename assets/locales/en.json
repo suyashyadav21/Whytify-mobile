@@ -1090,5 +1090,8 @@
   "window.restore": "Restore",
   "ytdlp.error.bad_release": "The helper file's release information could not be read. Try again in a moment.",
   "ytdlp.error.broken": "The downloaded helper file did not run. Try downloading it again.",
-  "ytdlp.error.checksum": "The downloaded file could not be verified, so it was not installed."
+  "ytdlp.error.checksum": "The downloaded file could not be verified, so it was not installed.",
+  "nav.more": "More",
+  "settings.general.theme.help.mobile": "Light, dark, or follow your system appearance.",
+  "settings.mobile.appearance": "Appearance"
 }

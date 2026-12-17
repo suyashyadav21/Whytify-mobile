@@ -9,6 +9,7 @@ const SCRIPT: &str = include_str!("../../android/src/main/assets/whytify-dom.js"
 pub(crate) enum Update<'a> {
     Theme {
         theme: &'a str,
+        system_bars_theme: &'a str,
         accent: &'a str,
         low_power: bool,
     },

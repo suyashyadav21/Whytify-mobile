@@ -1090,5 +1090,8 @@
   "window.restore": "元に戻す",
   "ytdlp.error.bad_release": "補助ファイルのリリース情報を読み込めませんでした。しばらくしてからもう一度お試しください。",
   "ytdlp.error.broken": "ダウンロードした補助ファイルを実行できませんでした。もう一度ダウンロードしてください。",
-  "ytdlp.error.checksum": "ダウンロードしたファイルを検証できなかったため、インストールしませんでした。"
+  "ytdlp.error.checksum": "ダウンロードしたファイルを検証できなかったため、インストールしませんでした。",
+  "nav.more": "\u305d\u306e\u4ed6",
+  "settings.general.theme.help.mobile": "\u30e9\u30a4\u30c8\u3001\u30c0\u30fc\u30af\u3001\u307e\u305f\u306f\u30b7\u30b9\u30c6\u30e0\u306e\u5916\u89b3\u306b\u5408\u308f\u305b\u308b\u3002",
+  "settings.mobile.appearance": "\u5916\u89b3"
 }

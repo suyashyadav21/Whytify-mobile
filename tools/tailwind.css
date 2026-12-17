@@ -630,6 +630,9 @@
 .ow-tip[data-align="end"] > .ow-tip-bubble { left: auto; right: 0; transform: none; }
 .ow-tip:hover > .ow-tip-bubble { opacity: 1; transition-delay: 450ms; }
 .ow-tip:has(:focus-visible) > .ow-tip-bubble { opacity: 1; transition-delay: 0ms; }
+@media (hover: none), (pointer: coarse) {
+  .ow-tip:hover > .ow-tip-bubble { opacity: 0; transition-delay: 0ms; }
+}
 
 /* Slider: Rust sets --p (0-100); CSS draws a solid fill and a plain thumb. */
 .ow-slider-fill {
@@ -719,8 +722,8 @@
   scroll-snap-type: x proximity;
   scroll-padding-inline: 24px;
   scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 32px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 32px), transparent 100%);
 }
 .ow-snap-row::-webkit-scrollbar { display: none; }
 .ow-snap-row > .ow-card { scroll-snap-align: start; }
@@ -905,3 +908,210 @@ body::before {
   .ow-morph path { transition: none !important; animation: none !important; }
 }
 :root[data-low-power] .ow-morph path { transition: none !important; animation: none !important; }
+
+/* Android shell: translucent, inset-aware navigation and the persistent floating player. */
+.ow-mobile-shell {
+  background: var(--ow-bg);
+  padding-top: env(safe-area-inset-top, 0px);
+  --ow-gutter: 16px;
+  --ow-card-w: clamp(128px, 36vw, 144px);
+  --ow-mobile-page-title: clamp(24px, 6.8vw, 28px);
+  --ow-mobile-section-title: clamp(18px, 5.2vw, 22px);
+  --ow-mobile-section-gap: 18px;
+}
+html:has(.ow-mobile-shell) .ow-bd-layer {
+  filter: blur(min(var(--ow-bd-blur), 16px)) saturate(var(--ow-bd-sat)) brightness(calc(var(--ow-bd-bright) * var(--ow-bd-mult)));
+}
+.ow-mobile-shell .ow-glass {
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+}
+:root[data-low-power] .ow-mobile-shell .ow-glass {
+  background: var(--ow-glass-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.ow-mobile-shell .ow-mobile-now-playing img.blur-3xl {
+  filter: blur(10px);
+}
+.ow-mobile-header {
+  background: color-mix(in srgb, var(--ow-bg) 90%, transparent);
+}
+.ow-mobile-main .ow-page {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  padding: 12px var(--ow-gutter) 32px;
+}
+.ow-mobile-main .ow-page > div:first-child {
+  margin-bottom: 12px;
+}
+.ow-mobile-main .ow-display.text-3xl {
+  font-size: var(--ow-mobile-page-title);
+  line-height: 1.2;
+}
+.ow-mobile-main .ow-display.text-2xl {
+  font-size: var(--ow-mobile-section-title);
+  line-height: 1.3;
+}
+.ow-mobile-main .ow-page section.mb-10 {
+  margin-bottom: var(--ow-mobile-section-gap);
+}
+.ow-mobile-main .ow-page .ow-mobile-search-intro {
+  margin-bottom: 20px;
+}
+.ow-mobile-main #ow-mobile-search { min-height: 48px; }
+.ow-mobile-shell .ow-mobile-home-card > div:last-child { margin-top: 8px; }
+.ow-mobile-shell .ow-mobile-home-card > div:last-child p {
+  font-size: 13px;
+  line-height: 1.25;
+}
+.ow-mobile-shell .ow-mobile-recent-chip { min-height: 48px; }
+.ow-mobile-shell .ow-mobile-recent-chip > button:first-child { min-height: 48px; }
+.ow-mobile-shell .ow-mobile-recent-chip > button:last-child { min-height: 48px; min-width: 48px; }
+.ow-mobile-shell .ow-mobile-search-intro + section,
+.ow-mobile-shell .ow-mobile-search-intro ~ section { margin-bottom: 20px; }
+.ow-mobile-shell #ow-suggest-h { margin-bottom: 8px; }
+.ow-mobile-shell .ow-tile { height: 76px; padding: 12px; }
+.ow-mobile-nav-bottom {
+  height: auto;
+  min-height: calc(64px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  background: var(--ow-glass);
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+}
+.ow-mobile-nav-bottom .ow-mobile-nav-item.ow-nav-active {
+  background: transparent;
+}
+.ow-mobile-nav-rail {
+  width: 80px;
+  padding-top: max(12px, env(safe-area-inset-top, 0px));
+  background: var(--ow-bg);
+}
+.ow-mobile-nav-item { -webkit-tap-highlight-color: transparent; }
+.ow-mobile-mini {
+  left: 8px;
+  right: 8px;
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 8px);
+  height: auto;
+  min-height: 64px;
+  border-radius: 12px;
+  background: var(--ow-glass);
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .14);
+}
+.ow-mobile-queue-sheet {
+  left: 8px;
+  right: 8px;
+  top: auto;
+  bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  width: auto;
+  max-width: none;
+  height: min(72dvh, 640px);
+  border-radius: 20px;
+}
+.ow-mobile-queue-footer { padding-block: 6px; }
+.ow-mobile-library-tabs {
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+}
+.ow-mobile-library-tabs [role="tab"] {
+  min-height: 48px;
+  padding-inline: 14px;
+}
+.ow-mobile-more-row { min-height: 64px; }
+.ow-mobile-shell button,
+.ow-mobile-now-playing button,
+.ow-mobile-queue-sheet button,
+.ow-mobile-settings-nav a {
+  min-width: 48px;
+  min-height: 48px;
+}
+.ow-mobile-now-playing {
+  background: color-mix(in srgb, var(--ow-accent) 10%, #0f0f0e);
+}
+.ow-mobile-now-playing-body {
+  justify-content: center;
+  gap: clamp(12px, 2.5vh, 20px);
+  padding-block: 4px 16px;
+}
+.ow-mobile-settings { grid-template-columns: minmax(0, 1fr) !important; }
+.ow-mobile-shell .ow-mobile-settings .ow-settings-section-header { display: none; }
+.ow-mobile-settings .ow-settings-flow { columns: 1; }
+.ow-mobile-settings .ow-settings-flow h3 { margin-top: 18px; margin-bottom: 8px; }
+.ow-mobile-settings .ow-card-glass { padding-inline: 8px; }
+.ow-mobile-settings .ow-card-glass > .flex { padding: 12px 8px; }
+.ow-mobile-settings .ow-settings-flow > .mt-5 { margin-top: 12px; }
+.ow-mobile-settings-categories { gap: 8px; }
+.ow-mobile-settings-categories > a { min-height: 60px; padding-inline: 14px; }
+.ow-mobile-main .ow-mobile-library-empty { padding-bottom: 128px; }
+.ow-mobile-library-empty > .flex.flex-col { gap: 10px; padding-block: 24px; }
+.ow-mobile-library-empty > .flex.flex-col > span:first-child {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 0;
+}
+.ow-mobile-library-empty .ow-mobile-library-secondary { margin-top: 2px; }
+.ow-mobile-library-empty .ow-mobile-library-secondary button { min-height: 48px; }
+.ow-mobile-settings-nav {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  flex-direction: row;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  background: var(--ow-glass-solid);
+}
+.ow-mobile-shell ::-webkit-scrollbar,
+.ow-mobile-shell::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.ow-mobile-shell *::-webkit-scrollbar,
+.ow-mobile-main::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.ow-mobile-shell ::-webkit-scrollbar-thumb {
+  background: transparent !important;
+}
+.ow-mobile-shell * {
+  scrollbar-width: none;
+}
+@media (hover: none) and (pointer: coarse) {
+  .ow-mobile-shell [title]:hover::after,
+  .ow-mobile-shell [data-tooltip]:hover::after {
+    display: none;
+  }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .ow-mobile-nav-bottom, .ow-mobile-mini { background: var(--ow-glass-solid); }
+}
+@media (min-width: 840px) {
+  .ow-mobile-nav-bottom { display: none; }
+  .ow-mobile-nav-rail { display: flex; }
+  .ow-mobile-main { padding-bottom: 104px !important; }
+  .ow-mobile-mini {
+    left: calc(50% + 40px);
+    right: auto;
+    width: min(560px, calc(100vw - 112px));
+    transform: translateX(-50%);
+    bottom: 16px;
+  }
+}
+@media (max-width: 639px) {
+  .ow-mobile-main .ow-page { padding-inline: var(--ow-gutter); }
+}
+@media (orientation: landscape) and (min-width: 600px) {
+  .ow-mobile-now-playing-body { flex-direction: row; gap: clamp(20px, 5vw, 48px); }
+  .ow-mobile-now-playing-body > div:first-child { width: min(42vh, 320px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ow-mobile-shell *, .ow-mobile-now-playing * { scroll-behavior: auto !important; }
+}

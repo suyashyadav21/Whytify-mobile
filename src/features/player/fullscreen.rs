@@ -33,6 +33,9 @@ const DARK_TOKENS: &str = "--ow-text:#f2f2f2;--ow-muted:#d0d0d0;--ow-bg:#121212;
 
 #[component]
 pub fn FullscreenPlayer() -> Element {
+    if cfg!(target_os = "android") {
+        return rsx! { super::mobile::NowPlaying {} };
+    }
     let track = ctl::QUEUE.read().current().map(|e| e.track.clone());
     let open = *FULLSCREEN.read();
     use_effect(use_reactive!(|open, track| {

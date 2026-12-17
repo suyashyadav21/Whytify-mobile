@@ -379,3 +379,122 @@ mod tests {
 mod remove_tests {
     include!("queue_remove_tests.rs");
 }
+
+#[cfg(test)]
+mod r3_regression_tests {
+    use super::{Action, Queue, Repeat};
+    use crate::model::Track;
+
+    fn track(id: &str) -> Track {
+        Track {
+            id: id.into(),
+            title: id.into(),
+            ..Default::default()
+        }
+    }
+
+    fn current_id(queue: &Queue) -> &str {
+        queue
+            .current()
+            .expect("queue has a current track")
+            .track
+            .id
+            .as_str()
+    }
+
+    #[test]
+    fn repeat_one_restarts_on_completion_but_manual_next_advances() {
+        let queue = Queue::new()
+            .play_now(&[track("a"), track("b")], 0, 1)
+            .set_repeat(Repeat::One);
+
+        let completed = queue.next(true);
+        assert_eq!(completed.action, Action::Restart);
+        assert_eq!(current_id(&completed.queue), "a");
+
+        let skipped = queue.next(false);
+        assert_eq!(skipped.action, Action::Play);
+        assert_eq!(current_id(&skipped.queue), "b");
+        let at_end = skipped.queue.next(false);
+        assert_eq!(at_end.action, Action::Stop);
+        assert_eq!(current_id(&at_end.queue), "b");
+    }
+
+    #[test]
+    fn shuffled_repeat_all_wrap_preserves_queue_and_avoids_boundary_repeat() {
+        let tracks = [track("a"), track("b"), track("c"), track("d"), track("e")];
+
+        for seed in 1..=128 {
+            let queue = Queue::new()
+                .play_now(&tracks, 0, seed)
+                .set_shuffle(true, seed.wrapping_mul(17))
+                .set_repeat(Repeat::All);
+            let before: Vec<_> = queue.entries().iter().map(|entry| entry.uid).collect();
+            let mut last = queue.clone();
+            for _ in 1..queue.len() {
+                last = last.next(false).queue;
+            }
+            let previous_id = current_id(&last).to_owned();
+            let wrapped = last.next(false);
+
+            assert_eq!(wrapped.action, Action::Play);
+            assert_ne!(current_id(&wrapped.queue), previous_id);
+            let mut after: Vec<_> = wrapped
+                .queue
+                .entries()
+                .iter()
+                .map(|entry| entry.uid)
+                .collect();
+            after.sort_unstable();
+            let mut expected = before;
+            expected.sort_unstable();
+            assert_eq!(after, expected);
+        }
+    }
+
+    #[test]
+    fn shuffle_separates_duplicates_when_the_queue_allows_it() {
+        let tracks = [track("a"), track("a"), track("a"), track("b"), track("c")];
+
+        for seed in 1..=256 {
+            let queue = Queue::new()
+                .play_now(&tracks, 0, seed)
+                .set_shuffle(true, seed.wrapping_mul(31));
+            for pair in queue.entries().windows(2) {
+                assert_ne!(
+                    pair[0].track.id,
+                    pair[1].track.id,
+                    "duplicate neighbors for seed {seed}: {:?}",
+                    queue
+                        .entries()
+                        .iter()
+                        .map(|entry| &entry.track.id)
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shuffle_toggle_keeps_current_and_restores_natural_order() {
+        let tracks = [track("a"), track("b"), track("c"), track("d")];
+        let queue = Queue::new().play_now(&tracks, 2, 5);
+        let selected = current_id(&queue).to_owned();
+
+        let shuffled = queue.set_shuffle(true, 73);
+        assert!(shuffled.shuffle());
+        assert_eq!(current_id(&shuffled), selected);
+
+        let restored = shuffled.set_shuffle(false, 0);
+        assert!(!restored.shuffle());
+        assert_eq!(current_id(&restored), selected);
+        assert_eq!(
+            restored
+                .entries()
+                .iter()
+                .map(|entry| entry.track.id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b", "c", "d"]
+        );
+    }
+}

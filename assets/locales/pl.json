@@ -1116,5 +1116,8 @@
   "window.restore": "Przywróć",
   "ytdlp.error.bad_release": "Nie udało się odczytać informacji o wydaniu pliku pomocniczego. Spróbuj ponownie za chwilę.",
   "ytdlp.error.broken": "Pobrany plik pomocniczy się nie uruchomił. Spróbuj pobrać go ponownie.",
-  "ytdlp.error.checksum": "Nie udało się zweryfikować pobranego pliku, więc nie został zainstalowany."
+  "ytdlp.error.checksum": "Nie udało się zweryfikować pobranego pliku, więc nie został zainstalowany.",
+  "nav.more": "Wi\u0119cej",
+  "settings.general.theme.help.mobile": "Jasny, ciemny lub zgodny z wygl\u0105dem systemu.",
+  "settings.mobile.appearance": "Wygl\u0105d"
 }

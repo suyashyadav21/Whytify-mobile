@@ -9,7 +9,7 @@ use crate::features::library::{DuplicatesPage, SmartPlaylist};
 use crate::features::podcasts::PodcastsPage;
 use crate::features::radio::RadioPage;
 use crate::features::shell::pages::{
-    Album, Artist, Home, Library, Playlist, Search, Settings, Stats,
+    Album, Artist, Home, Library, More, Playlist, Search, Settings, Stats,
 };
 use crate::features::shell::Shell;
 
@@ -25,6 +25,8 @@ pub enum Route {
         // shortcut: a literal "%41"-style escape typed in the box is decoded once, rare in searches.
         #[route("/search?:..q")]
         Search { q: String },
+        #[route("/more")]
+        More {},
         /// `tab`: playlists | liked | history | local
         #[route("/library/:tab")]
         Library { tab: String },

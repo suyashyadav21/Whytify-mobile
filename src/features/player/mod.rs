@@ -13,6 +13,7 @@ mod lyrics;
 mod lyrics_state;
 mod lyrics_tools;
 mod mini;
+mod mobile;
 mod queue_list;
 mod save_dialog;
 mod shortcuts_popover;

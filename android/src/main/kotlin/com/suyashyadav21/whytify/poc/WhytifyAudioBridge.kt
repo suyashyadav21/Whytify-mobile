@@ -10,10 +10,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import android.view.View
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -120,6 +124,43 @@ object WhytifyAudioBridge {
         appearance.values.toList().forEach { applyDom(activity, it) }
         ensureController(activity)
         emitState()
+    }
+
+    @JvmStatic
+    fun dispatchAndroidBack(activity: Activity, webView: android.webkit.WebView, onHandled: (Boolean) -> Unit) {
+        mainHandler.post {
+            if (activity.isDestroyed || activity.isFinishing ||
+                findWebView(activity.window?.decorView) !== webView) {
+                onHandled(false)
+                return@post
+            }
+            val page = Uri.parse(webView.url ?: "")
+            if (page.scheme !in listOf("http", "https") || page.host != "dioxus.index.html" ||
+                page.port != -1 || page.userInfo != null) {
+                onHandled(false)
+                return@post
+            }
+            try {
+                webView.evaluateJavascript(
+                    """
+                    (function () {
+                        var shell = document.querySelector('.ow-mobile-shell');
+                        var canBack = !!shell &&
+                            shell.getAttribute('data-mobile-can-back') === 'true';
+                        var dispatch = document.querySelector('[data-mobile-back-dispatch="true"]');
+                        var handled = canBack && !!dispatch;
+                        if (handled) dispatch.click();
+                        return handled;
+                    })()
+                    """.trimIndent()
+                ) { result ->
+                    val handled = result == "true"
+                    onHandled(handled)
+                }
+            } catch (_: Exception) {
+                onHandled(false)
+            }
+        }
     }
 
     @JvmStatic
@@ -459,8 +500,15 @@ object WhytifyAudioBridge {
             if (page.scheme !in listOf("http", "https") || page.host != "dioxus.index.html" ||
                 page.port != -1 || page.userInfo != null) return@post
             try {
-                val op = JSONObject(payload).optString("op")
+                val update = JSONObject(payload)
+                val op = update.optString("op")
                 if (op !in listOf("theme", "blur", "palette", "clear_palette", "custom", "user_css", "capture")) return@post
+                if (op == "theme") {
+                    applySystemBars(
+                        activity,
+                        update.optString("system_bars_theme", update.optString("theme")),
+                    )
+                }
                 val script = domScript ?: context.assets.open("whytify-dom.js")
                     .bufferedReader().use { it.readText() }.also { domScript = it }
                 webView.evaluateJavascript("($script)(${JSONObject.quote(payload)});", null)
@@ -468,6 +516,23 @@ object WhytifyAudioBridge {
                 // Malformed data or an unavailable document must not execute a fallback script.
             }
         }
+    }
+
+    private fun applySystemBars(activity: Activity, theme: String) {
+        if (theme !in listOf("system", "dark", "light")) return
+        val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val light = when (theme) {
+            "light" -> true
+            "dark" -> false
+            else -> night == Configuration.UI_MODE_NIGHT_NO
+        }
+        val window = activity.window ?: return
+        val lightBars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        val view = window.decorView
+        view.systemUiVisibility = (view.systemUiVisibility and lightBars.inv()) or if (light) lightBars else 0
+        val color = if (light) Color.rgb(233, 230, 223) else Color.rgb(15, 15, 14)
+        window.statusBarColor = color
+        window.navigationBarColor = color
     }
 
     fun onSafPicked(uri: String, displayName: String) {

@@ -60,6 +60,11 @@ pub fn DockedPanel() -> Element {
 
 #[component]
 fn DrawerPanel(closing: bool) -> Element {
+    let mobile_sheet = if cfg!(target_os = "android") {
+        "ow-mobile-queue-sheet"
+    } else {
+        ""
+    };
     let bottom = if *FULLSCREEN.read() {
         "bottom-2"
     } else {
@@ -79,7 +84,7 @@ fn DrawerPanel(closing: bool) -> Element {
         aside {
             role: "complementary",
             "aria-label": t("queue.title"),
-            class: "ow-glass fixed right-2 top-16 z-40 flex w-[380px] max-w-[calc(100%-16px)] flex-col overflow-hidden rounded-xl {bottom} {anim}",
+            class: "ow-glass {mobile_sheet} fixed right-2 top-16 z-40 flex w-[380px] max-w-[calc(100%-16px)] flex-col overflow-hidden rounded-xl {bottom} {anim}",
             onanimationend: move |_| settled.set(true),
             PanelContent { docked: false }
         }

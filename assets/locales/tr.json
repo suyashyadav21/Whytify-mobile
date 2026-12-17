@@ -1090,5 +1090,8 @@
   "window.restore": "Önceki boyut",
   "ytdlp.error.bad_release": "Yardımcı dosyanın sürüm bilgisi okunamadı. Biraz sonra tekrar dene.",
   "ytdlp.error.broken": "İndirilen yardımcı dosya çalışmadı. Tekrar indirmeyi dene.",
-  "ytdlp.error.checksum": "İndirilen dosya doğrulanamadı, bu yüzden kurulmadı."
+  "ytdlp.error.checksum": "İndirilen dosya doğrulanamadı, bu yüzden kurulmadı.",
+  "nav.more": "Daha fazla",
+  "settings.general.theme.help.mobile": "A\u00e7\u0131k, koyu veya sistem g\u00f6r\u00fcn\u00fcm\u00fcn\u00fc kullan.",
+  "settings.mobile.appearance": "G\u00f6r\u00fcn\u00fcm"
 }

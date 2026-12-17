@@ -175,34 +175,40 @@ pub fn General(settings: Arc<Settings>, on_change: EventHandler<SettingsChange>)
                     on_change: move |v: String| on_change.call(SettingsChange::Language(parse_language(&v))),
                 }
             }
-            Row { label: t("settings.general.theme"), help: t("settings.general.theme.help"),
-                SegmentedControl {
-                    items: themes,
-                    value: theme_value(settings.theme),
-                    group: "theme",
-                    class: "ow-seg",
-                    aria_label: t("settings.general.theme"),
-                    on_change: move |v: String| on_change.call(SettingsChange::Theme(parse_theme(&v))),
+            if !cfg!(target_os = "android") {
+                Row { label: t("settings.general.theme"), help: t("settings.general.theme.help"),
+                    SegmentedControl {
+                        items: themes,
+                        value: theme_value(settings.theme),
+                        group: "theme",
+                        class: "ow-seg",
+                        aria_label: t("settings.general.theme"),
+                        on_change: move |v: String| on_change.call(SettingsChange::Theme(parse_theme(&v))),
+                    }
+                }
+                Row { label: t("settings.general.accent"), help: t("settings.general.accent.help"), stack: true,
+                    AccentPicker {
+                        current: settings.accent.clone(),
+                        on_change: move |id: String| on_change.call(SettingsChange::Accent(id)),
+                    }
                 }
             }
-            Row { label: t("settings.general.accent"), help: t("settings.general.accent.help"), stack: true,
-                AccentPicker {
-                    current: settings.accent.clone(),
-                    on_change: move |id: String| on_change.call(SettingsChange::Accent(id)),
+            if !cfg!(target_os = "android") {
+                ToggleRow {
+                    label: t("settings.general.low_power"),
+                    help: t("settings.general.low_power.help"),
+                    checked: settings.low_power,
+                    on_change: move |v| on_change.call(SettingsChange::LowPower(v)),
                 }
-            }
-            ToggleRow {
-                label: t("settings.general.low_power"),
-                help: t("settings.general.low_power.help"),
-                checked: settings.low_power,
-                on_change: move |v| on_change.call(SettingsChange::LowPower(v)),
             }
         }
-        Card { class: "mt-5",
-            ToggleRow {
-                label: t("settings.general.close_to_tray"),
-                checked: settings.close_to_tray,
-                on_change: move |v| on_change.call(SettingsChange::CloseToTray(v)),
+        if !cfg!(target_os = "android") {
+            Card { class: "mt-5",
+                ToggleRow {
+                    label: t("settings.general.close_to_tray"),
+                    checked: settings.close_to_tray,
+                    on_change: move |v| on_change.call(SettingsChange::CloseToTray(v)),
+                }
             }
         }
         Card { class: "mt-5",

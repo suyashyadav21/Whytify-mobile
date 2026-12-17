@@ -1090,5 +1090,8 @@
   "window.restore": "Pulihkan",
   "ytdlp.error.bad_release": "Informasi rilis file pembantu tidak bisa dibaca. Coba lagi sebentar lagi.",
   "ytdlp.error.broken": "File pembantu yang didownload tidak bisa dijalankan. Coba download lagi.",
-  "ytdlp.error.checksum": "File yang didownload tidak bisa diverifikasi, jadi tidak dipasang."
+  "ytdlp.error.checksum": "File yang didownload tidak bisa diverifikasi, jadi tidak dipasang.",
+  "nav.more": "Lainnya",
+  "settings.general.theme.help.mobile": "Terang, gelap, atau ikuti tampilan sistem.",
+  "settings.mobile.appearance": "Tampilan"
 }
