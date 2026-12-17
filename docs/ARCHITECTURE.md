@@ -26,7 +26,7 @@ Whytify is a single Rust crate supporting both Desktop (Dioxus 0.7 Desktop / Web
 
 | Area | Desktop (`not(target_os = "android")`) | Android (`target_os = "android"`) |
 |---|---|---|
-| Window & Shell | `dioxus-desktop` (`Shell` in `src/features/shell/`) | `dioxus-mobile` (`MainActivity` = `dev.dioxus.main.MainActivity`; `Shell` currently mounts `AndroidPoc` at `/`) |
+| Window & Shell | `dioxus-desktop` (`Shell` in `src/features/shell/`) | `dioxus-mobile` (`MainActivity` = `dev.dioxus.main.MainActivity`; `Shell` mounts the persistent `MobileShell` at `/`) |
 | Audio Playback | Hidden `<audio>` + Web Audio FX (`assets/audio.js`) | `src/android.rs` -> `WhytifyAudioBridge.kt` -> `WhytifyMediaService.kt` (`MediaSessionService` + `ExoPlayer` with `handleAudioFocus = true`, `handleAudioBecomingNoisy = true`) |
 | Local / SAF Files | Native filesystem paths + `rfd` + `lofty` | Storage Access Framework (`SafPickerActivity.kt` with `ACTION_OPEN_DOCUMENT` + `takePersistableUriPermission`), `track_id -> content://` persisted in `android-uris.json` |
 | JS Evaluation | `document::eval` (WebView2 `ExecuteScript`) | `ui::dom::Update` -> JSON -> JNI `applyDom` -> packaged fixed DOM dispatcher; restricted to the Dioxus document, with unchanged CSP |
@@ -40,6 +40,7 @@ Whytify is a single Rust crate supporting both Desktop (Dioxus 0.7 Desktop / Web
 - `src/main.rs`: Desktop `window_config` vs Android `dioxus::LaunchBuilder::mobile()`.
 - `src/app.rs`: Global CSS (`MAIN_CSS`, `FONTS_CSS`), strict `CSP`, `use_theme_sync`, `use_ambient_theme`, `use_custom_style`, `Router::<Route>`, `ToastHost`.
 - `src/android.rs`: JNI bridge (`files_dir`, `cache_dir`, `init_event_channel`, `apply_dom`, `media3_*`, `pick_saf_audio`, `rustls_client_config`).
+- `src/features/mobile.rs` and `src/features/player/mobile.rs`: Android navigation shell, responsive primary navigation, projected mini-player, and touch-first Now Playing surface. All playback controls dispatch through the existing player controller/runtime boundary.
 - `android/src/main/kotlin/com/suyashyadav21/whytify/poc/`:
   - `WhytifyAudioBridge.kt`: `MediaController` lifecycle, `Player.Listener`, 250 ms position ticker, scoped `applyDom`.
   - `WhytifyMediaService.kt`: `MediaSessionService` + `ExoPlayer` foreground service + notification `PendingIntent`.
@@ -119,6 +120,16 @@ The ndk-context 0.1.1 initialization assertion remains intact and its crate is u
 - This device result covers the release PoC on SM-A176B/API 37. API 26-36 runtime coverage and the JDK 25.0.3 lint task remain deferred to R7.
 
 The existing singleTask launcher behavior remains, but is not the recreation fix.
+
+## R3 mobile UI adaptation (complete)
+
+- Android `Shell` mounts `MobileShell` with Home, Search, Library, and More navigation, a tablet navigation rail, safe-area-aware bottom navigation, and a persistent player surface. Existing Home, Search, Library, Settings, Stats, Radio, and Podcasts routes remain the source of screen data. Shared mobile tokens govern page/section typography, gutters, section gaps, artwork sizing, mini-player sizing, touch targets, and mobile-only Settings layout.
+- The Android mini-player and Now Playing surface consume the UI projections produced by `PlayerRoot`; transport, seek, queue, shuffle, and repeat mutations continue through the single authoritative playback actor. Queue edits and clear confirmation reuse the existing queue model.
+- Existing appearance settings and design tokens remain authoritative for Gece, Kağıt, System, accent presets, custom colors, and artwork-derived accents. The native bridge applies system-bar appearance only after validating the packaged Dioxus origin. Mobile glass blur is capped at 12 px and the ambient backdrop at 20 px, with an opaque low-power fallback and reduced-motion handling.
+- Android Back has one `OnBackPressedCallback` in `MainActivity`. The bridge checks the active packaged WebView and shell capability, then dispatches one click to the shell's hidden Back control. The shell closes its top overlay before popping app-maintained mobile route history. Search query replacements are coalesced as one page because the Dioxus router's changing `q` parameter had been recorded as separate Search history entries. The keyboard consumes Back first through Android IME behavior; WebView URL history is not used.
+- The original native bridge expected a `window.__owAndroidBack` hook that the mobile shell did not provide. This was replaced with the origin-checked WebView dispatch above. The reported Search-to-Library/Liked behavior was expected: Library/Liked was the previous route in app-maintained history, and one hardware Back event returned exactly one route. Device checks covered Home → Search → Home, Library/Liked → Search → Library/Liked, More → Settings → Appearance → Settings → More, keyboard dismissal, and Now Playing/Queue dismissal. A focused tab-history regression test protects this behavior.
+- Physical checks, simulated viewport coverage, measured frame results, APK information, and remaining non-blocking coverage limits are recorded in `PROJECT_STATUS.md`. The reviewer approved the final screenshots and R3 is closed.
+- Final polish keeps the playback actor and authoritative queue unchanged. Home mix identity is based on track membership; Search history is committed only for an explicit query selection/submission after non-empty results. Android Appearance owns theme, accent, and low-power controls; desktop-only tray/sidebar/player-bar settings are not rendered on Android. Now Playing exposes the existing like, lyrics, and queue actions.
 Both true Activity.recreate() and the original create-before-destroy task replacement
 were tested. Root-cause evidence and acceptance results are in
 [R2_1_1_ACTIVITY_INVESTIGATION.md](R2_1_1_ACTIVITY_INVESTIGATION.md).

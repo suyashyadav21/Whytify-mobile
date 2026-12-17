@@ -3,9 +3,17 @@
 **Document Type:** Standalone Visual Design & UX Specification  
 **Target Platforms:** Android (Primary) & iOS (Future Parity)  
 **Reference Baseline:** Whytify Desktop Visual & UX Audit (2026-12-15)  
-**Status:** Design Target Specification (Implementation-Independent)
+**Status:** R3 closed after final visual approval and targeted device verification.
 
 > **Scope & Roadmap Notice:** This specification defines visual, structural, and user-experience targets for Whytify Mobile so it is unmistakably part of the Whytify product family while feeling native on touch devices. It does **not** alter the existing P0–P4 development roadmap and does **not** authorise premature implementation of deferred features. Every requirement is tagged as **Preserved** (carried directly from desktop), **Adapted** (translated for touch/mobile), or **Mobile-Only / Excluded** (new mobile pattern or desktop pattern intentionally omitted).
+
+**R3 implementation note:** The Android shell, player surfaces, queue controls, and existing screen adaptations are implemented and accepted. Device evidence and measured timing are recorded in `docs/PROJECT_STATUS.md`. R3 uses the requested floating mini-player geometry: `8 dp` outer margins and `12 dp` corner radius. Tablet queue starts collapsed. TalkBack and an unavailable Home recommendations state were not device-verified.
+
+### R3 shared mobile implementation measurements
+- Phone viewport on SM-A176B: `384 × 832 dp` at `450 dpi` (`DPR 2.8125`); shared mobile gutter `16 dp`, section spacing `22 dp`, page headings `24–28 dp`, section headings `18–22 dp`, album cards `128–144 dp`, mini-player minimum height `64 dp`, and interactive minimum `48 dp`.
+- The tablet rail appears at the responsive width breakpoint. Landscape was forced on the physical phone and tablet width was simulated with Android viewport overrides; these are viewport checks, not separate tablet hardware tests.
+- Mobile hides persistent scrollbars while retaining scroll, suppresses hover tooltips for coarse pointers, and caps glass blur. `prefers-reduced-motion` and low-power modes use reduced animation and solid surfaces. The desktop Settings layout is not affected by mobile-only selectors.
+- Final 90 Hz interaction sample: 417 frames, 23 janky (5.52%), UI p50/p90/p95/p99 `17/21/27/34 ms`; see `target/r3-evidence/final-review/performance-gfxinfo.txt` and `docs/PROJECT_STATUS.md` for baseline comparison and method.
 
 ---
 
@@ -544,8 +552,13 @@ Only the **three original Whytify branding assets** (licensed under **MIT**, Why
 2. **Android Pre-API 31 Glass Blur:** Real-time `24–56 dp` backdrop blur is natively hardware-accelerated on Android 12+ (API 31+) and iOS, but requires graceful fallback to translucent/solid `Glass Solid Fallback` (`#1F1E22` / `#FDFCFA`) on Android 10–11 devices to avoid frame drops.
 3. **M4A Tag Editing:** Desktop tag editing for M4A files is explicitly marked **Experimental** due to limited fixture coverage; mobile tag editing (if implemented in a later phase) must retain the same `Experimental` warning badge or defer M4A writes until verified.
 4. **Desktop-Only Features Intentionally Omitted:** Window titlebar controls, floating `380 × 150 px` mini window, global Win32 hotkeys, `yt-dlp` desktop binary onboarding, and raw `User CSS` editing have no direct mobile counterpart and are excluded by design.
-5. **Unresolved Design Decisions (Require Architect / Owner Sign-Off Before Build):**
-   - **Mini-Player Form Factor:** Floating pill card (`8 dp` horizontal margin, `12 dp` radius) vs full-width docked bar flush above the Bottom Navigation Bar.
+5. **Remaining Design Decisions Outside R3 Acceptance:**
    - **Podcast Skip Controls on Mini-Player / Notification:** Whether Podcast playback replaces Next/Previous with `-15 s` / `+30 s` seek buttons on the Mini-Player and Android `MediaSession` notification.
    - **Android Adaptive Icon Background:** Whether the Android launcher icon uses `#0F0F0E` ("Gece") or `#6366F1` (Indigo) as the adaptive background layer behind the equalizer mark.
-   - **Tablet Queue Default State:** Whether `>= 840 dp` tablets dock the Queue/Lyrics panel open by default on launch or keep it collapsed until toggled.
+
+## 24. R3 final polish implementation notes
+
+- Mobile Home uses denser card metadata and section spacing. Carousel fading applies at the trailing edge so the first visible card stays clear. Mixes with identical track membership are collapsed; artist overlap alone is not a duplicate.
+- Mobile Search recent history is committed only after explicit submission or selecting a recent/suggestion query, and only when results contain items.
+- Mobile Library keeps Create Playlist primary and groups secondary actions compactly. Appearance owns mobile theme, accent, and low-power preferences; Android omits unsupported desktop tray, sidebar, player-bar, and global-shortcut controls.
+- Now Playing keeps its square artwork and immersive background, adds the existing Like/Lyrics/Queue actions, and uses a more balanced vertical layout. The existing 48 dp touch target, reduced-motion, and low-power requirements continue to apply.

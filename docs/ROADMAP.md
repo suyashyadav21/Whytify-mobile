@@ -16,10 +16,14 @@
 - Migrated validated `df55687` source tree into independent `Whytify-mobile` repository (`main`).
 - Preserved licenses, provenance, and Cloudroom handoff documentation.
 
-## Phase R2 – Platform Architecture & Native Playback Integration (Next)
-- Harden native playback integration (concurrency tests for `OnceLock<Mutex<Core>>`, `evalJs` security audit, SAF metadata & revoked/deleted URI handling, release benchmarking).
-- Implement mobile navigation shell (`Home`, `Search`, `Library`, `More`), persistent mini-player, and full-screen Now Playing per `docs/MOBILE_DESIGN_SPEC.md`.
+## Phase R2 – Platform Architecture & Native Playback Integration (Completed)
+- Hardened the native playback lifecycle and event ordering, scoped Android DOM/JNI operations, and integrated the Rust playback actor with Media3.
+- R2.3 physical acceptance passed on SM-A176B/API 37, including 675-second screen-off playback, Repeat All cycles, paused cold restoration without autoplay, and wake-lock release checks. See `docs/PROJECT_STATUS.md`.
 
-## Phase R3 – Feature Parity, iOS Prep & Release Readiness
-- Connect online stream playback, local SAF folder scanning, Queue, Lyrics, Sleep Timer, and Settings screens.
-- Verify API 26–36 compatibility, cut over application ID to `com.suyashyadav21.whytify`, and prepare future iOS support.
+## Phase R3 – Mobile UI/UX Adaptation (Completed)
+- The Android shell, Home/Search/Library/More, actor-backed playback UI, queue interactions, mobile Settings, and shared mobile design refinements are implemented.
+- Automated checks, the batched SM-A176B/API 37 device session, and final Back-route verification are recorded in `docs/PROJECT_STATUS.md`; the measured comparable sample reached 5.52% jank at 90 Hz.
+- The reviewer approved the final screenshots under `target/r3-evidence/final-review/`. TalkBack and a forced unavailable-recommendations state remain unverified; neither blocks R3 closure.
+
+## Later Work (Not Started)
+- R4 local-library/SAF metadata and revocation handling; R5 HTTPS streaming and recovery; R7 API compatibility and the JDK lint correction. Keep these gates separate from R3.

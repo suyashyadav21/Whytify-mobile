@@ -129,18 +129,19 @@ Final essential checks on the existing release APK: ADB touch verified play, pau
 next and previous. Cold restart restored Fixture 3, queue index 2, position about 2 s, Repeat All
 and shuffle Off in Idle/paused state, with no autoplay. Repeat All playback advanced across fixture
 tracks in the background but stopped at a 20-second fixture boundary. A subsequent MediaSession
-Play restarted it. This does not meet the required uninterrupted 10-minute background interval;
-R2.3 remains open with a failed essential criterion.
+Play restarted it. This initial run did not meet the interval and was superseded by the final
+accepted R2.3.2 device session recorded in PROJECT_STATUS.md.
 
 Active snapshot: main PSS/RSS 235,138/333,646 KiB, renderer 86,954/155,328 KiB, one-shot CPU
 14.2%/17.8%. Background while playing: 107,742/204,048 and 65,930/135,364 KiB, one-shot CPU
 14.2%/3.5%. After playback stopped, idle background: 100,780/197,364 and 58,206/105,432 KiB,
 CPU 0%/0%. CPU values are instantaneous, not averaged.
 
-Deferred by scope and not passed: repeat/shuffle edge cases and full mobile UI frame timing (R3),
-HTTPS audio streaming/recovery (R5), missing or inaccessible local media (R4), API compatibility
-and JDK lint correction (R7). The unexplained 44.6 MiB zero-filled debug APK ZIP gap is a low
-priority investigation. Physical headphone disconnection and actual lock-screen buttons still
-require manual verification; simulated MediaSession dispatch does not substitute. After testing,
-the screen timeout (30,000 ms), stay-awake setting (15), and Bluetooth enabled state (1) were
-restored; brightness and volume were not changed.
+R3 is closed after visual approval, automated verification, and targeted Back-route checks.
+TalkBack and a genuine unavailable-recommendations state remain non-blocking coverage limits.
+HTTPS audio streaming/recovery (R5), missing or inaccessible local media (R4), API compatibility and
+JDK lint correction (R7) remain deferred. The unexplained
+44.6 MiB zero-filled debug APK ZIP gap is a low-priority investigation. Physical headphone and
+lock-screen controls were previously accepted and are not being repeated without a related
+regression. The R2.3 device settings were restored after testing; see PROJECT_STATUS.md for the
+accepted device evidence.
