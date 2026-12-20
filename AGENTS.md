@@ -20,6 +20,15 @@ Repository: `https://github.com/suyashyadav21/Whytify-mobile.git` (branch `main`
 - For ADB screenshots on PowerShell 5.1, never use `adb exec-out screencap -p > file.png` (PowerShell corrupts binary redirection). Always use `adb shell screencap -p /sdcard/x.png`, `adb pull`, and `adb shell rm`.
 - After `adb install -r`, wait ~3 seconds before `am force-stop` / launching so Android's package update overlay does not steal focus.
 
+## Device Testing Policy (All Milestones)
+- Capture and save the original device settings before changing any setting.
+- Preserve font scale, display size, screen density, resolution, screen timeout, brightness, refresh rate, Bluetooth, Wi-Fi, mobile data, accessibility settings, animation scales, orientation, and developer options.
+- Avoid changing system settings unless strictly necessary for a test. Do not assume the user's preferred font scale or display configuration.
+- Restore each modified setting immediately after its relevant test. Use reliable cleanup mechanisms, including `try/finally` in scripts where applicable.
+- Restore settings even if a test fails; if execution is interrupted, perform restoration as soon as execution permits.
+- Compare captured pre-test and post-test settings and report every difference.
+- Never clear existing app data, personal files, or unrelated media. Never reset the entire device or its settings.
+
 ## Definition of Done
 1. `cargo fmt --check`
 2. `cargo clippy --all-targets -- -D warnings`

@@ -36,6 +36,23 @@ if (Test-Path $rawSrc) {
     Copy-Item -Path "$rawSrc\*" -Destination $rawDst -Recurse -Force
 }
 
+# R4-only SAF grant validation is compiled into debug builds only. It is kept
+# out of the production source set and never exposed through the JNI bridge.
+if (-not $Release) {
+    $debugSrc = Join-Path $PSScriptRoot "..\android\src\debug\kotlin"
+    $debugDst = Join-Path $appRoot "app\src\debug\java"
+    if (Test-Path $debugSrc) {
+        New-Item -ItemType Directory -Force -Path $debugDst | Out-Null
+        Copy-Item -Path "$debugSrc\*" -Destination $debugDst -Recurse -Force
+    }
+    $debugManifestSrc = Join-Path $PSScriptRoot "..\android\src\debug\AndroidManifest.xml"
+    if (Test-Path $debugManifestSrc) {
+        $debugManifestDst = Join-Path $appRoot "app\src\debug\AndroidManifest.xml"
+        New-Item -ItemType Directory -Force -Path (Split-Path $debugManifestDst) | Out-Null
+        Copy-Item -LiteralPath $debugManifestSrc -Destination $debugManifestDst -Force
+    }
+}
+
 # Bundle the fixed, data-only DOM dispatcher used by the native bridge.
 $domAssets = Join-Path $PSScriptRoot "..\android\src\main\assets"
 $assetsDst = Join-Path $mainSrc "assets"
@@ -55,6 +72,13 @@ $manifest = [regex]::Replace(
         $activity.Replace('<activity', '<activity android:launchMode="singleTask"')
     }
 )
+$mainActivities = [regex]::Matches(
+    $manifest,
+    '<activity\b[^>]*android:name="dev\.dioxus\.main\.MainActivity"[^>]*>'
+)
+if ($mainActivities.Count -ne 1 -or $mainActivities[0].Value -notmatch 'android:launchMode="singleTask"') {
+    throw "Generated Android manifest must contain exactly one MainActivity with android:launchMode=`"singleTask`"."
+}
 if ($manifest -notmatch "WhytifyMediaService") {
     $injection = @"
         <service
@@ -74,6 +98,10 @@ if ($manifest -notmatch "WhytifyMediaService") {
     $manifest = $manifest -replace "</application>", $injection
 }
 Set-Content -Path $manifestPath -Value $manifest -Encoding UTF8
+$writtenManifest = Get-Content $manifestPath -Raw
+if ($writtenManifest -notmatch '<activity\b(?=[^>]*android:name="dev\.dioxus\.main\.MainActivity")(?=[^>]*android:launchMode="singleTask")[^>]*>') {
+    throw "The generated Android manifest did not retain MainActivity's singleTask launch mode."
+}
 
 $gradlew = Join-Path $appRoot "gradlew.bat"
 $gradleTask = if ($Release) { "assembleRelease" } else { "assembleDebug" }
@@ -87,4 +115,39 @@ try {
 }
 
 $apkDir = Join-Path $appRoot "app\build\outputs\apk\$profileDir"
-Get-ChildItem -Path $apkDir -Filter *.apk | Select-Object FullName, @{N="MB";E={[math]::Round($_.Length/1MB, 2)}}
+$apkFiles = @(Get-ChildItem -Path $apkDir -Filter *.apk)
+if ($apkFiles.Count -eq 0) { throw "Gradle did not produce an APK in $apkDir." }
+$aapt = Join-Path $env:ANDROID_HOME "build-tools\36.0.0\aapt.exe"
+if (-not (Test-Path $aapt)) { throw "Android manifest verification requires aapt at $aapt." }
+foreach ($apk in $apkFiles) {
+    $manifestTree = @(& $aapt dump xmltree $apk.FullName AndroidManifest.xml)
+    if ($LASTEXITCODE -ne 0) { throw "Could not inspect the packaged manifest in $($apk.Name)." }
+    $mainIndex = -1
+    for ($i = 0; $i -lt $manifestTree.Count; $i++) {
+        if ($manifestTree[$i] -match 'android:name.*dev\.dioxus\.main\.MainActivity') {
+            $mainIndex = $i
+            break
+        }
+    }
+    if ($mainIndex -lt 0) { throw "Packaged APK $($apk.Name) has no Dioxus MainActivity." }
+    $endIndex = $manifestTree.Count
+    for ($i = $mainIndex + 1; $i -lt $manifestTree.Count; $i++) {
+        if ($manifestTree[$i] -match '^\s*E: activity\b') {
+            $endIndex = $i
+            break
+        }
+    }
+    $mainActivityTree = $manifestTree[$mainIndex..($endIndex - 1)] -join "`n"
+    if ($mainActivityTree -notmatch 'android:launchMode.*0x2') {
+        throw "Packaged APK $($apk.Name) does not set MainActivity to singleTask."
+    }
+    $hasDebugSafHelper = ($manifestTree -join "`n") -match "R4SafGrantRevocationReceiver"
+    if ($Release -and $hasDebugSafHelper) {
+        throw "Release APK $($apk.Name) unexpectedly contains the debug-only SAF test receiver."
+    }
+    if (-not $Release -and -not $hasDebugSafHelper) {
+        throw "Debug APK $($apk.Name) is missing the R4-only SAF test receiver."
+    }
+    Write-Host "Verified packaged MainActivity launchMode=singleTask in $($apk.Name)"
+}
+$apkFiles | Select-Object FullName, @{N="MB";E={[math]::Round($_.Length/1MB, 2)}}

@@ -35,6 +35,16 @@ Whytify is a single Rust crate supporting both Desktop (Dioxus 0.7 Desktop / Web
 | TLS Roots | OS / native roots | `webpki-roots` in `src/android.rs::rustls_client_config()` |
 | Desktop-only Features | `souvlaki` SMTC, `global-hotkey`, `tray-icon`, Win32 MMDevice watcher, `yt-dlp` | Gated out cleanly with `#[cfg(not(target_os = "android"))]` |
 
+## R4 Android local library data flow
+
+- `LocalLibraryScanner.kt` queries MediaStore on Android 13+ after the user grants `READ_MEDIA_AUDIO`. It also scans user-selected `ACTION_OPEN_DOCUMENT` files and `ACTION_OPEN_DOCUMENT_TREE` folders using persisted read URI grants. On API 26–32, discovery is SAF-only: the repository's storage policy prohibits `READ_EXTERNAL_STORAGE`, so no broad legacy permission is requested. No `MANAGE_EXTERNAL_STORAGE` permission is requested.
+- Scanning and `MediaMetadataRetriever` tag/artwork reads run on a named background thread, not the UI or playback actor. Recursive SAF traversal is bounded to depth 12, 50,000 document entries and 5,000 audio tracks. Item batches are sent to Rust eight at a time; Rust parses artwork and metadata with `spawn_blocking`, and the actor applies one completed library update and one URI-map write per scan.
+- Content URIs remain content URIs from ContentResolver through `android-uris.json` to the existing Media3 loader. The app never derives filesystem paths or copies audio into private storage. IDs are SHA-256-derived from the exact content URI, deduplicating repeated discovery of that URI without merging different URI sources.
+- Existing `Track`, likes, history, playlists, queue and Media3 session remain shared. Android-only `LocalTrackDetails` stores source group, genre, track number, year, folder, size, modification time and source separately from the shared track/playlist format. Library schema v7 migrates older files with no Android details. Successfully scanned source groups alone are reconciled; a denied MediaStore permission or incomplete SAF scan cannot mark unrelated tracks missing.
+- Embedded artwork is downsized to at most 320 px and a bounded Base64 payload before IPC. The existing Rust cover cache prunes old generated covers at its fixed limit. Metadata cache writes are batched and capped at 5,000 URI records.
+- The scanner recognizes MP3, FLAC, WAV, AAC, M4A, OGG and Opus extensions, plus provider MIME types beginning `audio/`. This is discovery filtering, not a physical-device playback certification. Local URI playback format verification is pending the R4 device session. Android API 26–32, provider-specific SAF behavior, large libraries, revoked grants, and corrupted/missing media also require physical verification.
+- R4 adds no network requests. Local metadata and scan results remain in app-private data; selected audio stays at its original URI and is never uploaded by the scanner.
+
 ## Key Files
 
 - `src/main.rs`: Desktop `window_config` vs Android `dioxus::LaunchBuilder::mobile()`.
@@ -44,7 +54,8 @@ Whytify is a single Rust crate supporting both Desktop (Dioxus 0.7 Desktop / Web
 - `android/src/main/kotlin/com/suyashyadav21/whytify/poc/`:
   - `WhytifyAudioBridge.kt`: `MediaController` lifecycle, `Player.Listener`, 250 ms position ticker, scoped `applyDom`.
   - `WhytifyMediaService.kt`: `MediaSessionService` + `ExoPlayer` foreground service + notification `PendingIntent`.
-  - `SafPickerActivity.kt`: `ACTION_OPEN_DOCUMENT` picker + persistable URI permission grant.
+  - `SafPickerActivity.kt`: playback/file/folder pickers, API 33+ audio permission flow, and persisted URI grants.
+  - `LocalLibraryScanner.kt`: bounded MediaStore/SAF scan, metadata/artwork extraction, and chunked JNI transfer.
 - `scripts/build-android.ps1`: Runs `dx build --android --target aarch64-linux-android`, copies Kotlin sources & `res/raw` fixtures, patches `AndroidManifest.xml`, and runs `gradlew.bat assembleDebug`.
 
 ## R2.1 ownership and synchronization
