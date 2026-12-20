@@ -108,3 +108,8 @@
 - Mobile `NowPlaying` now displays ICY `StreamTitle` (track-ID-guarded via `api::radio_now_playing`), `LIVE` pill, and radio favorite labels; `SeekRow` disables seeking on live radio.
 - Podcast artwork is served CSP-safely through the loopback proxy (`fetch_and_cache_cover`); dead Android OPML buttons are hidden.
 - Physical device acceptance for R4, R5.1, R5.2, and R5.3 remains pending.
+
+## R5.4 / R5.5 offline checkpoint (device acceptance pending)
+- Disposable caches (`cache/`, `covers/`, `lyrics/`, `cache/palette.json`) use `api::cache_dir()` (`Context.getCacheDir()/whytify` on Android) with atomic `.migtmp` idempotent `migrate_disposable_caches()`; `downloads/` and user JSON files remain in `data_dir()`.
+- Native Android share sheet (`WhytifyAudioBridge.shareText` -> `android::share_text`) enforces strict allowlist `share::is_allowed_share_link()`. `ShareDialog` is mounted in `MobileShell`.
+- Consolidated R4 + R5 physical device acceptance plan is in `docs/R4_R5_DEVICE_ACCEPTANCE.md`. Do not mark R4 or R5 closed until device checks pass.

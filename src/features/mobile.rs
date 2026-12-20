@@ -229,6 +229,7 @@ pub fn MobileShell() -> Element {
                 MiniPlayer {}
             }
             crate::features::import::ImportDialog {}
+            crate::features::share::ShareDialog {}
             PlayerRoot {}
         }
     }

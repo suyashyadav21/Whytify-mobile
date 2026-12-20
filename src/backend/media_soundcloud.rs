@@ -57,7 +57,7 @@ impl Media {
         // Playback and a download of the same song share one fetch.
         let flight = self.flight(&format!("sc/{key}"));
         let _turn = flight.lock().await;
-        let dir = self.root.join("cache");
+        let dir = self.cache_root.join("cache");
         let audio = dir.join(format!("{key}.audio"));
         let meta = dir.join(format!("{key}.json"));
         if let Ok(bytes) = tokio::fs::read(&meta).await {
@@ -103,7 +103,7 @@ impl Media {
     /// Keep the cached songs under [`CACHE_MAX_BYTES`] (files in use are skipped).
     async fn trim_cache(&self, keep: &Path) {
         let _guard = self.cache_lock.lock().await;
-        let Ok(mut dir) = tokio::fs::read_dir(self.root.join("cache")).await else {
+        let Ok(mut dir) = tokio::fs::read_dir(self.cache_root.join("cache")).await else {
             return;
         };
         let mut files = vec![];

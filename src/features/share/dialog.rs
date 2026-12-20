@@ -101,14 +101,28 @@ pub(crate) fn LinkBox(link: String, copied: Signal<bool>) -> Element {
                         document::eval("document.getElementById('ow-share-link')?.select()");
                     },
                 }
-                Button {
-                    id: "ow-share-copy",
-                    icon: if copied() { "check" } else { "copy" },
-                    onclick: move |_| {
-                        let text = text.clone();
-                        spawn(async move { copied.set(copy(text).await) });
-                    },
-                    if copied() { {t("share.copied_short")} } else { {t("share.copy")} }
+                if cfg!(target_os = "android") {
+                    Button {
+                        id: "ow-share-native",
+                        icon: "share-2",
+                        onclick: move |_| {
+                            #[cfg(target_os = "android")]
+                            let _ = crate::android::share_text(&t("share.title.list"), &text);
+                            #[cfg(not(target_os = "android"))]
+                            let _ = &text;
+                        },
+                        "Share"
+                    }
+                } else {
+                    Button {
+                        id: "ow-share-copy",
+                        icon: if copied() { "check" } else { "copy" },
+                        onclick: move |_| {
+                            let text = text.clone();
+                            spawn(async move { copied.set(copy(text).await) });
+                        },
+                        if copied() { {t("share.copied_short")} } else { {t("share.copy")} }
+                    }
                 }
         }
     }

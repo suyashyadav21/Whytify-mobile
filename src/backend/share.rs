@@ -78,6 +78,56 @@ pub fn link(id: &str) -> String {
     format!("{SCHEME}{id}")
 }
 
+/// Strict allowlist validator for native sharing: permits only `whytify://s/<id>[/<index>]` or
+/// HTTPS:443 public catalog links with no credentials, control characters, or API keys.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn is_allowed_share_link(input: &str) -> bool {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return false;
+    }
+    if trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return false;
+    }
+    if parse_open(trimmed).is_some() {
+        return true;
+    }
+    let Ok(url) = reqwest::Url::parse(trimmed) else {
+        return false;
+    };
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port_or_known_default() != Some(443)
+    {
+        return false;
+    }
+    let has_secret_query = url.query_pairs().any(|(k, _)| {
+        let k = k.to_ascii_lowercase();
+        matches!(
+            k.as_str(),
+            "client_id" | "token" | "key" | "sig" | "signature"
+        )
+    });
+    if has_secret_query {
+        return false;
+    }
+    let Some(host) = url.host_str().map(|h| h.to_ascii_lowercase()) else {
+        return false;
+    };
+    matches!(
+        host.as_str(),
+        "music.youtube.com"
+            | "www.youtube.com"
+            | "youtube.com"
+            | "youtu.be"
+            | "audius.co"
+            | "www.jamendo.com"
+            | "jamendo.com"
+            | "archive.org"
+    )
+}
+
 /// 10 base62 characters (~59 bits) of the SHA-256 of `content`.
 pub fn id_of(content: &str) -> String {
     let hash = Sha256::digest(content.as_bytes());
@@ -396,6 +446,36 @@ mod privacy_tests {
         assert!(!json.contains("folder_id"));
         assert!(!json.contains("folder-secret"));
         assert!(!json.contains("fx_preset"));
+    }
+
+    #[test]
+    fn share_link_allowlist_accepts_only_supported_public_links() {
+        assert!(is_allowed_share_link("whytify://s/a1B2c3D4e5"));
+        assert!(is_allowed_share_link("whytify://s/a1B2c3D4e5/2"));
+        assert!(is_allowed_share_link(
+            "https://music.youtube.com/watch?v=dQw4w9WgXcQ"
+        ));
+        assert!(is_allowed_share_link("https://youtu.be/dQw4w9WgXcQ"));
+        assert!(is_allowed_share_link("https://archive.org/details/gd1977"));
+
+        assert!(!is_allowed_share_link(""));
+        assert!(!is_allowed_share_link("whytify://s/short"));
+        assert!(!is_allowed_share_link("http://127.0.0.1:12345/secret/tkt"));
+        assert!(!is_allowed_share_link("content://media/external/audio/1"));
+        assert!(!is_allowed_share_link("file:///sdcard/Music/song.mp3"));
+        assert!(!is_allowed_share_link(
+            "https://rr1---sn.googlevideo.com/videoplayback?expire=1"
+        ));
+        assert!(!is_allowed_share_link(
+            "https://www.jamendo.com/track/1?client_id=secret"
+        ));
+        assert!(!is_allowed_share_link(
+            "https://user:pass@music.youtube.com/watch?v=dQw4w9WgXcQ"
+        ));
+        assert!(!is_allowed_share_link("https://evil.example.com/share"));
+        assert!(!is_allowed_share_link(
+            "http://music.youtube.com/watch?v=abc"
+        ));
     }
 }
 

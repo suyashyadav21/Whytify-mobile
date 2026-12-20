@@ -35,7 +35,7 @@ struct Backend {
     health: super::health::ProviderHealth,
     loudness: super::loudness::LoudnessCache,
     scrobble: super::scrobble::ScrobbleServiceHandle,
-    root: PathBuf,
+    cache_root: PathBuf,
 }
 
 static BACKEND: OnceLock<Backend> = OnceLock::new();
@@ -59,6 +59,78 @@ pub fn data_dir() -> PathBuf {
     }
 }
 
+/// Disposable cache directory (`Context.getCacheDir()/whytify` on Android, same as `data_dir()`
+/// on desktop). Persistent user data and authorized offline downloads remain in [`data_dir`].
+pub fn cache_dir() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        if std::env::var_os("WHYTIFY_DATA_DIR").is_some() {
+            return data_dir();
+        }
+        return crate::android::cache_dir().join("whytify");
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        data_dir()
+    }
+}
+
+/// Non-destructively migrate disposable cache subdirectories (`cache`, `covers`, `lyrics`) from
+/// `persistent_root` to `cache_root`. Safe to re-run (idempotent): never overwrites existing
+/// destination files and never touches `downloads/` or persistent JSON files.
+pub fn migrate_disposable_caches(persistent_root: &std::path::Path, cache_root: &std::path::Path) {
+    if persistent_root == cache_root {
+        return;
+    }
+    for sub in ["cache", "covers", "lyrics"] {
+        let src_dir = persistent_root.join(sub);
+        if !src_dir.is_dir() {
+            continue;
+        }
+        let dst_dir = cache_root.join(sub);
+        if std::fs::create_dir_all(&dst_dir).is_err() {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&src_dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if !ft.is_file() {
+                continue;
+            }
+            let name = entry.file_name();
+            if name.to_string_lossy().ends_with(".migtmp") {
+                let _ = std::fs::remove_file(entry.path());
+                continue;
+            }
+            let dst = dst_dir.join(&name);
+            if dst.exists() {
+                continue;
+            }
+            let src = entry.path();
+            if std::fs::rename(&src, &dst).is_ok() {
+                continue;
+            }
+            let tmp = dst_dir.join(format!("{}.migtmp", name.to_string_lossy()));
+            if let (Ok(meta), Ok(_)) = (std::fs::metadata(&src), std::fs::copy(&src, &tmp)) {
+                if std::fs::metadata(&tmp).is_ok_and(|d| d.len() == meta.len())
+                    && std::fs::rename(&tmp, &dst).is_ok()
+                {
+                    let _ = std::fs::remove_file(&src);
+                } else {
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            } else {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+        let _ = std::fs::remove_dir(&src_dir);
+    }
+}
+
 fn internal(e: impl std::fmt::Display) -> ApiError {
     ApiError::Internal(e.to_string())
 }
@@ -66,14 +138,21 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
 /// Start the runtime, the media proxy and the catalog client. Call once before the UI starts.
 pub fn init() -> ApiResult<()> {
     let root = data_dir();
+    let cache_root = cache_dir();
     std::fs::create_dir_all(&root).map_err(internal)?;
+    std::fs::create_dir_all(&cache_root).map_err(internal)?;
+    migrate_disposable_caches(&root, &cache_root);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .enable_all()
         .build()
         .map_err(internal)?;
     let health = super::health::ProviderHealth::new();
-    let media = rt.block_on(Media::open_with_health(root.clone(), health.clone()))?;
+    let media = rt.block_on(Media::open_with_dirs(
+        root.clone(),
+        cache_root.clone(),
+        health.clone(),
+    ))?;
     let catalog = Arc::new(Catalog::new());
     let providers = ProviderRegistry::new(vec![
         Arc::new(YouTubeProvider::new(catalog.clone(), media.clone())),
@@ -94,7 +173,7 @@ pub fn init() -> ApiResult<()> {
         health,
         loudness,
         scrobble,
-        root,
+        cache_root,
     };
     if BACKEND.set(backend).is_ok() {
         if let Ok(b) = backend_ref() {
@@ -840,7 +919,7 @@ pub async fn cache_info() -> ApiResult<CacheInfo> {
     Ok(CacheInfo {
         bytes,
         tracks,
-        path: b.root.join("cache"),
+        path: b.cache_root.join("cache"),
     })
 }
 
@@ -852,7 +931,7 @@ pub async fn clear_cache() -> ApiResult<()> {
 pub fn open_cache_folder() {
     #[cfg(not(target_os = "android"))]
     if let Ok(b) = backend_ref() {
-        let _ = open::that(b.root.join("cache"));
+        let _ = open::that(b.cache_root.join("cache"));
     }
 }
 
@@ -865,7 +944,7 @@ pub async fn lyrics(enabled: bool, query: &LyricsQuery<'_>) -> ApiResult<Option<
     if query.video_id.is_some_and(super::provider::is_non_music_id) {
         return Ok(None);
     }
-    let dir = backend_ref()?.root.join(lyrics_cache::DIR);
+    let dir = backend_ref()?.cache_root.join(lyrics_cache::DIR);
     let key = lyrics_cache::cache_key(query);
     let (d, k) = (dir.clone(), key.clone());
     let cached = run(async move { lyrics_cache::get(&d, &k) }).await?;
@@ -908,7 +987,7 @@ pub async fn translate_lyrics(
     lines: Vec<String>,
     lang: &'static str,
 ) -> ApiResult<Vec<String>> {
-    let dir = backend_ref()?.root.join(lyrics_cache::DIR);
+    let dir = backend_ref()?.cache_root.join(lyrics_cache::DIR);
     let key = lyrics_cache::cache_key(query);
     let (d, k) = (dir.clone(), key.clone());
     let cached = run(async move { lyrics_cache::get(&d, &k) }).await?;
@@ -1300,5 +1379,71 @@ mod browse_id_tests {
         assert_eq!(audius_calls.load(Ordering::SeqCst), 0);
         assert_eq!(jamendo_calls.load(Ordering::SeqCst), 0);
         assert_eq!(archive_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn migrate_disposable_caches_is_idempotent_and_preserves_downloads() {
+        let base = std::env::temp_dir().join(format!("wt-mig-{}", uuid::Uuid::new_v4()));
+        let persistent = base.join("files");
+        let cache = base.join("cache_root");
+
+        std::fs::create_dir_all(persistent.join("cache")).unwrap();
+        std::fs::create_dir_all(persistent.join("covers")).unwrap();
+        std::fs::create_dir_all(persistent.join("lyrics")).unwrap();
+        std::fs::create_dir_all(persistent.join("downloads")).unwrap();
+        std::fs::create_dir_all(cache.join("cache")).unwrap();
+
+        std::fs::write(persistent.join("cache/a.audio"), b"old-a").unwrap();
+        std::fs::write(persistent.join("cache/palette.json"), b"{}").unwrap();
+        std::fs::write(persistent.join("covers/c1.jpg"), b"jpg").unwrap();
+        std::fs::write(persistent.join("lyrics/l1.json"), b"lyr").unwrap();
+        std::fs::write(persistent.join("downloads/dl1.audio"), b"keep-dl").unwrap();
+        std::fs::write(persistent.join("settings.json"), b"keep-settings").unwrap();
+        std::fs::write(persistent.join("android-uris.json"), b"keep-uris").unwrap();
+        // Existing destination file must not be overwritten.
+        std::fs::write(cache.join("cache/a.audio"), b"newer-a").unwrap();
+
+        super::migrate_disposable_caches(&persistent, &cache);
+        // Re-running must be a safe no-op.
+        super::migrate_disposable_caches(&persistent, &cache);
+
+        assert_eq!(
+            std::fs::read(cache.join("cache/a.audio")).unwrap(),
+            b"newer-a"
+        );
+        assert!(cache.join("cache/palette.json").is_file());
+        assert!(cache.join("covers/c1.jpg").is_file());
+        assert!(cache.join("lyrics/l1.json").is_file());
+        // Persistent data & offline downloads stay untouched.
+        assert_eq!(
+            std::fs::read(persistent.join("downloads/dl1.audio")).unwrap(),
+            b"keep-dl"
+        );
+        assert_eq!(
+            std::fs::read(persistent.join("settings.json")).unwrap(),
+            b"keep-settings"
+        );
+        assert_eq!(
+            std::fs::read(persistent.join("android-uris.json")).unwrap(),
+            b"keep-uris"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn separate_cache_and_persistent_roots_keep_covers_and_downloads_apart() {
+        let base = std::env::temp_dir().join(format!("wt-sep-{}", uuid::Uuid::new_v4()));
+        let persistent = base.join("files");
+        let cache = base.join("cache_root");
+        std::fs::create_dir_all(&persistent).unwrap();
+        let health = super::super::health::ProviderHealth::new();
+        let media = super::Media::open_with_dirs(persistent.clone(), cache.clone(), health)
+            .await
+            .unwrap();
+        assert_eq!(media.covers_dir(), cache.join("covers"));
+        assert!(cache.join("cache").is_dir());
+        assert!(!persistent.join("cache").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

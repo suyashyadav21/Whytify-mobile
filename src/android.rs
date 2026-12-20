@@ -447,6 +447,32 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     });
 }
 
+/// Open Android's native share sheet for a strictly validated public share link.
+pub fn share_text(title: &str, text: &str) -> bool {
+    if !crate::backend::share::is_allowed_share_link(text) {
+        return false;
+    }
+    with_bridge(|env, cls, ctx| {
+        let Ok(j_title) = env.new_string(title) else {
+            return;
+        };
+        let Ok(j_text) = env.new_string(text) else {
+            return;
+        };
+        let _ = env.call_static_method(
+            cls,
+            "shareText",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V",
+            &[
+                JValue::Object(ctx),
+                JValue::Object(&j_title),
+                JValue::Object(&j_text),
+            ],
+        );
+    });
+    true
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnTransport(
     _env: JNIEnv,

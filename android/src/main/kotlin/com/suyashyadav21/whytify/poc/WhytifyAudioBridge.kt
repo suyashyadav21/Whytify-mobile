@@ -571,6 +571,26 @@ object WhytifyAudioBridge {
         window.navigationBarColor = color
     }
 
+    @JvmStatic
+    fun shareText(context: Context, title: String, text: String) {
+        mainHandler.post {
+            if (text.isBlank()) return@post
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(send, title)
+            val host = activityRef.get()
+            if (host != null && !host.isFinishing && !host.isDestroyed) {
+                host.startActivity(chooser)
+            } else {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(chooser)
+            }
+        }
+    }
+
     fun onSafPicked(uri: String, displayName: String) {
         nativeOnSafPicked(uri, displayName)
     }

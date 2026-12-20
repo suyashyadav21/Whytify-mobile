@@ -17,15 +17,16 @@ impl Media {
         &self,
         ext: &str,
     ) -> Result<Vec<(PathBuf, std::fs::Metadata)>, MediaError> {
-        self.files_in("cache", ext).await
+        self.files_in(&self.cache_root, "cache", ext).await
     }
 
     async fn files_in(
         &self,
+        base: &std::path::Path,
         sub: &str,
         ext: &str,
     ) -> Result<Vec<(PathBuf, std::fs::Metadata)>, MediaError> {
-        let mut dir = tokio::fs::read_dir(self.root.join(sub)).await?;
+        let mut dir = tokio::fs::read_dir(base.join(sub)).await?;
         let mut out = vec![];
         while let Some(e) = dir.next_entry().await? {
             if e.path().extension().is_some_and(|s| s == ext) {
@@ -50,9 +51,16 @@ impl Media {
     /// offline downloads. Returns how many went.
     pub(super) async fn remove_stale_parts(&self) -> u64 {
         let mut parts = vec![];
-        for sub in ["cache", "downloads"] {
-            parts.extend(self.files_in(sub, "part").await.unwrap_or_default());
-        }
+        parts.extend(
+            self.files_in(&self.cache_root, "cache", "part")
+                .await
+                .unwrap_or_default(),
+        );
+        parts.extend(
+            self.files_in(&self.root, "downloads", "part")
+                .await
+                .unwrap_or_default(),
+        );
         let mut removed = 0;
         for (path, meta) in parts {
             let age = meta
@@ -72,7 +80,7 @@ impl Media {
     /// in use are skipped.
     pub async fn clear(&self) -> Result<(), MediaError> {
         let _guard = self.cache_lock.lock().await;
-        let mut dir = tokio::fs::read_dir(self.root.join("cache")).await?;
+        let mut dir = tokio::fs::read_dir(self.cache_root.join("cache")).await?;
         while let Some(e) = dir.next_entry().await? {
             let p = e.path();
             let ours = p

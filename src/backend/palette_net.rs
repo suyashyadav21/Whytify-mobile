@@ -167,7 +167,7 @@ impl Cache {
 
 fn global_cache() -> &'static Mutex<Cache> {
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(Cache::open(cache_path(&super::data_dir()))))
+    CACHE.get_or_init(|| Mutex::new(Cache::open(cache_path(&super::api::cache_dir()))))
 }
 
 fn cache_path(data_dir: &Path) -> PathBuf {

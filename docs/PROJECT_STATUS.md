@@ -173,3 +173,15 @@ Recommendation: **PASS; R2.3, R2.3.1, R2.3.2, and R3 are closed.** The ARM64 rel
 - Wired `api::radio_now_playing(&track.id)` (ICY `StreamTitle`, track-ID-matched so stale titles cannot leak), a `LIVE` pill, and `radio.favorite` / `radio.unfavorite` heart labels into mobile `NowPlaying` (`src/features/player/mobile.rs`).
 - Hid non-functional Android OPML import/export buttons in `src/features/podcasts.rs` behind `if !cfg!(target_os = "android")`.
 - Host verification passed (`backend::radio` 4/4, `backend::podcasts` 8/8, `fmt`, `clippy`). **Physical device acceptance remains pending.**
+
+## R5.4 — Lyrics, Cover Colors, Imports, Cache Separation & Android Share Sheet (offline complete; device acceptance pending)
+
+- Separated disposable caches (`cache/`, `covers/`, `lyrics/`, `cache/palette.json`) to `api::cache_dir()` (`Context.getCacheDir()/whytify` on Android; equals `data_dir()` on desktop) with idempotent non-destructive `migrate_disposable_caches()` (atomic `.migtmp` copy/verify/rename fallback, never overwrites destination files, never touches `downloads/` or persistent JSON data).
+- Added Android native share sheet (`WhytifyAudioBridge.shareText` via `Intent.ACTION_SEND` + `createChooser`), mounted `ShareDialog` in `MobileShell`, and enforced a strict allowlist validator (`share::is_allowed_share_link`) permitting only `whytify://s/<id>[/<index>]` or HTTPS:443 public catalog links without credentials/API keys/control chars.
+- Host verification passed (`cargo test`: `470 passed, 0 failed, 7 ignored`; `fmt`, `clippy`, DOM `2/2`, native-host `314`, `git diff --check`). **Physical device acceptance remains pending.**
+
+## R5.5 — Offline Final Review & Release Build Preparation (device acceptance pending)
+
+- Cumulative review against `ac36238` hardened `share_text` to use `share::is_allowed_share_link` (strict allowlist) and `migrate_disposable_caches` to use `.migtmp` atomic copy-rename.
+- Preserved R4 Release APK verified at `target/r4-evidence/preserved-apk/app-release-dev-signed.apk` (`20,012,972` bytes, SHA-256 `DC1768D32FAC6FD7EDF172C4748E58CDFED44FB7028E88EB978CEEAC129C5A48`).
+- Consolidated device acceptance sequence documented in `docs/R4_R5_DEVICE_ACCEPTANCE.md`. R4 and R5 remain **open** pending physical device acceptance.

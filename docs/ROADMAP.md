@@ -32,5 +32,11 @@
 
 Latest user-reported Release test (2026-12-20) imported the isolated SAF folder successfully; scan completion, toast dismissal, and UI responsiveness passed with no freeze. The earlier intermittent freeze remains unreproduced with root cause unconfirmed. R4 is paused at the user's request; codec, missing-media, screen-off Repeat All, isolated SAF revoke/regrant, queue/settings restoration, and cleanup are deferred, not passed. See `docs/PROJECT_STATUS.md` and the R4 resume checklist.
 
+## Phase R5 – Online Music Sources & Streaming (offline implementation complete; device acceptance pending)
+- **R5.1:** Bounded `ytm_client`/`catalog_discover` timeouts; Android gating for `yt-dlp` fallback, SoundCloud tab/fallback, `DiscordCard`, `SpotifyCard`, and `EngineRow`.
+- **R5.2:** Opt-in Audius, Jamendo, and Internet Archive audit; `SoundCloud` removed from Android `ProviderHealth`; NAT64/6to4 IPv6 SSRF fix unified in `audius::is_public_ip` / `radio::is_public_ip`.
+- **R5.3:** Mobile `NowPlaying` ICY `StreamTitle` + `LIVE` pill + radio heart labels; dead Android OPML buttons hidden; CSP-safe loopback podcast covers verified.
+- **R5.4 / R5.5:** Disposable cache separation (`api::cache_dir()` + atomic idempotent migration keeping `downloads/` persistent), native Android share sheet with strict `share::is_allowed_share_link()` allowlist, and Release build preparation. See `docs/R4_R5_DEVICE_ACCEPTANCE.md`.
+
 ## Later Work (Not Started)
-- R4 final device acceptance for SAF grants, metadata/revocation, formats, offline playback and restart; R5 HTTPS streaming and recovery; R7 API compatibility and the documented JDK lint correction. Keep these gates separate.
+- R4 and R5 physical device acceptance; R6 advanced audio processing; R7 API 26–36 compatibility and the documented JDK 25.0.3 lint correction; deferred SoundCloud Android extractor, Spotify OAuth/Keystore, scrobbling, Listen Together, and Android OPML.

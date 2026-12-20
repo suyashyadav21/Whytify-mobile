@@ -105,6 +105,7 @@ pub struct Media {
     pub(super) tickets: Mutex<HashMap<String, Ticket>>,
     files: Mutex<HashMap<String, PathBuf>>,
     root: PathBuf,
+    cache_root: PathBuf,
     base: String,
     pub(super) port: u16,
     pub(super) secret: String,
@@ -151,14 +152,16 @@ pub(super) fn stream_url(s: &str) -> bool {
 impl Media {
     #[cfg(test)]
     pub async fn open(root: PathBuf) -> Result<Arc<Self>, MediaError> {
-        Self::open_with_health(root, super::health::ProviderHealth::new()).await
+        let cache_root = root.clone();
+        Self::open_with_dirs(root, cache_root, super::health::ProviderHealth::new()).await
     }
 
-    pub async fn open_with_health(
+    pub async fn open_with_dirs(
         root: PathBuf,
+        cache_root: PathBuf,
         health: super::health::ProviderHealth,
     ) -> Result<Arc<Self>, MediaError> {
-        tokio::fs::create_dir_all(root.join("cache")).await?;
+        tokio::fs::create_dir_all(cache_root.join("cache")).await?;
         // Loopback only: the proxy is never reachable from the network.
         let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
         let secret = uuid::Uuid::new_v4().to_string();
@@ -191,6 +194,7 @@ impl Media {
             tickets: Mutex::new(HashMap::new()),
             files: Mutex::new(files),
             root,
+            cache_root,
             base,
             port,
             secret,
@@ -256,9 +260,9 @@ impl Media {
         Some(ticket.clone())
     }
 
-    /// Folder of the small covers read from local files (`local_tags`).
+    /// Folder of the small covers read from local files (`local_tags`) and podcasts.
     pub(crate) fn covers_dir(&self) -> PathBuf {
-        self.root.join("covers")
+        self.cache_root.join("covers")
     }
 
     /// `http://127.0.0.1:<port>/<secret>`: the proxy prefix for this launch.
@@ -496,7 +500,7 @@ impl Media {
     }
 
     async fn load_disk_cache(&self, key: &str) -> Option<Resolved> {
-        let dir = self.root.join("cache");
+        let dir = self.cache_root.join("cache");
         let meta: serde_json::Value = serde_json::from_slice(
             &tokio::fs::read(dir.join(format!("{key}.json")))
                 .await

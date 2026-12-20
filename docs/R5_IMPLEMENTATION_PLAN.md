@@ -1,6 +1,6 @@
 # Whytify Mobile — R5 Implementation Plan (Online Music Sources & Streaming)
 
-**Status:** Approved Scope — R5.1 Offline Implementation In Progress  
+**Status:** R5.1–R5.5 Offline Implementation Complete (Physical Device Acceptance Pending)  
 **Date:** 2026-12-20  
 **Target Branch:** `r5-online-streaming` (branched from `r4-local-library-wip`; `main` preserved at `35bf273`)  
 **Prerequisites:** R2.3.2 (`PlaybackActor` + Media3), R3 (Mobile UI), and R4 (`r4-local-library-wip` checkpoint; device acceptance remains deferred and R4 is not closed)
