@@ -157,3 +157,11 @@ Recommendation: **PASS; R2.3, R2.3.1, R2.3.2, and R3 are closed.** The ARM64 rel
 - Gated unsupported Android features while preserving desktop: `fetch_stream` skips `yt-dlp` fallback on Android (`src/backend/media_resolve.rs`) to surface real `MediaError`s; `fallback_providers_for` excludes SoundCloud on Android (`src/backend/fallback.rs`); Search hides/rejects `Tab::SoundCloud` on Android (`src/features/search/logic.rs`, `page.rs`); Settings hides `DiscordCard`, `SpotifyCard`, and `yt-dlp` `EngineRow` on Android (`src/features/settings/general.rs`, `about.rs`).
 - Verified offline on host: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (`466 passed, 0 failed, 7 ignored`), `node --test scripts/test-dom.cjs` (`2/2`), `python scripts/verify-native-host.py` (`314` files), and `git diff --check`.
 - **Physical device acceptance remains pending** (YouTube Music catalog/playback, loopback chunked seeking, mixed local+online queues, and network-drop recovery await the consolidated device session).
+
+## R5.2 — Opt-In Open Providers: Audius, Jamendo & Internet Archive (offline implementation complete; device acceptance pending)
+
+- Audited `audius.rs`, `jamendo.rs`, `archive.rs`, `health.rs`, `media.rs`, and `radio.rs` on `r5-online-streaming`.
+- Filtered deferred `SoundCloud` out of `ProviderHealth::snapshot_for(!cfg!(target_os = "android"))` (`src/backend/health.rs`) and returned `Err(MediaError::Unavailable)` for `ProviderId::SoundCloud` in `Media::resolve` on Android (`src/backend/media.rs`).
+- Fixed IPv6 NAT64 / 6to4 / IPv4-compatible SSRF bypass in `is_public_v6` (`src/backend/providers/audius.rs`) and unified `radio.rs::is_public_ip` to delegate to it: `64:ff9b::/96` and `2002::/16` now validate the embedded IPv4 address via `is_public_v4`; `64:ff9b:1::/48`, `::/96`, `100::/64`, `2001:db8::/32`, and `2001::/32` are rejected.
+- Host verification passed (`backend::health`, `backend::providers`, `backend::api::browse_id_tests`, `fmt`, `clippy`).
+- **Physical device acceptance remains pending** (requires user-supplied Jamendo Client ID for Jamendo testing; Audius and Archive need no credentials).

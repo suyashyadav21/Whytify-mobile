@@ -254,29 +254,7 @@ pub fn filter_playable_stations(raw: Vec<RbStation>) -> Vec<RadioStation> {
 }
 
 pub fn is_public_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let [a, b, _, _] = v4.octets();
-            let cgnat = a == 100 && (64..=127).contains(&b);
-            !(v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_unspecified()
-                || v4.is_multicast()
-                || a == 0
-                || cgnat)
-        }
-        IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_public_ip(IpAddr::V4(mapped));
-            }
-            let seg0 = v6.segments()[0];
-            let ula = (seg0 & 0xfe00) == 0xfc00;
-            let link_local = (seg0 & 0xffc0) == 0xfe80;
-            !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || ula || link_local)
-        }
-    }
+    super::providers::audius::is_public_ip(ip)
 }
 
 /// Validate a radio or podcast stream URL against our strict scheme, credential, and port policy:

@@ -98,3 +98,8 @@
 - `main` is preserved at `35bf273`; R4 WIP is checkpointed on `r4-local-library-wip` (`3164849`, `ac36238`); R5 work is on `r5-online-streaming` (`docs/R5_IMPLEMENTATION_PLAN.md`).
 - R5.1 added bounded `ytm_client` / `catalog_discover` timeouts and Android gating for `yt-dlp` fallback, SoundCloud search/fallback, `DiscordCard`, `SpotifyCard`, and `EngineRow`. Desktop behavior is unchanged.
 - Host verification passed (`466 passed, 0 failed, 7 ignored`; fmt/clippy/DOM/native-host/diff clean). Physical device acceptance for R5.1 remains pending.
+
+## R5.2 open providers handoff (offline complete; device acceptance pending)
+- `ProviderHealth::snapshot_for` hides deferred `SoundCloud` on Android; `Media::resolve` rejects `sc-` on Android without invoking `yt-dlp`.
+- `audius.rs::is_public_v6` now validates embedded IPv4 for NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) and rejects `64:ff9b:1::/48`, `::/96`, `100::/64`, `2001:db8::/32`, and `2001::/32`; `radio.rs::is_public_ip` delegates to it.
+- Physical device acceptance remains pending (Jamendo requires a user-supplied Client ID).

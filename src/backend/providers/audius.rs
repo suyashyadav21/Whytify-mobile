@@ -73,7 +73,46 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
     if let Some(v4) = ip.to_ipv4_mapped() {
         return is_public_v4(v4);
     }
-    let seg0 = ip.segments()[0];
+    let segs = ip.segments();
+    // NAT64 well-known prefix (RFC 6052): validate the embedded IPv4 address.
+    if segs[0] == 0x0064
+        && segs[1] == 0xff9b
+        && segs[2] == 0
+        && segs[3] == 0
+        && segs[4] == 0
+        && segs[5] == 0
+    {
+        let embedded = Ipv4Addr::new(
+            (segs[6] >> 8) as u8,
+            segs[6] as u8,
+            (segs[7] >> 8) as u8,
+            segs[7] as u8,
+        );
+        return is_public_v4(embedded);
+    }
+    // NAT64 local-use prefix (RFC 8215): never public.
+    if segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2] == 0x0001 {
+        return false;
+    }
+    // 6to4 (RFC 3056): validate the embedded IPv4 address.
+    if segs[0] == 0x2002 {
+        let embedded = Ipv4Addr::new(
+            (segs[1] >> 8) as u8,
+            segs[1] as u8,
+            (segs[2] >> 8) as u8,
+            segs[2] as u8,
+        );
+        return is_public_v4(embedded);
+    }
+    // Deprecated IPv4-compatible (::/96), discard-only (100::/64), documentation (2001:db8::/32),
+    // and Teredo (2001::/32): never allow as public destinations.
+    if segs[..6] == [0; 6]
+        || (segs[0] == 0x0100 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0)
+        || (segs[0] == 0x2001 && (segs[1] == 0x0db8 || segs[1] == 0x0000))
+    {
+        return false;
+    }
+    let seg0 = segs[0];
     let unique_local = (seg0 & 0xfe00) == 0xfc00;
     let link_local = (seg0 & 0xffc0) == 0xfe80;
     !ip.is_loopback() && !ip.is_multicast() && !ip.is_unspecified() && !unique_local && !link_local
@@ -429,6 +468,36 @@ mod tests {
             .expect("public ip");
         assert_eq!(pinned.host, "8.8.8.8");
         assert_eq!(pinned.addrs, vec!["8.8.8.8:443".parse().unwrap()]);
+        assert!(pinned_client(&pinned.host, &pinned.addrs).is_ok());
+    }
+
+    #[tokio::test]
+    async fn ipv6_nat64_and_global_pinning_support() {
+        assert!(is_public_ip("2606:4700:4700::1111".parse().unwrap()));
+        assert!(is_public_ip("64:ff9b::808:808".parse().unwrap()));
+        assert!(!is_public_ip("fc00::1".parse().unwrap()));
+        assert!(!is_public_ip("fe80::1".parse().unwrap()));
+
+        // NAT64 / 6to4 / IPv4-compatible SSRF regressions.
+        assert!(!is_public_ip("64:ff9b::127.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("64:ff9b::169.254.169.254".parse().unwrap()));
+        assert!(!is_public_ip("64:ff9b::10.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("64:ff9b::172.16.0.1".parse().unwrap()));
+        assert!(!is_public_ip("64:ff9b::192.168.1.1".parse().unwrap()));
+        assert!(!is_public_ip("64:ff9b::100.64.0.1".parse().unwrap()));
+        assert!(!is_public_ip("64:ff9b::0.0.0.0".parse().unwrap()));
+        assert!(!is_public_ip("64:ff9b:1::1".parse().unwrap()));
+        assert!(!is_public_ip("2002:7f00:1::".parse().unwrap()));
+        assert!(!is_public_ip("2002:a9fe:a9fe::".parse().unwrap()));
+        assert!(is_public_ip("2002:0808:0808::".parse().unwrap()));
+        assert!(!is_public_ip("::127.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("100::1".parse().unwrap()));
+        assert!(!is_public_ip("2001:db8::1".parse().unwrap()));
+        assert!(!is_public_ip("2001::1".parse().unwrap()));
+
+        let pinned = resolve_and_pin_https("https://[2606:4700:4700::1111]/audio.mp3")
+            .await
+            .expect("public ipv6");
         assert!(pinned_client(&pinned.host, &pinned.addrs).is_ok());
     }
 

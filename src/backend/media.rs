@@ -389,17 +389,24 @@ impl Media {
         }
         match route_id(key) {
             Some(ProviderId::SoundCloud) => {
-                return match self.soundcloud_file(key).await {
-                    Ok((path, mime)) => {
-                        self.health.record_success(ProviderId::SoundCloud);
-                        Ok((self.grant(Input::File(path), mime, None), "soundcloud"))
-                    }
-                    Err(e) => {
-                        self.health
-                            .record_error(ProviderId::SoundCloud, e.to_string());
-                        Err(e)
-                    }
-                };
+                #[cfg(target_os = "android")]
+                {
+                    return Err(MediaError::Unavailable);
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    return match self.soundcloud_file(key).await {
+                        Ok((path, mime)) => {
+                            self.health.record_success(ProviderId::SoundCloud);
+                            Ok((self.grant(Input::File(path), mime, None), "soundcloud"))
+                        }
+                        Err(e) => {
+                            self.health
+                                .record_error(ProviderId::SoundCloud, e.to_string());
+                            Err(e)
+                        }
+                    };
+                }
             }
             Some(
                 pid @ (ProviderId::Audius | ProviderId::Jamendo | ProviderId::InternetArchive),

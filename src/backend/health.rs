@@ -110,9 +110,14 @@ impl ProviderHealth {
     }
 
     pub fn snapshot(&self) -> Vec<(ProviderId, ProviderHealthEntry)> {
+        self.snapshot_for(!cfg!(target_os = "android"))
+    }
+
+    pub fn snapshot_for(&self, include_soundcloud: bool) -> Vec<(ProviderId, ProviderHealthEntry)> {
         let map = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         MONITORED_PROVIDERS
             .iter()
+            .filter(|&&id| include_soundcloud || id != ProviderId::SoundCloud)
             .map(|&id| (id, map.get(&id).cloned().unwrap_or_default()))
             .collect()
     }
@@ -179,5 +184,17 @@ mod tests {
         let (_, msg2) = health.get(ProviderId::Jamendo).last_error.unwrap();
         assert!(!msg2.contains("abc123"));
         assert!(msg2.chars().count() <= MAX_ERROR_LEN);
+    }
+
+    #[test]
+    fn snapshot_for_excludes_soundcloud_on_android() {
+        let health = ProviderHealth::new();
+        let desktop = health.snapshot_for(true);
+        assert!(desktop.iter().any(|(id, _)| *id == ProviderId::SoundCloud));
+        assert_eq!(desktop.len(), 5);
+
+        let android = health.snapshot_for(false);
+        assert!(!android.iter().any(|(id, _)| *id == ProviderId::SoundCloud));
+        assert_eq!(android.len(), 4);
     }
 }
