@@ -1,6 +1,7 @@
 //! "Beğenilenler", "Geçmiş" and "Bilgisayarım" tabs.
 
 use dioxus::prelude::*;
+use std::collections::{BTreeMap, HashMap};
 
 use super::actions::{
     add_local_files, add_local_folder, go_to_search, play_all, refresh_local_tags, shuffle_all,
@@ -11,8 +12,10 @@ use crate::features::tracks::state::{library, update_library};
 use crate::features::tracks::TrackList;
 use crate::i18n::{t, t_args, t_count};
 use crate::model::Track;
-use crate::store::library::now_ms;
-use crate::ui::{toast, Button, ButtonVariant, Dialog, DialogSize, GradientPlayButton, PlaySize};
+use crate::store::library::{now_ms, Library};
+use crate::ui::{
+    toast, Button, ButtonSize, ButtonVariant, Dialog, DialogSize, GradientPlayButton, PlaySize,
+};
 
 /// Gradient play button, Shuffle and the song count; `children` go on the right.
 #[component]
@@ -66,54 +69,170 @@ pub fn LikedTab() -> Element {
 
 #[component]
 pub fn LocalTab() -> Element {
-    let files = library().local_files.clone();
+    let lib = library();
+    let files = lib.local_files.clone();
     let list = files.clone();
     let to_refresh = files.clone();
+    let play_files = files.clone();
+    let shuffle_files = files.clone();
+    let mut view = use_signal(|| "songs".to_owned());
+    let scanning = super::actions::local_scan_active();
+    let shown_tracks = if view() == "songs" {
+        let mut sorted = files.clone();
+        crate::backend::android_local::sort_tracks(&mut sorted);
+        Some(sorted)
+    } else {
+        None
+    };
+    let groups = if view() == "songs" {
+        Vec::new()
+    } else {
+        local_groups(&lib, &files, view().as_str())
+    };
+    let android = cfg!(target_os = "android");
     rsx! {
-        if !files.is_empty() {
-            PlayBar { tracks: files.clone(),
-                Button {
-                    variant: ButtonVariant::Ghost,
-                    icon: "refresh-cw",
-                    onclick: move |_| refresh_local_tags(to_refresh.clone()),
-                    {t("library.local.refresh")}
-                }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    icon: "folder-open",
-                    onclick: move |_| add_local_folder(),
-                    {t("library.local.add_folder")}
-                }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    icon: "plus",
-                    onclick: move |_| add_local_files(),
-                    {t("library.local.add_file")}
+        div { class: "mb-3 flex flex-wrap items-center gap-2", role: "toolbar", "aria-label": crate::features::library::local_tab_label(),
+            for (key , label) in [
+                ("songs", t("search.tab.songs")),
+                ("albums", t("search.tab.albums")),
+                ("artists", t("search.tab.artists")),
+                ("folders", t("library.local.view.folders")),
+            ] {
+                button {
+                    r#type: "button",
+                    class: if view() == key { "min-h-12 rounded-lg bg-accent/15 px-3 text-sm font-semibold text-accent" } else { "min-h-12 rounded-lg px-3 text-sm text-muted hover:bg-hover" },
+                    "aria-pressed": view() == key,
+                    onclick: move |_| view.set(key.to_owned()),
+                    "{label}"
                 }
             }
         }
-        TrackList {
-            sortable: true,
-            tracks: files,
-            show_album: false,
-            label: t("library.tab.local"),
-            on_remove: move |i: usize| {
-                if let Some(track) = list.get(i) {
-                    update_library(|l| l.remove_local_file(&track.id));
-                    toast(t("library.local.removed"));
+        if !files.is_empty() {
+            div { class: "mb-3 flex flex-wrap items-center gap-2",
+                GradientPlayButton { size: PlaySize::Md, label: t("common.play"), onclick: move |_| play_all(&play_files) }
+                Button { variant: ButtonVariant::Secondary, icon: "shuffle", onclick: move |_| shuffle_all(&shuffle_files), {t("common.shuffle")} }
+            }
+        }
+        div { class: if android { "mb-3 grid grid-cols-2 gap-2" } else { "mb-4 flex flex-wrap items-center gap-2" }, role: "toolbar", "aria-label": crate::features::library::local_tab_label(),
+            Button {
+                size: ButtonSize::Md,
+                variant: if android { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                icon: "plus",
+                class: if android { "min-h-12 w-full px-3" } else { "" },
+                disabled: scanning,
+                onclick: move |_| add_local_files(),
+                {t("library.local.add_file")}
+            }
+            Button {
+                size: ButtonSize::Md,
+                variant: ButtonVariant::Secondary,
+                icon: "folder-open",
+                class: if android { "min-h-12 w-full px-3" } else { "" },
+                disabled: scanning,
+                onclick: move |_| add_local_folder(),
+                {t("library.local.add_folder")}
+            }
+            Button {
+                size: ButtonSize::Md,
+                variant: ButtonVariant::Ghost,
+                icon: "refresh-cw",
+                loading: scanning,
+                class: if android { "col-span-2 min-h-12 w-full px-3" } else { "" },
+                disabled: scanning,
+                onclick: move |_| refresh_local_tags(to_refresh.clone()),
+                {t("library.local.refresh")}
+            }
+        }
+        if scanning {
+            div { class: "mb-3 text-sm text-muted", role: "status", {t("library.local.scanning")} }
+        }
+        if view() == "songs" {
+            TrackList {
+                sortable: true,
+                tracks: shown_tracks.unwrap_or_default(),
+                show_album: false,
+                label: crate::features::library::local_tab_label(),
+                on_remove: move |i: usize| {
+                    if let Some(track) = list.get(i) {
+                        update_library(|l| l.remove_local_file(&track.id));
+                        toast(t("library.local.removed"));
+                    }
+                },
+                empty: rsx! {
+                    IllustratedEmpty {
+                        compact: android,
+                        icon: "hard-drive",
+                        title: crate::features::library::local_empty_title(),
+                        text: t("library.empty.local.body"),
+                    }
                 }
-            },
-            empty: rsx! {
-                IllustratedEmpty {
-                    icon: "hard-drive",
-                    title: t("library.empty.local.title"),
-                    text: t("library.empty.local.body"),
-                    Button { icon: "plus", onclick: move |_| add_local_files(), {t("library.local.add_file")} }
-                    Button { variant: ButtonVariant::Secondary, icon: "folder-open", onclick: move |_| add_local_folder(), {t("library.local.add_folder")} }
+            }
+        } else if groups.is_empty() {
+            IllustratedEmpty {
+                compact: android,
+                icon: if view() == "albums" { "disc-3" } else if view() == "artists" { "users" } else { "folder-open" },
+                title: crate::features::library::local_empty_title(),
+                text: t("library.empty.local.body"),
+            }
+        } else {
+            for (name , tracks) in groups {
+                {
+                    let play_tracks = tracks.clone();
+                    rsx! {
+                section { key: "{view()}-{name}", class: "mb-5",
+                    div { class: "mb-2 flex min-h-12 items-center justify-between gap-2",
+                        h2 { class: "min-w-0 truncate text-base font-semibold text-fg", "{name}" }
+                        Button { variant: ButtonVariant::Ghost, icon: "play", onclick: move |_| play_all(&play_tracks), {t("common.play")} }
+                    }
+                    TrackList { tracks: tracks.clone(), label: name.clone(), show_album: view() != "albums" }
                 }
-            },
+                    }
+                }
+            }
         }
     }
+}
+
+fn local_groups(lib: &Library, files: &[Track], view: &str) -> Vec<(String, Vec<Track>)> {
+    let details: HashMap<&str, _> = lib
+        .local_details
+        .iter()
+        .map(|detail| (detail.id.as_str(), detail))
+        .collect();
+    let mut groups: BTreeMap<String, Vec<Track>> = BTreeMap::new();
+    for track in files {
+        let keys: Vec<String> = match view {
+            "albums" => track
+                .album
+                .as_ref()
+                .map(|album| vec![album.title.to_string()])
+                .unwrap_or_default(),
+            "artists" => track
+                .artists
+                .iter()
+                .map(|artist| artist.name.to_string())
+                .collect(),
+            "folders" => details
+                .get(track.id.as_str())
+                .and_then(|detail| detail.folder.clone())
+                .map(|folder| vec![folder])
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        for key in keys {
+            let entries = groups.entry(key).or_default();
+            if !entries.iter().any(|entry| entry.id == track.id) {
+                entries.push(track.clone());
+            }
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(name, mut tracks)| {
+            crate::backend::android_local::sort_tracks(&mut tracks);
+            (name, tracks)
+        })
+        .collect()
 }
 
 fn day_text(day: i64, today: i64) -> String {

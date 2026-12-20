@@ -186,7 +186,7 @@ pub fn apply_snapshot(snap: &PlaybackSnapshot) {
 /// Apply one UI-thread side effect emitted by the playback runtime.
 /// Must be called only on the Dioxus UI thread.
 #[cfg(target_os = "android")]
-pub fn apply_ui_effect(effect: UiEffect) {
+pub async fn apply_ui_effect(effect: UiEffect) {
     match effect {
         UiEffect::Toast(msg) => crate::ui::toast(msg),
         UiEffect::ToastError(msg) => crate::ui::toast_error(msg),
@@ -200,6 +200,113 @@ pub fn apply_ui_effect(effect: UiEffect) {
         UiEffect::NotifyPaused(src) => super::device_watch::notify_paused(src),
         UiEffect::NotifyEndpointSynced => super::device_watch::notify_endpoint_synced(),
         UiEffect::ClearSleep => super::sleep::cancel(),
+        UiEffect::LocalLibraryBatch {
+            request_id,
+            tracks,
+            details,
+            seen_ids,
+            legacy_aliases,
+            reconcile_groups,
+            complete,
+            permission_denied,
+            error,
+        } => {
+            let added_count = seen_ids.len();
+            #[cfg(all(target_os = "android", debug_assertions))]
+            eprintln!(
+                "R4Scan ui_store_begin request={request_id} items={} complete={complete} thread={:?}",
+                tracks.len(),
+                std::thread::current().id()
+            );
+            // Library reconciliation can clone and merge the entire saved library. Keep that
+            // synchronous work off the Dioxus executor so navigation and playback controls
+            // continue to be serviced while a scan result is committed.
+            let update = run_blocking_update(move || {
+                let seen: std::collections::HashSet<_> = seen_ids.into_iter().collect();
+                let result = crate::store::library().update(|lib| {
+                    let updated = lib
+                        .upsert_android_local(&tracks, &details)
+                        .merge_android_local_aliases(&tracks, &legacy_aliases);
+                    if complete && !reconcile_groups.is_empty() {
+                        updated.reconcile_android_sources(&seen, &reconcile_groups)
+                    } else {
+                        updated
+                    }
+                });
+                result.map(|_| ())
+            })
+            .await;
+            #[cfg(all(target_os = "android", debug_assertions))]
+            eprintln!(
+                "R4Scan ui_store_joined request={request_id} ok={}",
+                update.is_ok()
+            );
+
+            let update_failed = match update {
+                Ok(Ok(())) => false,
+                Ok(Err(_)) | Err(_) => true,
+            };
+            *crate::features::tracks::state::LIBRARY_REV.write() += 1;
+            if complete {
+                crate::features::library::actions::finish_local_scan(request_id);
+                if update_failed {
+                    crate::ui::toast_critical(crate::i18n::t("error.store.write"));
+                    return;
+                }
+                if permission_denied {
+                    crate::ui::toast_error(crate::i18n::t("library.local.permission_denied"));
+                } else if let Some(error) = error {
+                    crate::ui::toast_error(crate::i18n::t(
+                        crate::backend::android_local::scan_error_key(&error),
+                    ));
+                } else if added_count > 0 {
+                    #[cfg(all(target_os = "android", debug_assertions))]
+                    eprintln!(
+                        "R4Scan toast_success_begin request={request_id} count={added_count}"
+                    );
+                    crate::ui::toast_success(crate::i18n::t_count("home.local_added", added_count));
+                    #[cfg(all(target_os = "android", debug_assertions))]
+                    eprintln!("R4Scan toast_success_end request={request_id}");
+                }
+            } else if update_failed {
+                crate::ui::toast_critical(crate::i18n::t("error.store.write"));
+            }
+        }
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+async fn run_blocking_update<T, F>(update: F) -> Result<T, tokio::task::JoinError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    tokio::task::spawn_blocking(update).await
+}
+
+#[cfg(test)]
+mod blocking_update_tests {
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn blocking_library_work_yields_the_runtime_for_ui_events() {
+        let worker = super::run_blocking_update(|| {
+            std::thread::sleep(Duration::from_millis(80));
+            42
+        });
+        tokio::pin!(worker);
+
+        let ui_event = async {
+            tokio::task::yield_now().await;
+            7
+        };
+        tokio::pin!(ui_event);
+        let ui_result = tokio::select! {
+            result = &mut worker => panic!("blocking update completed on the UI executor: {result:?}"),
+            result = &mut ui_event => result,
+        };
+        assert_eq!(ui_result, 7);
+        assert_eq!(worker.await.unwrap(), 42);
     }
 }
 
@@ -390,6 +497,11 @@ pub fn add_last(tracks: &[Track]) {
 }
 
 fn add_tracks(tracks: &[Track], next: bool) {
+    // Listen-together session state is a Dioxus global signal. Resolve guest forwarding on the
+    // caller/UI thread before sending queue mutations to the independent Android playback actor.
+    if tracks.is_empty() || crate::features::listen::suggest(tracks) {
+        return;
+    }
     #[cfg(target_os = "android")]
     {
         let cmd = if next {
@@ -405,10 +517,6 @@ fn add_tracks(tracks: &[Track], next: bool) {
     }
     #[cfg(not(target_os = "android"))]
     {
-        // A listen-together guest's queue mirrors the host's: the songs go to the host instead.
-        if tracks.is_empty() || crate::features::listen::suggest(tracks) {
-            return;
-        }
         let was_empty = QUEUE.peek().is_empty();
         // After the queue ended, Play would restart the finished song: move on to the added one.
         let ended = with_core(|c| c.ended) && !STATUS.peek().is_active();

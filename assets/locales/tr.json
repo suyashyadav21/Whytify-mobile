@@ -401,6 +401,7 @@
   "library.empty.liked.title": "Henüz beğendiğin şarkı yok",
   "library.empty.local.body": "MP3, FLAC, M4A gibi dosyaları seç; internet olmadan da çalar.",
   "library.empty.local.title": "Bilgisayarından müzik ekle",
+  "library.empty.local.title.android": "Telefonundan müzik ekle",
   "library.empty.playlists.body": "Sıfırdan bir liste yap ya da Spotify veya YouTube'dan getir.",
   "library.empty.playlists.create": "Çalma listesi oluştur",
   "library.empty.playlists.title": "Henüz çalma listen yok",
@@ -436,6 +437,7 @@
   "library.tab.history": "Geçmiş",
   "library.tab.liked": "Beğenilenler",
   "library.tab.local": "Bilgisayarım",
+  "library.tab.local.android": "Bu cihazda",
   "library.tab.playlists": "Çalma listeleri",
   "library.title": "Kitaplığım",
   "listen.added": "Bir arkadaşın sıraya şarkı ekledi",
@@ -1092,6 +1094,14 @@
   "ytdlp.error.broken": "İndirilen yardımcı dosya çalışmadı. Tekrar indirmeyi dene.",
   "ytdlp.error.checksum": "İndirilen dosya doğrulanamadı, bu yüzden kurulmadı.",
   "nav.more": "Daha fazla",
-  "settings.general.theme.help.mobile": "A\u00e7\u0131k, koyu veya sistem g\u00f6r\u00fcn\u00fcm\u00fcn\u00fc kullan.",
-  "settings.mobile.appearance": "G\u00f6r\u00fcn\u00fcm"
+  "settings.general.theme.help.mobile": "Açık, koyu veya sistem görünümünü kullan.",
+  "settings.mobile.appearance": "Görünüm",
+  "library.local.view.folders": "Klas?rler",
+  "library.local.scanning": "Yerel m?zik taran?yor?",
+  "library.local.permission_denied": "Ses izni reddedildi. Se?ti?iniz dosya veya klas?rleri yine de ekleyebilirsiniz.",
+  "library.local.scan_busy": "Zaten bir yerel m?zik taramas? s?r?yor.",
+  "library.local.scan_limit": "Yerel m?zik koleksiyonu ?u anki tarama s?n?r?n? a??yor.",
+  "library.local.scan_unavailable": "Se?ilen m?zi?e eri?ilemiyor veya eri?im izni kald?r?lm??.",
+  "library.local.picker_unavailable": "Android dosya se?ici kullan?lam?yor.",
+  "library.local.scan_failed": "Yerel m?zik taranamad?."
 }

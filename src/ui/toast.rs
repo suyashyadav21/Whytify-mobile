@@ -1,15 +1,13 @@
 //! Toasts: `ToastHost {}` once in the app root, `toast("text")` from anywhere.
 //!
-//! ```ignore
-//! toast("Kitaplığına eklendi");            // info (5 s)
-//! toast_success("120 şarkı eklendi");     // success (4 s)
-//! toast_error("Bağlantı kurulamadı.");     // error (8 s)
-//! ```
-//! All transient toasts auto-dismiss (pausing while hovered or focused). Identical messages
-//! merge into a single toast with a repeat count, and the visible stack is capped at 3.
+//! Success and informational notices close after 3 seconds. Warnings and noncritical errors
+//! stay for 6 seconds; critical notices stay until dismissed. A single host timer manages all
+//! visible notices, and epochs prevent an old timer from closing a refreshed notice.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
 use dioxus::prelude::*;
 
@@ -20,7 +18,9 @@ pub enum ToastKind {
     #[default]
     Info,
     Success,
+    Warning,
     Error,
+    Critical,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -30,22 +30,22 @@ pub struct ToastItem {
     pub text: String,
     pub count: usize,
     pub epoch: u64,
-    pub remaining_ms: u64,
+    /// `None` marks a critical notification that waits for acknowledgement.
+    pub remaining_ms: Option<u64>,
 }
 
 pub const MAX_VISIBLE: usize = 3;
 
-/// Default auto-dismiss duration for each toast kind.
-pub fn lifetime(kind: ToastKind) -> Duration {
+/// Default auto-dismiss duration. Critical notices have no timer.
+pub fn lifetime(kind: ToastKind) -> Option<Duration> {
     match kind {
-        ToastKind::Success => Duration::from_secs(4),
-        ToastKind::Info => Duration::from_secs(5),
-        ToastKind::Error => Duration::from_secs(8),
+        ToastKind::Info | ToastKind::Success => Some(Duration::from_secs(3)),
+        ToastKind::Warning | ToastKind::Error => Some(Duration::from_secs(6)),
+        ToastKind::Critical => None,
     }
 }
 
-/// Pure queue state for merging, capping, and clock-driven expiration (unit-tested).
-#[allow(dead_code)]
+/// Queue state for merging and stale-timer-safe expiration.
 #[derive(Clone, Debug, Default)]
 pub struct ToastQueue {
     pub items: Vec<ToastItem>,
@@ -53,72 +53,88 @@ pub struct ToastQueue {
     next_epoch: u64,
 }
 
-#[allow(dead_code)]
 impl ToastQueue {
     pub fn push(&mut self, kind: ToastKind, text: impl Into<String>) {
         let text = text.into();
-        let ttl_ms = lifetime(kind).as_millis() as u64;
-        self.next_epoch += 1;
+        self.next_epoch = self.next_epoch.wrapping_add(1).max(1);
+        let epoch = self.next_epoch;
+        let ttl_ms = lifetime(kind).map(|d| d.as_millis() as u64);
         if let Some(existing) = self
             .items
             .iter_mut()
-            .find(|t| t.kind == kind && t.text == text)
+            .find(|item| item.kind == kind && item.text == text)
         {
-            existing.count += 1;
-            existing.epoch = self.next_epoch;
-            existing.remaining_ms = ttl_ms;
-            return;
-        }
-        self.next_id += 1;
-        self.items.push(ToastItem {
-            id: self.next_id,
-            kind,
-            text,
-            count: 1,
-            epoch: self.next_epoch,
-            remaining_ms: ttl_ms,
-        });
-        let excess = self.items.len().saturating_sub(MAX_VISIBLE);
-        self.items.drain(..excess);
-    }
-
-    /// Advance the queue by `elapsed_ms` (skipping any toast IDs currently hovered/focused).
-    pub fn tick(&mut self, elapsed_ms: u64, paused_ids: &[u64]) {
-        for item in &mut self.items {
-            if !paused_ids.contains(&item.id) {
-                item.remaining_ms = item.remaining_ms.saturating_sub(elapsed_ms);
-            }
-        }
-        self.items.retain(|t| t.remaining_ms > 0);
-    }
-}
-
-static TOASTS: GlobalSignal<Vec<ToastItem>> = Signal::global(Vec::new);
-static NEXT_TOAST: AtomicU64 = AtomicU64::new(1);
-static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
-
-pub fn toast_kind(kind: ToastKind, text: impl Into<String>) {
-    let text = text.into();
-    let epoch = NEXT_EPOCH.fetch_add(1, Ordering::Relaxed);
-    let ttl_ms = lifetime(kind).as_millis() as u64;
-    TOASTS.with_mut(|list| {
-        if let Some(existing) = list.iter_mut().find(|t| t.kind == kind && t.text == text) {
             existing.count += 1;
             existing.epoch = epoch;
             existing.remaining_ms = ttl_ms;
             return;
         }
-        list.push(ToastItem {
-            id: NEXT_TOAST.fetch_add(1, Ordering::Relaxed),
+
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.items.push(ToastItem {
+            id: self.next_id,
             kind,
             text,
             count: 1,
             epoch,
             remaining_ms: ttl_ms,
         });
-        let excess = list.len().saturating_sub(MAX_VISIBLE);
-        list.drain(..excess);
-    });
+        while self.items.len() > MAX_VISIBLE {
+            // Keep actionable notices visible. If all existing notices are critical, a new
+            // critical notice may exceed the soft cap; a transient one is discarded instead.
+            if let Some(index) = self
+                .items
+                .iter()
+                .position(|item| item.kind != ToastKind::Critical)
+            {
+                self.items.remove(index);
+            } else if kind != ToastKind::Critical {
+                self.items.pop();
+                break;
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub fn dismiss(&mut self, id: u64) {
+        self.items.retain(|item| item.id != id);
+    }
+
+    /// Remove a timed notice only if it still has the epoch the timer observed.
+    pub fn expire(&mut self, id: u64, epoch: u64) -> bool {
+        let Some(index) = self
+            .items
+            .iter()
+            .position(|item| item.id == id && item.epoch == epoch && item.remaining_ms.is_some())
+        else {
+            return false;
+        };
+        self.items.remove(index);
+        true
+    }
+
+    /// Advance timers in pure tests. The runtime host keeps its timer state locally so this does
+    /// not cause a UI signal write on every clock tick.
+    #[cfg(test)]
+    pub fn tick(&mut self, elapsed_ms: u64, paused_ids: &[u64]) {
+        for item in &mut self.items {
+            if !paused_ids.contains(&item.id) {
+                if let Some(remaining) = &mut item.remaining_ms {
+                    *remaining = remaining.saturating_sub(elapsed_ms);
+                }
+            }
+        }
+        self.items
+            .retain(|item| item.remaining_ms.is_none_or(|remaining| remaining > 0));
+    }
+}
+
+static TOASTS: GlobalSignal<ToastQueue> = Signal::global(ToastQueue::default);
+static PAUSED_TOASTS: GlobalSignal<HashSet<u64>> = Signal::global(HashSet::new);
+
+pub fn toast_kind(kind: ToastKind, text: impl Into<String>) {
+    TOASTS.with_mut(|queue| queue.push(kind, text));
 }
 
 pub fn toast(text: impl Into<String>) {
@@ -129,56 +145,74 @@ pub fn toast_success(text: impl Into<String>) {
     toast_kind(ToastKind::Success, text);
 }
 
+#[allow(dead_code)] // Used by Android scan and picker flows; desktop has no local scan action.
+pub fn toast_warning(text: impl Into<String>) {
+    toast_kind(ToastKind::Warning, text);
+}
+
 pub fn toast_error(text: impl Into<String>) {
     toast_kind(ToastKind::Error, text);
 }
 
+#[allow(dead_code)] // Reserved for actionable failures that require acknowledgement.
+pub fn toast_critical(text: impl Into<String>) {
+    toast_kind(ToastKind::Critical, text);
+}
+
 fn dismiss(id: u64) {
-    TOASTS.with_mut(|list| list.retain(|t| t.id != id));
+    TOASTS.with_mut(|queue| queue.dismiss(id));
+    PAUSED_TOASTS.with_mut(|paused| {
+        paused.remove(&id);
+    });
+}
+
+fn set_paused(id: u64, is_paused: bool) {
+    PAUSED_TOASTS.with_mut(|paused| {
+        if is_paused {
+            paused.insert(id);
+        } else {
+            paused.remove(&id);
+        }
+    });
 }
 
 const TICK: Duration = Duration::from_millis(100);
 
+#[derive(Clone, Copy)]
+struct ToastTimer {
+    epoch: u64,
+    remaining: Duration,
+}
+
+fn should_advance_timer(
+    window_visible: bool,
+    paused: bool,
+    window_visibility_supported: bool,
+) -> bool {
+    (!window_visibility_supported || window_visible) && !paused
+}
+
+impl ToastTimer {
+    fn advance(&mut self, epoch: u64, lifetime: Duration, elapsed: Duration, should_count: bool) {
+        if self.epoch != epoch {
+            *self = Self {
+                epoch,
+                remaining: lifetime,
+            };
+        } else if should_count {
+            self.remaining = self.remaining.saturating_sub(elapsed);
+        }
+    }
+}
+
 #[component]
 fn ToastView(item: ToastItem) -> Element {
     let id = item.id;
-    let kind = item.kind;
-    let epoch = item.epoch;
-    let mut hovered = use_signal(|| false);
-    let mut focused = use_signal(|| false);
-    #[cfg(not(target_os = "android"))]
-    let win = try_consume_context::<dioxus::desktop::DesktopContext>();
-    #[cfg(target_os = "android")]
-    let win = try_consume_context::<dioxus::mobile::DesktopContext>();
-    let mut latest_epoch = use_signal(|| epoch);
-    use_effect(use_reactive!(|epoch| {
-        latest_epoch.set(epoch);
-    }));
-    use_future(use_reactive!(|epoch| {
-        let win = win.clone();
-        async move {
-            let mut left = lifetime(kind);
-            while !left.is_zero() {
-                tokio::time::sleep(TICK).await;
-                if *latest_epoch.peek() != epoch {
-                    return;
-                }
-                let window_visible = win
-                    .as_ref()
-                    .is_none_or(|w| w.is_visible() && !w.is_minimized());
-                if window_visible && !hovered() && !focused() {
-                    left = left.saturating_sub(TICK);
-                }
-            }
-            if *latest_epoch.peek() == epoch {
-                dismiss(id);
-            }
-        }
-    }));
     let (icon, tone, role) = match item.kind {
         ToastKind::Info => ("info", "text-info", "status"),
         ToastKind::Success => ("circle-check", "text-success", "status"),
-        ToastKind::Error => ("circle-alert", "text-danger-text", "alert"),
+        ToastKind::Warning => ("circle-alert", "text-info", "status"),
+        ToastKind::Error | ToastKind::Critical => ("circle-alert", "text-danger-text", "alert"),
     };
     let display = if item.count > 1 {
         format!("{} (×{})", item.text, item.count)
@@ -188,17 +222,25 @@ fn ToastView(item: ToastItem) -> Element {
     rsx! {
         div {
             role,
-            onmouseenter: move |_| hovered.set(true),
-            onmouseleave: move |_| hovered.set(false),
-            onfocusin: move |_| focused.set(true),
-            onfocusout: move |_| focused.set(false),
-            class: "ow-toast-in pointer-events-auto ow-glass flex w-[360px] max-w-full items-start gap-3 rounded-lg py-3 pl-4 pr-2",
+            onmouseenter: move |_| set_paused(id, true),
+            onmouseleave: move |_| set_paused(id, false),
+            onfocusin: move |_| set_paused(id, true),
+            onfocusout: move |_| set_paused(id, false),
+            class: if cfg!(target_os = "android") {
+                "ow-toast-in pointer-events-none ow-glass flex w-[360px] max-w-full items-start gap-3 rounded-lg py-3 pl-4 pr-2"
+            } else {
+                "ow-toast-in pointer-events-auto ow-glass flex w-[360px] max-w-full items-start gap-3 rounded-lg py-3 pl-4 pr-2"
+            },
             Icon { name: icon, size: 20, class: "mt-0.5 {tone}" }
             p { class: "min-w-0 flex-1 py-0.5 text-sm text-fg", "{display}" }
             button {
                 r#type: "button",
                 "aria-label": crate::i18n::t("common.close"),
-                class: "flex h-9 w-9 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg",
+                class: if cfg!(target_os = "android") {
+                    "pointer-events-auto flex h-12 w-12 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg"
+                } else {
+                    "pointer-events-auto flex h-9 w-9 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg"
+                },
                 onclick: move |_| dismiss(id),
                 Icon { name: "x", size: 16 }
             }
@@ -206,14 +248,92 @@ fn ToastView(item: ToastItem) -> Element {
     }
 }
 
-/// Renders the stack at bottom-right. Mount once near the root.
+/// Renders the stack at bottom-right. Mount once near the root; this owns the single timer task.
 #[component]
 pub fn ToastHost() -> Element {
-    let items = TOASTS.read();
+    #[cfg(not(target_os = "android"))]
+    let win = try_consume_context::<dioxus::desktop::DesktopContext>();
+
+    use_future(move || {
+        #[cfg(not(target_os = "android"))]
+        let win = win.clone();
+        async move {
+            let mut timers = HashMap::<u64, ToastTimer>::new();
+            let mut last_tick = Instant::now();
+            loop {
+                tokio::time::sleep(TICK).await;
+                let now = Instant::now();
+                let elapsed = now.saturating_duration_since(last_tick);
+                last_tick = now;
+                let items: Vec<_> = TOASTS
+                    .peek()
+                    .items
+                    .iter()
+                    .map(|item| (item.id, item.kind, item.epoch))
+                    .collect();
+                let visible_ids: HashSet<_> = items.iter().map(|(id, _, _)| *id).collect();
+                let paused = PAUSED_TOASTS.peek().clone();
+                #[cfg(target_os = "android")]
+                let window_visible = true;
+                #[cfg(not(target_os = "android"))]
+                let window_visible = win
+                    .as_ref()
+                    .is_none_or(|window| window.is_visible() && !window.is_minimized());
+
+                timers.retain(|id, _| visible_ids.contains(id));
+                for &(id, kind, epoch) in &items {
+                    let Some(lifetime) = lifetime(kind) else {
+                        timers.remove(&id);
+                        continue;
+                    };
+                    let timer = timers.entry(id).or_insert(ToastTimer {
+                        epoch,
+                        remaining: lifetime,
+                    });
+                    timer.advance(
+                        epoch,
+                        lifetime,
+                        elapsed,
+                        should_advance_timer(
+                            window_visible,
+                            paused.contains(&id),
+                            !cfg!(target_os = "android"),
+                        ),
+                    );
+                }
+
+                let expired: Vec<_> = timers
+                    .iter()
+                    .filter(|(_, timer)| timer.remaining.is_zero())
+                    .map(|(id, timer)| (*id, timer.epoch))
+                    .collect();
+                if !expired.is_empty() {
+                    TOASTS.with_mut(|queue| {
+                        for (id, epoch) in expired {
+                            queue.expire(id, epoch);
+                        }
+                    });
+                }
+                if PAUSED_TOASTS
+                    .peek()
+                    .iter()
+                    .any(|id| !visible_ids.contains(id))
+                {
+                    PAUSED_TOASTS.with_mut(|paused| paused.retain(|id| visible_ids.contains(id)));
+                }
+            }
+        }
+    });
+
+    let queue = TOASTS.read();
     rsx! {
         div {
-            class: "pointer-events-none fixed bottom-24 right-6 z-50 flex flex-col gap-2",
-            for item in items.iter() {
+            class: if cfg!(target_os = "android") {
+                "ow-mobile-toast-host pointer-events-none fixed z-50 flex flex-col gap-2"
+            } else {
+                "pointer-events-none fixed bottom-24 right-6 z-50 flex flex-col gap-2"
+            },
+            for item in queue.items.iter() {
                 ToastView { key: "{item.id}", item: item.clone() }
             }
         }
@@ -225,30 +345,101 @@ mod tests {
     use super::*;
 
     #[test]
-    fn toasts_merge_identical_cap_at_3_and_auto_dismiss_with_hover_pause() {
-        let mut q = ToastQueue::default();
-        q.push(ToastKind::Error, "Network error");
-        q.push(ToastKind::Error, "Network error");
-        assert_eq!(q.items.len(), 1);
-        assert_eq!(q.items[0].count, 2);
-        assert_eq!(q.items[0].remaining_ms, 8_000);
+    fn transient_lifetimes_and_sticky_critical_notices_are_correct() {
+        assert_eq!(lifetime(ToastKind::Info), Some(Duration::from_secs(3)));
+        assert_eq!(lifetime(ToastKind::Success), Some(Duration::from_secs(3)));
+        assert_eq!(lifetime(ToastKind::Warning), Some(Duration::from_secs(6)));
+        assert_eq!(lifetime(ToastKind::Error), Some(Duration::from_secs(6)));
+        assert_eq!(lifetime(ToastKind::Critical), None);
 
-        q.push(ToastKind::Success, "Saved");
-        assert_eq!(q.items[1].remaining_ms, 4_000);
-        q.push(ToastKind::Info, "Updated");
-        q.push(ToastKind::Info, "Extra");
-        // Capped at 3 (oldest dropped).
-        assert_eq!(q.items.len(), 3);
-        assert_eq!(q.items[0].text, "Saved");
+        let mut queue = ToastQueue::default();
+        queue.push(ToastKind::Critical, "Permission required");
+        queue.tick(60_000, &[]);
+        assert_eq!(queue.items.len(), 1);
+        assert_eq!(queue.items[0].remaining_ms, None);
+    }
 
-        // Advance 4s while "Saved" is hovered -> "Saved" stays, "Updated" (5s) drops to 1s.
-        let saved_id = q.items[0].id;
-        q.tick(4_000, &[saved_id]);
-        assert_eq!(q.items.len(), 3);
-        assert_eq!(q.items[0].remaining_ms, 4_000);
+    #[test]
+    fn duplicate_notice_refreshes_epoch_and_stale_timer_cannot_dismiss_it() {
+        let mut queue = ToastQueue::default();
+        queue.push(ToastKind::Success, "6 songs added");
+        let id = queue.items[0].id;
+        let old_epoch = queue.items[0].epoch;
+        queue.push(ToastKind::Success, "6 songs added");
+        let new_epoch = queue.items[0].epoch;
 
-        // Advance 4 more seconds unhovered -> "Saved" expires at 4s total unhovered; "Updated" & "Extra" also expire.
-        q.tick(4_000, &[]);
-        assert!(q.items.is_empty());
+        assert_eq!(queue.items[0].count, 2);
+        assert_ne!(new_epoch, old_epoch);
+        assert!(!queue.expire(id, old_epoch));
+        assert_eq!(queue.items.len(), 1);
+        assert_eq!(queue.items[0].remaining_ms, Some(3_000));
+        assert!(queue.expire(id, new_epoch));
+        assert!(queue.items.is_empty());
+    }
+
+    #[test]
+    fn queue_caps_transient_notices_but_preserves_critical_notices_and_manual_dismissal() {
+        let mut queue = ToastQueue::default();
+        queue.push(ToastKind::Critical, "Action needed");
+        let critical_id = queue.items[0].id;
+        queue.push(ToastKind::Success, "Saved");
+        queue.push(ToastKind::Info, "Updated");
+        queue.push(ToastKind::Error, "Network error");
+        assert_eq!(queue.items.len(), MAX_VISIBLE);
+        assert!(queue.items.iter().any(|item| item.id == critical_id));
+        queue.dismiss(critical_id);
+        assert!(!queue.items.iter().any(|item| item.id == critical_id));
+    }
+
+    #[test]
+    fn timers_pause_for_hover_and_focus() {
+        let mut queue = ToastQueue::default();
+        queue.push(ToastKind::Success, "Saved");
+        let id = queue.items[0].id;
+        queue.tick(4_000, &[id]);
+        assert_eq!(queue.items[0].remaining_ms, Some(3_000));
+        queue.tick(2_000, &[]);
+        assert_eq!(queue.items[0].remaining_ms, Some(1_000));
+        queue.tick(1_000, &[]);
+        assert!(queue.items.is_empty());
+    }
+
+    #[test]
+    fn host_timer_expires_without_playback_snapshot_updates() {
+        let mut timer = ToastTimer {
+            epoch: 1,
+            remaining: Duration::from_secs(3),
+        };
+
+        // Playback status is deliberately not an input to toast time. When the host is
+        // foregrounded and the toast has no hover/focus pause, elapsed time always advances.
+        for _ in 0..30 {
+            timer.advance(1, Duration::from_secs(3), TICK, true);
+        }
+
+        assert!(timer.remaining.is_zero());
+    }
+
+    #[test]
+    fn host_timer_refresh_restarts_the_epoch_and_respects_pause_state() {
+        let mut timer = ToastTimer {
+            epoch: 1,
+            remaining: Duration::from_secs(3),
+        };
+        timer.advance(1, Duration::from_secs(3), Duration::from_secs(1), false);
+        assert_eq!(timer.remaining, Duration::from_secs(3));
+
+        timer.advance(2, Duration::from_secs(3), Duration::from_secs(2), true);
+        assert_eq!(timer.remaining, Duration::from_secs(3));
+
+        timer.advance(2, Duration::from_secs(3), Duration::from_secs(3), true);
+        assert!(timer.remaining.is_zero());
+    }
+
+    #[test]
+    fn android_timer_ignores_unsupported_native_window_visibility() {
+        assert!(should_advance_timer(false, false, false));
+        assert!(!should_advance_timer(false, false, true));
+        assert!(!should_advance_timer(true, true, false));
     }
 }

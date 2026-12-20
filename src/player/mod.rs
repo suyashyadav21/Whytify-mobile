@@ -12,9 +12,9 @@ mod events;
 mod loader;
 #[cfg(any(target_os = "android", test))]
 pub(crate) mod native_bridge;
-#[cfg(target_os = "android")]
-pub use loader::register_android_uri;
 pub use loader::UNAVAILABLE_RADIO;
+#[cfg(target_os = "android")]
+pub use loader::{register_android_uri, register_android_uris};
 pub mod media_keys;
 pub mod policy;
 mod queue_edit;

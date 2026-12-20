@@ -340,15 +340,18 @@ pub fn TrackList(
                 },
             }
         }
-        div { class: "{frame}",
+        div {
+            class: "{frame} ow-mobile-track-list",
+            "data-show-album": "{show_album}",
+            "data-has-extra": "{extra.is_some()}",
             if header && framed {
                 div {
                     "aria-hidden": "true",
-                    class: "sticky top-0 z-10 grid h-10 items-center gap-3 border-b border-line bg-bg/90 {head_pad} text-xs font-semibold text-muted {cols}",
+                    class: "ow-mobile-track-list-header sticky top-0 z-10 grid h-10 items-center gap-3 border-b border-line bg-bg/90 {head_pad} text-xs font-semibold text-muted {cols}",
                     span { class: "text-center", "#" }
                     span { {t("tracks.col.title")} }
                     if show_album {
-                        span { {t("tracks.col.album")} }
+                        span { class: "ow-track-album-column", {t("tracks.col.album")} }
                     }
                     if extra.is_some() {
                         span { "{extra_label}" }

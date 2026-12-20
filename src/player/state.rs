@@ -200,4 +200,16 @@ pub enum UiEffect {
     NotifyPaused(PauseSource),
     NotifyEndpointSynced,
     ClearSleep,
+    #[cfg(any(target_os = "android", test))]
+    LocalLibraryBatch {
+        request_id: u64,
+        tracks: Vec<Track>,
+        details: Vec<crate::store::library::LocalTrackDetails>,
+        seen_ids: Vec<Id>,
+        legacy_aliases: Vec<(Id, Id)>,
+        reconcile_groups: Vec<String>,
+        complete: bool,
+        permission_denied: bool,
+        error: Option<String>,
+    },
 }

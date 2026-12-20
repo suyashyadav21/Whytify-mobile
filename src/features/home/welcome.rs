@@ -95,7 +95,11 @@ pub fn ActionCards() -> Element {
             ActionCard {
                 icon: "folder-open",
                 chip: CHIP_EMBER,
-                title: t("home.action.local"),
+                title: if cfg!(target_os = "android") {
+                    crate::features::library::local_add_files_label()
+                } else {
+                    t("home.action.local")
+                },
                 body: t("home.action.local_body"),
                 onclick: move |_| add_local_music(),
             }

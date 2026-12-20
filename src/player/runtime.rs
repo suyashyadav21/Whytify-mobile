@@ -6,6 +6,7 @@
 //! async stream/persistence completions on a dedicated Tokio runtime, and publishes immutable
 //! [`PlaybackSnapshot`]s for UI consumers.
 
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,10 +25,11 @@ use super::queue::{fresh_seed, Action, Queue, Repeat};
 use super::radio::fresh_tracks;
 use super::session::{apply_podcast_progress_with, mark_podcast_ended_with, restore_position_secs};
 use super::state::{PlaybackSnapshot, PlaybackState, Status, UiEffect};
+use crate::backend::android_local::PreparedLibraryBatch;
 use crate::backend::error::MediaError;
 use crate::backend::{api, Coded};
 use crate::i18n::{t, t_args};
-use crate::model::{PlaylistFxPreset, Track};
+use crate::model::{Id, PlaylistFxPreset, Track};
 use crate::store::{self, library, Library, PodcastsStore, Settings, Store};
 
 /// Result of resolving a playable stream URL for a track.
@@ -220,6 +222,7 @@ pub enum PlaybackCommand {
         uri: String,
         display_name: String,
     },
+    LocalLibraryPrepared(PreparedLibraryBatch),
     RestoreSession,
     SaveBeforeExit(Option<oneshot::Sender<()>>),
     /// Internal async completions scheduled by the actor on its own Tokio runtime:
@@ -389,6 +392,8 @@ struct PlaybackActor {
     last_dur_secs: Option<f64>,
     radio_ahead: Option<(String, Vec<Track>)>,
     radio_ahead_for: Option<String>,
+    local_scan_accumulators: HashMap<u64, LocalScanAccumulator>,
+    local_scan_workers: HashMap<u64, mpsc::UnboundedSender<String>>,
     backend: Arc<dyn PlaybackBackend>,
     resolver: Arc<dyn StreamResolver>,
     stores: StoreSource,
@@ -396,6 +401,15 @@ struct PlaybackActor {
     snapshot_tx: watch::Sender<PlaybackSnapshot>,
     effects_tx: mpsc::UnboundedSender<UiEffect>,
     play_request: Arc<AtomicU64>,
+}
+
+#[derive(Default)]
+struct LocalScanAccumulator {
+    seen: HashSet<Id>,
+    legacy_aliases: HashMap<Id, Id>,
+    tracks: Vec<Track>,
+    details: Vec<crate::store::library::LocalTrackDetails>,
+    uris: Vec<(String, String)>,
 }
 
 impl PlaybackActor {
@@ -415,6 +429,8 @@ impl PlaybackActor {
             last_dur_secs: None,
             radio_ahead: None,
             radio_ahead_for: None,
+            local_scan_accumulators: HashMap::new(),
+            local_scan_workers: HashMap::new(),
             backend,
             resolver,
             stores,
@@ -550,6 +566,9 @@ impl PlaybackActor {
             PlaybackCommand::PlayAndroidSaf { uri, display_name } => {
                 self.play_android_saf(&uri, &display_name);
             }
+            PlaybackCommand::LocalLibraryPrepared(batch) => {
+                self.finish_local_library_batch(batch);
+            }
             PlaybackCommand::RestoreSession => self.restore_session(),
             PlaybackCommand::SaveBeforeExit(ack) => {
                 self.save_before_exit();
@@ -656,6 +675,10 @@ impl PlaybackActor {
                     self.play_android_saf(&uri, &display_name);
                 }
             }
+            #[cfg(any(target_os = "android", test))]
+            AndroidEvent::LocalLibraryJson { request_id, json } => {
+                self.queue_local_library_json(request_id, json);
+            }
             AndroidEvent::Transport { action } => match action {
                 1 => {
                     self.record_skip_if_early(self.state.position);
@@ -669,6 +692,141 @@ impl PlaybackActor {
                 _ => {}
             },
         }
+    }
+
+    fn queue_local_library_json(&mut self, request_id: u64, json: String) {
+        #[cfg(all(target_os = "android", debug_assertions))]
+        eprintln!(
+            "R4Scan actor_receive request={request_id} bytes={} thread={:?}",
+            json.len(),
+            std::thread::current().id()
+        );
+        if !self.local_scan_workers.contains_key(&request_id) {
+            let (batch_tx, mut batch_rx) = mpsc::unbounded_channel::<String>();
+            let cmd_tx = self.cmd_tx.clone();
+            let covers_dir = api::data_dir().join("covers");
+            tokio::spawn(async move {
+                while let Some(json) = batch_rx.recv().await {
+                    let result = tokio::task::spawn_blocking({
+                        let covers_dir = covers_dir.clone();
+                        move || {
+                            crate::backend::android_local::prepare_payload(
+                                request_id,
+                                &json,
+                                &covers_dir,
+                            )
+                        }
+                    })
+                    .await;
+                    let batch = match result {
+                        Ok(Ok(batch)) => batch,
+                        Ok(Err(error)) => PreparedLibraryBatch {
+                            request_id,
+                            complete: true,
+                            error: Some(error),
+                            ..Default::default()
+                        },
+                        Err(error) => PreparedLibraryBatch {
+                            request_id,
+                            complete: true,
+                            error: Some(format!("Local library processing failed: {error}")),
+                            ..Default::default()
+                        },
+                    };
+                    let complete = batch.complete;
+                    #[cfg(all(target_os = "android", debug_assertions))]
+                    eprintln!(
+                        "R4Scan actor_prepared request={request_id} items={} complete={complete} error={} thread={:?}",
+                        batch.items.len(),
+                        batch.error.is_some(),
+                        std::thread::current().id()
+                    );
+                    if cmd_tx
+                        .send(PlaybackCommand::LocalLibraryPrepared(batch))
+                        .is_err()
+                        || complete
+                    {
+                        break;
+                    }
+                }
+            });
+            self.local_scan_workers.insert(request_id, batch_tx);
+        }
+        if let Some(worker) = self.local_scan_workers.get(&request_id) {
+            let _ = worker.send(json);
+        }
+    }
+
+    fn finish_local_library_batch(&mut self, batch: PreparedLibraryBatch) {
+        let request_id = batch.request_id;
+        let accumulated = self.local_scan_accumulators.entry(request_id).or_default();
+        for item in batch.items {
+            if accumulated.seen.insert(item.track.id.clone()) {
+                accumulated.uris.push((item.track.id.to_string(), item.uri));
+                accumulated.tracks.push(item.track);
+                accumulated.details.push(item.details);
+            }
+        }
+        for (legacy_id, canonical_id) in batch.legacy_aliases {
+            accumulated
+                .legacy_aliases
+                .entry(legacy_id)
+                .or_insert(canonical_id);
+        }
+        if !batch.complete {
+            return;
+        }
+        self.local_scan_workers.remove(&request_id);
+        let accumulated = self
+            .local_scan_accumulators
+            .remove(&request_id)
+            .unwrap_or_default();
+        let seen_ids: Vec<Id> = accumulated.seen.iter().cloned().collect();
+        let seen: HashSet<Id> = seen_ids.iter().cloned().collect();
+        let legacy_aliases: Vec<(Id, Id)> = accumulated
+            .legacy_aliases
+            .iter()
+            .filter(|(_, canonical_id)| seen.contains(*canonical_id))
+            .map(|(legacy_id, canonical_id)| (legacy_id.clone(), canonical_id.clone()))
+            .collect();
+        let canonical_tracks: HashMap<Id, Track> = accumulated
+            .tracks
+            .iter()
+            .map(|track| (track.id.clone(), track.clone()))
+            .collect();
+        let queue_aliases: HashMap<Id, Track> = legacy_aliases
+            .iter()
+            .filter_map(|(legacy_id, canonical_id)| {
+                canonical_tracks
+                    .get(canonical_id)
+                    .map(|track| (legacy_id.clone(), track.clone()))
+            })
+            .collect();
+        if !queue_aliases.is_empty() {
+            let next = self.state.queue.remap_tracks(&queue_aliases);
+            if next != self.state.queue {
+                self.commit_queue(next);
+            }
+        }
+        #[cfg(target_os = "android")]
+        super::register_android_uris(&accumulated.uris);
+        #[cfg(all(target_os = "android", debug_assertions))]
+        eprintln!(
+            "R4Scan actor_emit request={request_id} tracks={} thread={:?}",
+            accumulated.tracks.len(),
+            std::thread::current().id()
+        );
+        self.emit_effect(UiEffect::LocalLibraryBatch {
+            request_id,
+            tracks: accumulated.tracks,
+            details: accumulated.details,
+            seen_ids,
+            legacy_aliases,
+            reconcile_groups: batch.reconcile_groups,
+            complete: true,
+            permission_denied: batch.permission_denied,
+            error: batch.error,
+        });
     }
 
     fn handle_audio_event(&mut self, event: AudioEvent) {
@@ -862,7 +1020,7 @@ impl PlaybackActor {
     }
 
     fn add_tracks(&mut self, tracks: &[Track], next: bool) {
-        if tracks.is_empty() || crate::features::listen::suggest(tracks) {
+        if tracks.is_empty() {
             return;
         }
         let was_empty = self.state.queue.is_empty();
@@ -1951,6 +2109,69 @@ mod tests {
     }
 
     #[test]
+    fn playback_actor_queue_mutations_do_not_require_a_dioxus_runtime() {
+        let (dir, stores) = temp_stores("queue_without_ui_runtime");
+        let backend = Arc::new(MockBackend::default());
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, None);
+
+        handle.send(PlaybackCommand::AddLast {
+            tracks: vec![test_track("local-1", 20_000), test_track("local-2", 20_000)],
+        });
+
+        let loads = wait_for_loads(&backend, 1);
+        assert_eq!(loads[0].1, "mock://local-1");
+        let snapshot = sync_snapshot(&handle);
+        assert_eq!(snapshot.queue.len(), 2);
+        assert_eq!(snapshot.queue.current_index(), Some(0));
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn playback_actor_handles_native_errors_and_skip_translation_without_dioxus() {
+        let (dir, stores) = temp_stores("native_error_without_ui_runtime");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![test_track("error-1", 20_000), test_track("error-2", 20_000)],
+            start: 0,
+        });
+        wait_for_loads(&backend, 1);
+
+        channel.emit(AndroidEvent::Error {
+            gen: 1,
+            sequence: 1,
+            message: "decoder failure".into(),
+        });
+        wait_for_loads(&backend, 2); // the actor retries once
+        channel.emit(AndroidEvent::Error {
+            gen: 1,
+            sequence: 2,
+            message: "decoder failure".into(),
+        });
+        let loads = wait_for_loads(&backend, 3); // translated error skips to the next track
+
+        assert_eq!(loads[2].0, 2);
+        assert_eq!(loads[2].1, "mock://error-2");
+        assert_eq!(
+            sync_snapshot(&handle)
+                .queue
+                .current()
+                .map(|entry| entry.track.id.as_str()),
+            Some("error-2")
+        );
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn repeat_all_advances_and_wraps_across_tracks() {
         let (dir, stores) = temp_stores("repeat_all");
         let backend = Arc::new(MockBackend::default());
@@ -2159,6 +2380,60 @@ mod tests {
         assert_eq!(snap.queue.len(), 10);
         assert!(snap.queue.current_index().is_some_and(|i| i < 10));
         assert_eq!(snap.queue.repeat(), Repeat::All);
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn local_library_scan_batches_do_not_block_playback_commands() {
+        let (dir, stores) = temp_stores("local_scan_actor");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        channel.emit(AndroidEvent::LocalLibraryJson {
+            request_id: 91,
+            json: r#"{"items":[{"uri":"content://media/external/audio/media/9","source_group":"media_store","display_name":"Artist - Offline Track.flac","duration_ms":90000,"source":"media_store"}],"complete":true,"reconcile_groups":["media_store"]}"#.to_owned(),
+        });
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![test_track("online-during-scan", 30_000)],
+            start: 0,
+        });
+
+        wait_for_loads(&backend, 1);
+        assert_eq!(
+            sync_snapshot(&handle)
+                .queue
+                .current()
+                .map(|entry| entry.track.id.as_str()),
+            Some("online-during-scan")
+        );
+
+        let effects = handle.effects_rx();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let mut imported = false;
+        while std::time::Instant::now() < deadline {
+            let next = effects.blocking_lock().try_recv();
+            match next {
+                Ok(UiEffect::LocalLibraryBatch {
+                    tracks, complete, ..
+                }) => {
+                    assert!(complete);
+                    assert_eq!(tracks.len(), 1);
+                    assert_eq!(tracks[0].title.as_str(), "Offline Track");
+                    imported = true;
+                    break;
+                }
+                Ok(_) | Err(mpsc::error::TryRecvError::Empty) => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("local scan effect channel closed: {error}"),
+            }
+        }
+        assert!(imported, "local library batch was not processed");
 
         drop(handle);
         let _ = std::fs::remove_dir_all(dir);

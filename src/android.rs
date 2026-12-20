@@ -2,6 +2,7 @@
 //! Media3 playback and Storage Access Framework (SAF) file selection.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 pub use crate::player::native_bridge::AndroidEvent;
@@ -15,6 +16,7 @@ static FILES_DIR: OnceLock<PathBuf> = OnceLock::new();
 static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
 static BRIDGE_CLASS: OnceLock<GlobalRef> = OnceLock::new();
 static EVENT_TX: EventChannel = EventChannel::new();
+static NEXT_LOCAL_LIBRARY_REQUEST: AtomicU64 = AtomicU64::new(1);
 
 pub fn init_event_channel() -> UnboundedReceiver<AndroidEvent> {
     let rx = EVENT_TX.subscribe();
@@ -266,6 +268,58 @@ pub fn pick_saf_audio() {
     });
 }
 
+pub fn next_local_library_request() -> Option<u64> {
+    let request_id = NEXT_LOCAL_LIBRARY_REQUEST.fetch_add(1, Ordering::Relaxed);
+    if request_id == 0 || request_id > i64::MAX as u64 {
+        return None;
+    }
+    Some(request_id)
+}
+
+pub fn dispatch_local_library_action(action: &str, request_id: u64) -> bool {
+    if request_id == 0 || request_id > i64::MAX as u64 {
+        return false;
+    }
+    let action = action.to_owned();
+    let mut dispatched = false;
+    with_bridge(|env, cls, ctx| {
+        let Ok(j_action) = env.new_string(action) else {
+            return;
+        };
+        dispatched = env
+            .call_static_method(
+                cls,
+                "startLocalLibraryAction",
+                "(Landroid/content/Context;Ljava/lang/String;J)V",
+                &[
+                    JValue::Object(ctx),
+                    JValue::Object(&j_action),
+                    JValue::Long(request_id as jlong),
+                ],
+            )
+            .is_ok();
+    });
+    dispatched
+}
+
+pub fn pick_local_files() {
+    if let Some(request_id) = next_local_library_request() {
+        let _ = dispatch_local_library_action("files", request_id);
+    }
+}
+
+pub fn pick_local_folder() {
+    if let Some(request_id) = next_local_library_request() {
+        let _ = dispatch_local_library_action("folder", request_id);
+    }
+}
+
+pub fn scan_local_library() {
+    if let Some(request_id) = next_local_library_request() {
+        let _ = dispatch_local_library_action("scan", request_id);
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnState(
     _env: JNIEnv,
@@ -353,6 +407,43 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     emit_event(AndroidEvent::SafPicked {
         uri: uri_str,
         display_name: name_str,
+    });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnLocalLibraryResult(
+    mut env: JNIEnv,
+    _cls: JClass,
+    request_id: jlong,
+    payload: JString,
+) {
+    if request_id <= 0 {
+        return;
+    }
+    let Ok(json) = env.get_string(&payload) else {
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+        return;
+    };
+    let json: String = json.into();
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+        return;
+    }
+    if json.len() > 2 * 1024 * 1024 {
+        return;
+    }
+    #[cfg(all(target_os = "android", debug_assertions))]
+    eprintln!(
+        "R4Scan jni_receive request={} bytes={} thread={:?}",
+        request_id,
+        json.len(),
+        std::thread::current().id()
+    );
+    emit_event(AndroidEvent::LocalLibraryJson {
+        request_id: request_id as u64,
+        json,
     });
 }
 

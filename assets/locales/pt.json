@@ -401,6 +401,7 @@
   "library.empty.liked.title": "Nenhuma música curtida ainda",
   "library.empty.local.body": "Escolha arquivos MP3, FLAC, M4A ou parecidos; eles também tocam sem internet.",
   "library.empty.local.title": "Adicione músicas do seu computador",
+  "library.empty.local.title.android": "Adicione músicas do seu celular",
   "library.empty.playlists.body": "Crie uma nova ou traga uma do Spotify ou do YouTube.",
   "library.empty.playlists.create": "Criar uma playlist",
   "library.empty.playlists.title": "Nenhuma playlist ainda",
@@ -436,6 +437,7 @@
   "library.tab.history": "Histórico",
   "library.tab.liked": "Curtidas",
   "library.tab.local": "Neste computador",
+  "library.tab.local.android": "Neste dispositivo",
   "library.tab.playlists": "Playlists",
   "library.title": "Biblioteca",
   "listen.added": "Um amigo adicionou músicas à fila",
@@ -1092,6 +1094,14 @@
   "ytdlp.error.broken": "O arquivo auxiliar baixado não funcionou. Tente baixá-lo de novo.",
   "ytdlp.error.checksum": "Não foi possível verificar o arquivo baixado, então ele não foi instalado.",
   "nav.more": "Mais",
-  "settings.general.theme.help.mobile": "Claro, escuro ou seguir a apar\u00eancia do sistema.",
-  "settings.mobile.appearance": "Apar\u00eancia"
+  "settings.general.theme.help.mobile": "Claro, escuro ou seguir a aparência do sistema.",
+  "settings.mobile.appearance": "Aparência",
+  "library.local.view.folders": "Pastas",
+  "library.local.scanning": "A procurar m?sica local?",
+  "library.local.permission_denied": "O acesso ao ?udio foi recusado. Ainda pode adicionar os ficheiros ou pastas selecionados.",
+  "library.local.scan_busy": "J? est? a decorrer uma pesquisa de m?sica local.",
+  "library.local.scan_limit": "A biblioteca local excede o limite de pesquisa atual.",
+  "library.local.scan_unavailable": "A m?sica selecionada est? indispon?vel ou o acesso foi revogado.",
+  "library.local.picker_unavailable": "O seletor de ficheiros do Android est? indispon?vel.",
+  "library.local.scan_failed": "N?o foi poss?vel pesquisar m?sica local."
 }

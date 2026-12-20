@@ -401,6 +401,7 @@
   "library.empty.liked.title": "Belum ada lagu yang disukai",
   "library.empty.local.body": "Pilih file MP3, FLAC, M4A, atau sejenisnya; file ini juga bisa diputar tanpa internet.",
   "library.empty.local.title": "Tambah musik dari komputermu",
+  "library.empty.local.title.android": "Tambahkan musik dari ponselmu",
   "library.empty.playlists.body": "Buat yang baru atau bawa dari Spotify atau YouTube.",
   "library.empty.playlists.create": "Buat playlist",
   "library.empty.playlists.title": "Belum ada playlist",
@@ -436,6 +437,7 @@
   "library.tab.history": "Riwayat",
   "library.tab.liked": "Disukai",
   "library.tab.local": "Di komputer ini",
+  "library.tab.local.android": "Di perangkat ini",
   "library.tab.playlists": "Playlist",
   "library.title": "Koleksi",
   "listen.added": "Seorang teman menambahkan lagu ke antrean",
@@ -1093,5 +1095,13 @@
   "ytdlp.error.checksum": "File yang didownload tidak bisa diverifikasi, jadi tidak dipasang.",
   "nav.more": "Lainnya",
   "settings.general.theme.help.mobile": "Terang, gelap, atau ikuti tampilan sistem.",
-  "settings.mobile.appearance": "Tampilan"
+  "settings.mobile.appearance": "Tampilan",
+  "library.local.view.folders": "Folder",
+  "library.local.scanning": "Memindai musik lokal?",
+  "library.local.permission_denied": "Akses audio ditolak. Anda tetap dapat menambahkan file atau folder yang dipilih.",
+  "library.local.scan_busy": "Pemindaian musik lokal sedang berlangsung.",
+  "library.local.scan_limit": "Pustaka musik lokal melebihi batas pemindaian saat ini.",
+  "library.local.scan_unavailable": "Musik yang dipilih tidak tersedia atau aksesnya telah dicabut.",
+  "library.local.picker_unavailable": "Pemilih file Android tidak tersedia.",
+  "library.local.scan_failed": "Musik lokal tidak dapat dipindai."
 }

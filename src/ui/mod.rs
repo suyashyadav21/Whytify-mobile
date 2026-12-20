@@ -60,4 +60,6 @@ pub use switch::Switch;
 pub use tabs::{SegmentedControl, TabItem, TabPanel, Tabs};
 pub use theme::{Accent, Theme, ACCENT, LOW_POWER, THEME};
 pub use toast::{toast, toast_error, toast_success, ToastHost};
+#[cfg(target_os = "android")]
+pub use toast::{toast_critical, toast_warning};
 pub use tooltip::{Tooltip, TooltipAlign, TooltipSide};

@@ -126,11 +126,28 @@ fn android_uri_map() -> &'static std::sync::Mutex<std::collections::HashMap<Stri
 
 #[cfg(target_os = "android")]
 pub fn register_android_uri(track_id: &str, uri: &str) {
+    register_android_uris(&[(track_id.to_owned(), uri.to_owned())]);
+}
+
+#[cfg(target_os = "android")]
+pub fn register_android_uris(entries: &[(String, String)]) {
     let map = android_uri_map();
     let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-    guard.insert(track_id.to_string(), uri.to_string());
-    if let Ok(json) = serde_json::to_string(&*guard) {
-        let _ = std::fs::write(android_uris_path(), json);
+    for (track_id, uri) in entries {
+        if (track_id.starts_with("local-android-") || track_id.starts_with("android-uri-"))
+            && uri.starts_with("content://")
+            && uri.len() <= 16_384
+            && !uri.bytes().any(|b| b.is_ascii_control())
+        {
+            guard.insert(track_id.clone(), uri.clone());
+        }
+    }
+    if let Ok(bytes) = serde_json::to_vec(&*guard) {
+        let path = android_uris_path();
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(tmp);
+        }
     }
 }
 
@@ -144,7 +161,7 @@ pub(super) fn resolve_android_uri(track_id: &str) -> Option<String> {
     android_uri_map()
         .lock()
         .ok()
-        .and_then(|g| g.get(track_id).cloned())
+        .and_then(|g| crate::backend::android_local::resolve_content_uri(&g, track_id))
 }
 
 async fn load_task(generation: u64, track: Track, start: f64, autoplay: bool, fresh: bool) {

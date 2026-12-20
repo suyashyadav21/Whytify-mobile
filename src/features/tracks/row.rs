@@ -52,7 +52,7 @@ pub fn SourcePill(id: String, #[props(default)] include_youtube: bool) -> Elemen
     };
     rsx! {
         span {
-            class: "max-w-28 flex-none truncate rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted",
+            class: "ow-source-pill max-w-28 flex-none truncate rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted",
             title: "{label}",
             "{label}"
         }
@@ -150,6 +150,11 @@ pub fn TrackRow(
         _ => "",
     };
     let pad = if reorderable { "pl-6 pr-2" } else { "px-2" };
+    let local_row = if track.is_local() {
+        "ow-track-row-local"
+    } else {
+        ""
+    };
     let faded = if dragging { "opacity-40" } else { "" };
     let title_tone = if current {
         "text-accent-text"
@@ -198,7 +203,7 @@ pub fn TrackRow(
                 role: "listitem",
                 "data-index": "{index}",
                 "aria-current": current.then_some("true"),
-                class: "ow-trow group relative grid h-14 items-center gap-3 rounded-lg {pad} {cols} {tone} {mark} {faded}",
+                class: "ow-trow {local_row} group relative grid h-14 items-center gap-3 rounded-lg {pad} {cols} {tone} {mark} {faded}",
                 onclick: move |_| {
                     if selecting {
                         on_select.call(index);
@@ -301,7 +306,7 @@ pub fn TrackRow(
                 }
                 if show_album {
                     div {
-                        class: "min-w-0 truncate text-sm text-muted",
+                        class: "ow-track-album-column min-w-0 truncate text-sm text-muted",
                         title: album_title,
                         if let Some(a) = album {
                             if a.id.is_empty() {

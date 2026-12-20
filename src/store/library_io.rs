@@ -1,7 +1,8 @@
 //! Reading and writing `library.json`: item-by-item salvage of damaged files, the v0 migration, the
 //! separate `last-queue.json` and the caps applied after loading.
 use super::library::{
-    HistoryEntry, Library, HISTORY_CAP, LAST_QUEUE_FILE, QUEUE_PERSIST_CAP, SEARCH_CAP,
+    HistoryEntry, Library, LocalTrackDetails, HISTORY_CAP, LAST_QUEUE_FILE, QUEUE_PERSIST_CAP,
+    SEARCH_CAP,
 };
 use super::persist::{self, Read};
 use super::versioned::{LoadReport, Sidecar, Versioned};
@@ -112,7 +113,7 @@ fn salvage_playlists(value: Option<&Value>, dropped: &mut Vec<Value>) -> Vec<Pla
 
 impl Versioned for Library {
     const FILE: &'static str = "library.json";
-    const VERSION: u32 = 6;
+    const VERSION: u32 = 7;
 
     /// v0 files called the liked list `likes` and the history `recent`.
     /// v1 files predate `folders` and `Playlist.folder_id`.
@@ -176,6 +177,9 @@ impl Versioned for Library {
             o.entry("radio_favorites")
                 .or_insert(Value::Array(Vec::new()));
         }
+        if from <= 6 {
+            o.entry("local_details").or_insert(Value::Array(Vec::new()));
+        }
         doc
     }
 
@@ -226,6 +230,11 @@ impl Versioned for Library {
                 .get("last_queue")
                 .and_then(|v| QueueSnapshot::deserialize(v).ok()),
             local_files: salvage_items(o.get("local_files"), dropped, has_id),
+            local_details: salvage_items(
+                o.get("local_details"),
+                dropped,
+                |d: &LocalTrackDetails| !d.id.is_empty(),
+            ),
             lyric_offsets: salvage_items(o.get("lyric_offsets"), dropped, |_: &(Id, i32)| true),
         })
     }
@@ -356,6 +365,26 @@ mod tests {
         .unwrap();
         let lib = Store::<Library>::open(&dir).get();
         assert!(lib.radio_favorites.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v6_library_migrates_and_preserves_android_local_details() {
+        let dir = std::env::temp_dir().join(format!("wt-lib-v7-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("library.json"),
+            br#"{"version":6,"playlists":[],"folders":[],"smart_playlists":[],"liked":[],"history":[],"track_stats":[],"merged_into":[],"missing_local":[],"radio_favorites":[],"recent_searches":[],"local_files":[],"local_details":[{"id":"local-android-a","source_group":"tree-a","genre":"Jazz","track_number":2,"year":2020,"folder":"Music/Jazz","source":"saf_folder"}],"lyric_offsets":[]}"#,
+        )
+        .unwrap();
+        let lib = Store::<Library>::open(&dir).get();
+        assert_eq!(lib.local_details.len(), 1);
+        assert_eq!(lib.local_details[0].source_group, "tree-a");
+        assert_eq!(lib.local_details[0].genre.as_deref(), Some("Jazz"));
+        assert_eq!(
+            lib.local_details[0].source,
+            super::super::library::LocalSource::SafFolder
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

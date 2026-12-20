@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 pub const COVER_SCHEME: &str = "owcover:";
 /// Longest side of a stored cover, in px.
 const COVER_PX: u32 = 320;
+/// A bounded cache for unique local album covers (usually far fewer than the track count).
+const COVER_CACHE_MAX_FILES: usize = 1024;
 /// Embedded pictures larger than this are ignored (a broken tag must not eat memory).
 const MAX_PICTURE_BYTES: usize = 16 * 1024 * 1024;
 /// Folder scans stop after this many audio files.
@@ -92,7 +94,42 @@ pub fn save_cover(bytes: &[u8], dir: &Path) -> Option<String> {
         let _ = std::fs::remove_file(&tmp);
         return None;
     }
+    prune_cover_cache(dir, COVER_CACHE_MAX_FILES, &path);
     Some(hash)
+}
+
+fn prune_cover_cache(dir: &Path, max_files: usize, keep: &Path) {
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            (path.extension().is_some_and(|ext| ext == "jpg") && path.is_file()).then(|| {
+                let modified = entry
+                    .metadata()
+                    .and_then(|metadata| metadata.modified())
+                    .unwrap_or(std::time::UNIX_EPOCH);
+                (modified, path)
+            })
+        })
+        .collect();
+    if files.len() <= max_files {
+        return;
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let mut excess = files.len() - max_files;
+    for (_, path) in files {
+        if excess == 0 {
+            break;
+        }
+        if path == keep {
+            continue;
+        }
+        if std::fs::remove_file(path).is_ok() {
+            excess -= 1;
+        }
+    }
 }
 
 /// Read tags, duration and cover of `path` (blocking). Unreadable files give empty metadata.
@@ -352,6 +389,24 @@ mod tests {
         assert_eq!((saved.width(), saved.height()), (320, 240));
         assert!(save_cover(b"not an image", &d).is_none());
         assert!(save_cover(&[], &d).is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cover_cache_pruning_is_bounded_and_keeps_the_new_cover() {
+        let d = tmp();
+        let keep = d.join("keep.jpg");
+        for name in ["a.jpg", "b.jpg", "keep.jpg", "c.jpg"] {
+            std::fs::write(d.join(name), b"fixture").unwrap();
+        }
+        prune_cover_cache(&d, 2, &keep);
+        let files: Vec<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jpg"))
+            .collect();
+        assert_eq!(files.len(), 2);
+        assert!(keep.is_file());
         let _ = std::fs::remove_dir_all(&d);
     }
 

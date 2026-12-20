@@ -219,6 +219,7 @@ pub fn MobileShell() -> Element {
                 main {
                     id: "ow-main",
                     class: if has_track { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-40" } else { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-24" },
+                    "data-has-mini-player": if has_track { "true" } else { "false" },
                     "data-mobile-content": "true",
                     Outlet::<Route> {}
                 }
@@ -291,7 +292,9 @@ fn NavItem(tab: Tab, active: bool, rail: bool) -> Element {
             "aria-label": tab.label(),
             "aria-current": active.then_some("page"),
             "data-mobile-tab": true,
-            onclick: move |_| remember_mobile_navigation(current_route.clone(), target_route.clone()),
+            onclick: move |_| {
+                remember_mobile_navigation(current_route.clone(), target_route.clone());
+            },
             Icon { name: tab.icon(), size: 22 }
             span { class: "max-w-full whitespace-normal px-1 text-center text-[11px] font-semibold leading-tight", {tab.label()} }
         }

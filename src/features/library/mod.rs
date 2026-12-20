@@ -16,6 +16,38 @@ pub mod song_tabs;
 pub mod tabs;
 pub mod title_editor;
 
+pub fn local_tab_label() -> String {
+    if cfg!(target_os = "android") {
+        crate::i18n::t("library.tab.local.android")
+    } else {
+        crate::i18n::t("library.tab.local")
+    }
+}
+
+pub fn local_empty_title() -> String {
+    if cfg!(target_os = "android") {
+        crate::i18n::t("library.empty.local.title.android")
+    } else {
+        crate::i18n::t("library.empty.local.title")
+    }
+}
+
+pub fn local_add_files_label() -> String {
+    if cfg!(target_os = "android") {
+        crate::i18n::t("library.local.add_file")
+    } else {
+        crate::i18n::t("library.add.local")
+    }
+}
+
+pub fn local_add_folder_label() -> String {
+    if cfg!(target_os = "android") {
+        crate::i18n::t("library.local.add_folder")
+    } else {
+        crate::i18n::t("library.add.local_folder")
+    }
+}
+
 pub use duplicates::DuplicatesPage;
 pub use new_dialog::open_new_playlist;
 pub use page::Library;

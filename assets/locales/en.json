@@ -401,6 +401,7 @@
   "library.empty.liked.title": "No liked songs yet",
   "library.empty.local.body": "Pick MP3, FLAC, M4A or similar files; they play without internet too.",
   "library.empty.local.title": "Add music from your computer",
+  "library.empty.local.title.android": "Add music from your phone",
   "library.empty.playlists.body": "Start a new one or bring one over from Spotify or YouTube.",
   "library.empty.playlists.create": "Create a playlist",
   "library.empty.playlists.title": "No playlists yet",
@@ -436,6 +437,7 @@
   "library.tab.history": "History",
   "library.tab.liked": "Liked",
   "library.tab.local": "On this computer",
+  "library.tab.local.android": "On this device",
   "library.tab.playlists": "Playlists",
   "library.title": "Library",
   "listen.added": "A friend added songs to the queue",
@@ -1093,5 +1095,13 @@
   "ytdlp.error.checksum": "The downloaded file could not be verified, so it was not installed.",
   "nav.more": "More",
   "settings.general.theme.help.mobile": "Light, dark, or follow your system appearance.",
-  "settings.mobile.appearance": "Appearance"
+  "settings.mobile.appearance": "Appearance",
+  "library.local.view.folders": "Folders",
+  "library.local.scanning": "Scanning local music?",
+  "library.local.permission_denied": "Audio access was denied. You can still add selected files or folders.",
+  "library.local.scan_busy": "A local music scan is already running.",
+  "library.local.scan_limit": "The local music library exceeds the current scan limit.",
+  "library.local.scan_unavailable": "Selected music is unavailable or access has been revoked.",
+  "library.local.picker_unavailable": "The Android file picker is unavailable.",
+  "library.local.scan_failed": "Local music could not be scanned."
 }

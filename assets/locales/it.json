@@ -401,6 +401,7 @@
   "library.empty.liked.title": "Ancora nessun brano piaciuto",
   "library.empty.local.body": "Scegli file MP3, FLAC, M4A o simili; si riproducono anche senza internet.",
   "library.empty.local.title": "Aggiungi musica dal tuo computer",
+  "library.empty.local.title.android": "Aggiungi musica dal tuo telefono",
   "library.empty.playlists.body": "Creane una nuova o importane una da Spotify o YouTube.",
   "library.empty.playlists.create": "Crea una playlist",
   "library.empty.playlists.title": "Ancora nessuna playlist",
@@ -436,6 +437,7 @@
   "library.tab.history": "Cronologia",
   "library.tab.liked": "Mi piace",
   "library.tab.local": "Su questo computer",
+  "library.tab.local.android": "Su questo dispositivo",
   "library.tab.playlists": "Playlist",
   "library.title": "Libreria",
   "listen.added": "Un amico ha aggiunto brani alla coda",
@@ -1093,5 +1095,13 @@
   "ytdlp.error.checksum": "Impossibile verificare il file scaricato, quindi non è stato installato.",
   "nav.more": "Altro",
   "settings.general.theme.help.mobile": "Chiaro, scuro o segui l'aspetto del sistema.",
-  "settings.mobile.appearance": "Aspetto"
+  "settings.mobile.appearance": "Aspetto",
+  "library.local.view.folders": "Cartelle",
+  "library.local.scanning": "Ricerca della musica locale?",
+  "library.local.permission_denied": "L?accesso all?audio ? stato negato. Puoi comunque aggiungere i file o le cartelle selezionati.",
+  "library.local.scan_busy": "? gi? in corso una ricerca della musica locale.",
+  "library.local.scan_limit": "La libreria locale supera il limite di ricerca attuale.",
+  "library.local.scan_unavailable": "La musica selezionata non ? disponibile o l?accesso ? stato revocato.",
+  "library.local.picker_unavailable": "Il selettore di file Android non ? disponibile.",
+  "library.local.scan_failed": "Impossibile cercare la musica locale."
 }

@@ -1107,6 +1107,16 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 }
 @media (max-width: 639px) {
   .ow-mobile-main .ow-page { padding-inline: var(--ow-gutter); }
+  .ow-mobile-shell .ow-mobile-track-list[data-has-extra="false"] .ow-trow,
+  .ow-mobile-shell .ow-mobile-track-list[data-has-extra="false"] .ow-mobile-track-list-header {
+    grid-template-columns: 32px minmax(0, 1fr) 56px 40px 40px !important;
+    gap: 8px !important;
+    padding-inline: 4px !important;
+  }
+  .ow-mobile-shell .ow-mobile-track-list[data-show-album="true"] .ow-track-album-column,
+  .ow-mobile-shell .ow-mobile-track-list .ow-track-row-local .ow-source-pill {
+    display: none;
+  }
 }
 @media (orientation: landscape) and (min-width: 600px) {
   .ow-mobile-now-playing-body { flex-direction: row; gap: clamp(20px, 5vw, 48px); }
@@ -1114,4 +1124,22 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 }
 @media (prefers-reduced-motion: reduce) {
   .ow-mobile-shell *, .ow-mobile-now-playing * { scroll-behavior: auto !important; }
+}
+
+/* Keep transient notices inside the phone viewport and above the floating player. */
+.ow-mobile-toast-host {
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 64px + 20px);
+  align-items: center;
+}
+.ow-mobile-toast-host > * {
+  width: min(360px, 100%);
+  max-width: 100%;
+}
+.ow-mobile-shell .ow-mobile-main[data-has-mini-player="true"] {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 64px + 24px) !important;
+}
+.ow-mobile-shell .ow-mobile-main[data-has-mini-player="false"] {
+  padding-bottom: 24px !important;
 }

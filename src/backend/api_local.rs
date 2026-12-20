@@ -145,6 +145,7 @@ pub async fn pick_cover_image() -> ApiResult<Option<String>> {
 pub async fn import_folder() -> ApiResult<Vec<Track>> {
     #[cfg(target_os = "android")]
     {
+        crate::android::pick_local_folder();
         return Ok(vec![]);
     }
     #[cfg(not(target_os = "android"))]
@@ -165,6 +166,7 @@ pub async fn import_folder() -> ApiResult<Vec<Track>> {
 pub async fn import_audio() -> ApiResult<Vec<Track>> {
     #[cfg(target_os = "android")]
     {
+        crate::android::pick_local_files();
         return Ok(vec![]);
     }
     #[cfg(not(target_os = "android"))]

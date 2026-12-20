@@ -18,6 +18,7 @@ const GROUP: &str = "lib";
 
 #[component]
 fn AddMenu() -> Element {
+    let scanning = super::actions::local_scan_active();
     rsx! {
         DropdownMenu { label: t("library.add"), variant: ButtonVariant::Primary, align: MenuAlign::End,
             MenuItem {
@@ -32,12 +33,14 @@ fn AddMenu() -> Element {
             }
             MenuItem {
                 icon: "hard-drive",
-                label: t("library.add.local"),
+                label: super::local_add_files_label(),
+                disabled: scanning,
                 onselect: move |()| add_local_files(),
             }
             MenuItem {
                 icon: "folder-open",
-                label: t("library.add.local_folder"),
+                label: super::local_add_folder_label(),
+                disabled: scanning,
                 onselect: move |()| add_local_folder(),
             }
         }
@@ -53,7 +56,7 @@ pub fn Library(tab: String) -> Element {
         TabItem::new("liked", t("library.tab.liked")),
         TabItem::new("downloads", t("library.tab.downloads")),
         TabItem::new("history", t("library.tab.history")),
-        TabItem::new("local", t("library.tab.local")),
+        TabItem::new("local", super::local_tab_label()),
     ];
     rsx! {
         Page { title: t("library.title"), actions: Some(rsx! { AddMenu {} }),

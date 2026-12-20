@@ -72,7 +72,19 @@ pub fn PlayerRoot() -> Element {
                 let Some(effect) = next else {
                     break;
                 };
-                controller::apply_ui_effect(effect);
+                #[cfg(all(target_os = "android", debug_assertions))]
+                if let crate::player::state::UiEffect::LocalLibraryBatch {
+                    request_id,
+                    complete,
+                    ..
+                } = &effect
+                {
+                    eprintln!(
+                        "R4Scan ui_effect_receive request={request_id} complete={complete} thread={:?}",
+                        std::thread::current().id()
+                    );
+                }
+                controller::apply_ui_effect(effect).await;
             }
         });
     }

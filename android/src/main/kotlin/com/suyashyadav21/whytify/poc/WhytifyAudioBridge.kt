@@ -91,6 +91,9 @@ object WhytifyAudioBridge {
             override fun onActivityResumed(activity: Activity) {
                 if (activity.javaClass.name != "dev.dioxus.main.MainActivity") return
                 activityRef = WeakReference(activity)
+                // Reapplying the last validated DOM appearance after an external picker returns
+                // keeps the WebView palette and system bars aligned if Android recreated its view.
+                appearance.values.toList().forEach { payload -> applyDom(activity, payload) }
                 ensureController(app)
                 emitState()
             }
@@ -100,7 +103,10 @@ object WhytifyAudioBridge {
             }
             override fun onActivityCreated(a: Activity, state: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
-            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {
+                if (a.javaClass.name == "dev.dioxus.main.MainActivity") {
+                }
+            }
             override fun onActivityStopped(a: Activity) {
                 if (a.javaClass.name == "dev.dioxus.main.MainActivity") {
                     onTransportPersist()
@@ -195,6 +201,9 @@ object WhytifyAudioBridge {
 
     @JvmStatic
     external fun nativeOnSafPicked(uri: String, displayName: String)
+
+    @JvmStatic
+    external fun nativeOnLocalLibraryResult(requestId: Long, payload: String)
 
     @JvmStatic
     external fun nativeOnTransport(action: Int)
@@ -468,6 +477,33 @@ object WhytifyAudioBridge {
                 }
             }
             context.startActivity(intent)
+        }
+    }
+
+    @JvmStatic
+    fun startLocalLibraryAction(context: Context, action: String, requestId: Long) {
+        mainHandler.post {
+            val activity = activityRef.get()
+            if (activity == null || activity.isFinishing || activity.isDestroyed || requestId <= 0L) {
+                nativeOnLocalLibraryResult(
+                    requestId,
+                    "{\"items\":[],\"complete\":true,\"error\":\"scan_failed\"}"
+                )
+                return@post
+            }
+            val intent = Intent(activity, SafPickerActivity::class.java).apply {
+                putExtra(SafPickerActivity.EXTRA_ACTION, action)
+                putExtra(SafPickerActivity.EXTRA_REQUEST_ID, requestId)
+            }
+            try {
+                activity.startActivity(intent)
+            } catch (failure: Exception) {
+                Log.e("WhytifyLocalScan", "picker could not start request=$requestId", failure)
+                nativeOnLocalLibraryResult(
+                    requestId,
+                    "{\"items\":[],\"complete\":true,\"error\":\"picker_unavailable\"}"
+                )
+            }
         }
     }
 

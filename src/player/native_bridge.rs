@@ -24,6 +24,11 @@ pub enum AndroidEvent {
         uri: String,
         display_name: String,
     },
+    #[cfg(any(target_os = "android", test))]
+    LocalLibraryJson {
+        request_id: u64,
+        json: String,
+    },
     Transport {
         action: i32,
     },
@@ -66,6 +71,8 @@ impl EventOrder {
             | AndroidEvent::Position { gen, sequence, .. }
             | AndroidEvent::Error { gen, sequence, .. } => (*gen, *sequence),
             AndroidEvent::SafPicked { .. } | AndroidEvent::Transport { .. } => return true,
+            #[cfg(any(target_os = "android", test))]
+            AndroidEvent::LocalLibraryJson { .. } => return true,
         };
         if generation != current || sequence == 0 {
             return false;

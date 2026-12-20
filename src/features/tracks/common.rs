@@ -107,18 +107,19 @@ pub fn IllustratedEmpty(
     #[props(into)] icon: String,
     #[props(into)] title: String,
     #[props(into, default)] text: Option<String>,
+    #[props(default)] compact: bool,
     children: Element,
 ) -> Element {
     rsx! {
-        div { class: "flex flex-col items-center justify-center gap-3 px-6 py-14 text-center",
-            span { class: "ow-chip-icon mb-2 h-16 w-16 rounded-2xl", "aria-hidden": "true",
-                Icon { name: icon, size: 28 }
+        div { class: if compact { "flex flex-col items-center justify-center gap-2 px-4 py-5 text-center" } else { "flex flex-col items-center justify-center gap-3 px-6 py-14 text-center" },
+            span { class: if compact { "ow-chip-icon h-12 w-12 rounded-xl" } else { "ow-chip-icon mb-2 h-16 w-16 rounded-2xl" }, "aria-hidden": "true",
+                Icon { name: icon, size: if compact { 22 } else { 28 } }
             }
-            h3 { class: "ow-display text-xl font-bold text-fg", "{title}" }
+            h3 { class: if compact { "ow-display text-lg font-bold text-fg" } else { "ow-display text-xl font-bold text-fg" }, "{title}" }
             if let Some(t) = text {
                 p { class: "max-w-[420px] text-sm text-muted", "{t}" }
             }
-            div { class: "mt-2 flex flex-wrap items-center justify-center gap-2", {children} }
+            div { class: if compact { "w-full max-w-[420px]" } else { "mt-2 flex flex-wrap items-center justify-center gap-2" }, {children} }
         }
     }
 }

@@ -13,6 +13,7 @@ use crate::backend::import::youtube_video_id;
 use crate::backend::{api, Coded};
 use crate::features::shell::pages::Page;
 use crate::features::tracks::state::remember_search;
+use crate::features::tracks::TrackList;
 use crate::i18n::t;
 use crate::player::controller;
 use crate::routes::Route;
@@ -87,6 +88,38 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
 }
 
 #[component]
+fn LocalSearchResults(query: String) -> Element {
+    let lib = crate::features::tracks::state::library();
+    let details: std::collections::HashMap<&str, _> = lib
+        .local_details
+        .iter()
+        .map(|detail| (detail.id.as_str(), detail))
+        .collect();
+    let mut tracks: Vec<_> = lib
+        .local_files
+        .iter()
+        .filter(|track| {
+            crate::backend::android_local::matches_search(
+                track,
+                details.get(track.id.as_str()).copied(),
+                &query,
+            )
+        })
+        .cloned()
+        .collect();
+    crate::backend::android_local::sort_tracks(&mut tracks);
+    if tracks.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        section { class: "mb-5", "aria-label": crate::features::library::local_tab_label(),
+            h2 { class: "mb-2 text-lg font-semibold text-fg", {crate::features::library::local_tab_label()} }
+            TrackList { tracks, label: crate::features::library::local_tab_label() }
+        }
+    }
+}
+
+#[component]
 pub fn Search(q: String) -> Element {
     let nav = navigator();
     let mut picked = use_signal(Tab::default);
@@ -138,6 +171,9 @@ pub fn Search(q: String) -> Element {
                 }
             }
             SearchStatus { tab: tab(), phase: phase() }
+        if !idle {
+            LocalSearchResults { query: q.clone() }
+        }
             if idle {
                 IdleView {}
             } else {

@@ -2,6 +2,7 @@
 //! Entry points for the UI are in [`api`]; typed errors are in [`error`].
 // The UI consumes this API incrementally; unused items are expected until it does.
 
+pub mod android_local;
 pub mod api;
 pub mod catalog;
 mod convert;

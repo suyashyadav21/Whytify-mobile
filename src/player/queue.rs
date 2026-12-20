@@ -123,6 +123,29 @@ impl Queue {
         self.entries.iter().map(|e| e.track.clone()).collect()
     }
 
+    /// Replace aliased track records without changing queue order, entry IDs, or playback state.
+    #[cfg(any(target_os = "android", test))]
+    pub fn remap_tracks(
+        &self,
+        replacements: &std::collections::HashMap<crate::model::Id, Track>,
+    ) -> Queue {
+        let entries = self
+            .entries
+            .iter()
+            .map(|entry| QueueEntry {
+                uid: entry.uid,
+                track: replacements
+                    .get(&entry.track.id)
+                    .cloned()
+                    .unwrap_or_else(|| entry.track.clone()),
+            })
+            .collect();
+        Queue {
+            entries,
+            ..self.clone()
+        }
+    }
+
     // ---- building ------------------------------------------------------------------------
     fn fresh_entries(&self, tracks: &[Track]) -> (Vec<QueueEntry>, u64) {
         let entries = tracks
@@ -473,6 +496,45 @@ mod r3_regression_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn local_alias_remapping_preserves_queue_order_repeat_shuffle_and_entry_identity() {
+        let old = track("local-android-old");
+        let replacement = Track {
+            id: "local-android-current".into(),
+            title: "Current metadata".into(),
+            ..Default::default()
+        };
+        let queue = Queue::new()
+            .play_now(&[old.clone(), track("other"), old], 1, 19)
+            .set_repeat(Repeat::All)
+            .set_shuffle(true, 37);
+        let before_uids: Vec<u64> = queue.entries().iter().map(|entry| entry.uid).collect();
+        let replacements = std::collections::HashMap::from([(
+            crate::model::Id::from("local-android-old"),
+            replacement.clone(),
+        )]);
+
+        let remapped = queue.remap_tracks(&replacements);
+
+        assert_eq!(
+            remapped
+                .entries()
+                .iter()
+                .map(|entry| entry.uid)
+                .collect::<Vec<_>>(),
+            before_uids
+        );
+        assert_eq!(remapped.current_index(), queue.current_index());
+        assert_eq!(remapped.repeat(), Repeat::All);
+        assert!(remapped.shuffle());
+        assert_eq!(remapped.len(), 3);
+        assert!(remapped
+            .entries()
+            .iter()
+            .filter(|entry| entry.track.id == replacement.id)
+            .all(|entry| entry.track.title == replacement.title));
     }
 
     #[test]

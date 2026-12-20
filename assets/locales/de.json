@@ -401,6 +401,7 @@
   "library.empty.liked.title": "Noch keine Lieblingssongs",
   "library.empty.local.body": "Wähle MP3-, FLAC-, M4A- oder ähnliche Dateien; sie laufen auch ohne Internet.",
   "library.empty.local.title": "Musik von deinem Computer hinzufügen",
+  "library.empty.local.title.android": "Musik von deinem Smartphone hinzufügen",
   "library.empty.playlists.body": "Erstelle eine neue oder bring eine von Spotify oder YouTube mit.",
   "library.empty.playlists.create": "Playlist erstellen",
   "library.empty.playlists.title": "Noch keine Playlists",
@@ -436,6 +437,7 @@
   "library.tab.history": "Verlauf",
   "library.tab.liked": "Lieblingssongs",
   "library.tab.local": "Auf diesem Computer",
+  "library.tab.local.android": "Auf diesem Gerät",
   "library.tab.playlists": "Playlists",
   "library.title": "Bibliothek",
   "listen.added": "Ein Freund hat Songs zur Warteschlange hinzugefügt",
@@ -1093,5 +1095,13 @@
   "ytdlp.error.checksum": "Die heruntergeladene Datei konnte nicht überprüft werden und wurde daher nicht installiert.",
   "nav.more": "Mehr",
   "settings.general.theme.help.mobile": "Hell, dunkel oder dem Erscheinungsbild des Systems folgen.",
-  "settings.mobile.appearance": "Darstellung"
+  "settings.mobile.appearance": "Darstellung",
+  "library.local.view.folders": "Ordner",
+  "library.local.scanning": "Lokale Musik wird gesucht?",
+  "library.local.permission_denied": "Der Audiozugriff wurde verweigert. Ausgew?hlte Dateien oder Ordner kannst du trotzdem hinzuf?gen.",
+  "library.local.scan_busy": "Eine Suche nach lokaler Musik l?uft bereits.",
+  "library.local.scan_limit": "Die lokale Musikbibliothek ?berschreitet das aktuelle Suchlimit.",
+  "library.local.scan_unavailable": "Ausgew?hlte Musik ist nicht verf?gbar oder der Zugriff wurde widerrufen.",
+  "library.local.picker_unavailable": "Der Android-Dateiauswahldialog ist nicht verf?gbar.",
+  "library.local.scan_failed": "Lokale Musik konnte nicht durchsucht werden."
 }

@@ -401,6 +401,7 @@
   "library.empty.liked.title": "Aún no tienes canciones que te gusten",
   "library.empty.local.body": "Elige archivos MP3, FLAC, M4A o similares; también se reproducen sin internet.",
   "library.empty.local.title": "Añade música de tu ordenador",
+  "library.empty.local.title.android": "Añade música desde tu teléfono",
   "library.empty.playlists.body": "Crea una nueva o trae una de Spotify o YouTube.",
   "library.empty.playlists.create": "Crear una playlist",
   "library.empty.playlists.title": "Aún no hay playlists",
@@ -436,6 +437,7 @@
   "library.tab.history": "Historial",
   "library.tab.liked": "Me gusta",
   "library.tab.local": "En este ordenador",
+  "library.tab.local.android": "En este dispositivo",
   "library.tab.playlists": "Playlists",
   "library.title": "Biblioteca",
   "listen.added": "Un amigo añadió canciones a la cola",
@@ -1091,7 +1093,15 @@
   "ytdlp.error.bad_release": "No se pudo leer la información de la versión del archivo auxiliar. Inténtalo de nuevo en un momento.",
   "ytdlp.error.broken": "El archivo auxiliar descargado no se ejecutó. Prueba a descargarlo de nuevo.",
   "ytdlp.error.checksum": "No se pudo verificar el archivo descargado, así que no se instaló.",
-  "nav.more": "M\u00e1s",
+  "nav.more": "Más",
   "settings.general.theme.help.mobile": "Claro, oscuro o seguir la apariencia del sistema.",
-  "settings.mobile.appearance": "Apariencia"
+  "settings.mobile.appearance": "Apariencia",
+  "library.local.view.folders": "Carpetas",
+  "library.local.scanning": "Buscando m?sica local?",
+  "library.local.permission_denied": "Se deneg? el acceso al audio. A?n puedes a?adir archivos o carpetas seleccionados.",
+  "library.local.scan_busy": "Ya se est? buscando m?sica local.",
+  "library.local.scan_limit": "La biblioteca local supera el l?mite de b?squeda actual.",
+  "library.local.scan_unavailable": "La m?sica seleccionada no est? disponible o se revoc? el acceso.",
+  "library.local.picker_unavailable": "El selector de archivos de Android no est? disponible.",
+  "library.local.scan_failed": "No se pudo buscar m?sica local."
 }

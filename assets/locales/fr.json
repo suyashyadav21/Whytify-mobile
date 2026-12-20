@@ -401,6 +401,7 @@
   "library.empty.liked.title": "Aucun titre aimé pour l'instant",
   "library.empty.local.body": "Choisis des fichiers MP3, FLAC, M4A ou similaires ; ils se lisent aussi sans internet.",
   "library.empty.local.title": "Ajoute de la musique depuis ton ordinateur",
+  "library.empty.local.title.android": "Ajoute de la musique depuis ton téléphone",
   "library.empty.playlists.body": "Crées-en une ou importe-la depuis Spotify ou YouTube.",
   "library.empty.playlists.create": "Créer une playlist",
   "library.empty.playlists.title": "Aucune playlist pour l'instant",
@@ -436,6 +437,7 @@
   "library.tab.history": "Historique",
   "library.tab.liked": "Aimés",
   "library.tab.local": "Sur cet ordinateur",
+  "library.tab.local.android": "Sur cet appareil",
   "library.tab.playlists": "Playlists",
   "library.title": "Bibliothèque",
   "listen.added": "Un ami a ajouté des titres à la file",
@@ -1092,6 +1094,14 @@
   "ytdlp.error.broken": "Le fichier d'assistance téléchargé ne s'est pas lancé. Essaie de le retélécharger.",
   "ytdlp.error.checksum": "Le fichier téléchargé n'a pas pu être vérifié, il n'a donc pas été installé.",
   "nav.more": "Plus",
-  "settings.general.theme.help.mobile": "Clair, sombre ou suivre l'apparence du syst\u00e8me.",
-  "settings.mobile.appearance": "Apparence"
+  "settings.general.theme.help.mobile": "Clair, sombre ou suivre l'apparence du système.",
+  "settings.mobile.appearance": "Apparence",
+  "library.local.view.folders": "Dossiers",
+  "library.local.scanning": "Recherche de musique locale?",
+  "library.local.permission_denied": "L?acc?s aux fichiers audio a ?t? refus?. Vous pouvez tout de m?me ajouter les fichiers ou dossiers choisis.",
+  "library.local.scan_busy": "Une recherche de musique locale est d?j? en cours.",
+  "library.local.scan_limit": "La biblioth?que locale d?passe la limite de recherche actuelle.",
+  "library.local.scan_unavailable": "La musique choisie est indisponible ou son acc?s a ?t? r?voqu?.",
+  "library.local.picker_unavailable": "Le s?lecteur de fichiers Android est indisponible.",
+  "library.local.scan_failed": "Impossible de rechercher la musique locale."
 }
