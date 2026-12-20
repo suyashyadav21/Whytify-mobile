@@ -50,6 +50,14 @@ impl Tab {
         Tab::SoundCloud,
     ];
 
+    pub fn visible_for(is_android: bool) -> &'static [Tab] {
+        if is_android {
+            &Self::ALL[..4]
+        } else {
+            &Self::ALL
+        }
+    }
+
     pub fn value(self) -> &'static str {
         match self {
             Tab::Songs => "songs",
@@ -61,8 +69,13 @@ impl Tab {
     }
 
     pub fn parse(value: &str) -> Tab {
-        Tab::ALL
-            .into_iter()
+        Self::parse_for(value, cfg!(target_os = "android"))
+    }
+
+    pub fn parse_for(value: &str, is_android: bool) -> Tab {
+        Self::visible_for(is_android)
+            .iter()
+            .copied()
             .find(|t| t.value() == value)
             .unwrap_or_default()
     }
@@ -262,5 +275,17 @@ mod tests {
         let done = Phase::Done(Arc::new(r));
         assert!(!done.shows_no_results(Tab::Songs));
         assert!(done.shows_no_results(Tab::SoundCloud));
+    }
+
+    #[test]
+    fn android_hides_and_rejects_soundcloud_tab() {
+        assert_eq!(Tab::visible_for(false).len(), 5);
+        assert!(Tab::visible_for(false).contains(&Tab::SoundCloud));
+
+        let android_tabs = Tab::visible_for(true);
+        assert_eq!(android_tabs.len(), 4);
+        assert!(!android_tabs.contains(&Tab::SoundCloud));
+        assert_eq!(Tab::parse_for("soundcloud", true), Tab::Songs);
+        assert_eq!(Tab::parse_for("soundcloud", false), Tab::SoundCloud);
     }
 }

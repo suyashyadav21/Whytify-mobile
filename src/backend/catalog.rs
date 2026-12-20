@@ -157,6 +157,8 @@ async fn ytm_client() -> Result<YtMusic<NoAuthToken>, CatalogError> {
     let cookie = HeaderMap::from_iter([(COOKIE, HeaderValue::from_static("SOCS=CAI"))]);
     let builder = reqwest_ytm::Client::builder()
         .http1_only()
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(12))
         .default_headers(cookie);
     #[cfg(target_os = "android")]
     let builder = builder.tls_backend_preconfigured(crate::android::rustls_client_config());

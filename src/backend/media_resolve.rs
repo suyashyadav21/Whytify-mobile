@@ -98,33 +98,40 @@ impl Media {
         key: &str,
         quality: &str,
     ) -> Result<Found, MediaError> {
-        let fast = self.fast_stream(key, quality);
-        tokio::pin!(fast);
-        let wait = tokio::time::sleep(YTDLP_AFTER);
-        tokio::pin!(wait);
-        tokio::select! {
-            r = &mut fast => {
-                return match r {
-                    Ok(s) => Ok(label(s)),
-                    Err(_) => self.ytdlp_stream(key, quality).await.map(label),
-                };
+        #[cfg(target_os = "android")]
+        {
+            return self.fast_stream(key, quality).await.map(label);
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let fast = self.fast_stream(key, quality);
+            tokio::pin!(fast);
+            let wait = tokio::time::sleep(YTDLP_AFTER);
+            tokio::pin!(wait);
+            tokio::select! {
+                r = &mut fast => {
+                    return match r {
+                        Ok(s) => Ok(label(s)),
+                        Err(_) => self.ytdlp_stream(key, quality).await.map(label),
+                    };
+                }
+                () = &mut wait => {}
             }
-            () = &mut wait => {}
-        }
-        if ytdlp::locate().is_none() {
-            return fast.await.map(label);
-        }
-        let slow = self.ytdlp_stream(key, quality);
-        tokio::pin!(slow);
-        tokio::select! {
-            r = &mut fast => match r {
-                Ok(s) => Ok(label(s)),
-                Err(_) => (&mut slow).await.map(label),
-            },
-            r = &mut slow => match r {
-                Ok(s) => Ok(label(s)),
-                Err(y) => (&mut fast).await.map(label).map_err(|_| y),
-            },
+            if ytdlp::locate().is_none() {
+                return fast.await.map(label);
+            }
+            let slow = self.ytdlp_stream(key, quality);
+            tokio::pin!(slow);
+            tokio::select! {
+                r = &mut fast => match r {
+                    Ok(s) => Ok(label(s)),
+                    Err(_) => (&mut slow).await.map(label),
+                },
+                r = &mut slow => match r {
+                    Ok(s) => Ok(label(s)),
+                    Err(y) => (&mut fast).await.map(label).map_err(|_| y),
+                },
+            }
         }
     }
 

@@ -244,9 +244,13 @@ pub fn General(settings: Arc<Settings>, on_change: EventHandler<SettingsChange>)
             }
         }
         h3 { class: "mb-2 mt-6 text-base font-semibold text-fg", "Integrations & Scrobbling" }
-        DiscordCard { settings: settings.clone(), on_change }
+        if !cfg!(target_os = "android") {
+            DiscordCard { settings: settings.clone(), on_change }
+        }
         JamendoCard { settings: settings.clone(), on_change }
-        SpotifyCard { settings: settings.clone(), on_change }
+        if !cfg!(target_os = "android") {
+            SpotifyCard { settings: settings.clone(), on_change }
+        }
         super::scrobble::ScrobbleCards { settings: settings.clone(), on_change }
         ProviderHealthCard {}
     }

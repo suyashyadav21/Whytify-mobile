@@ -130,7 +130,7 @@ pub fn Search(q: String) -> Element {
     let phase = use_search(q.clone(), tab(), nonce());
     let submit_tab = tab();
     let idle = normalize_query(&q).is_empty();
-    let items: Vec<TabItem> = Tab::ALL
+    let items: Vec<TabItem> = Tab::visible_for(cfg!(target_os = "android"))
         .iter()
         .map(|t_| TabItem::new(t_.value(), t(t_.label_key())))
         .collect();

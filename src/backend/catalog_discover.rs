@@ -38,6 +38,7 @@ fn http() -> Result<&'static reqwest::Client, CatalogError> {
     CLIENT
         .get_or_init(|| {
             reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(6))
                 .timeout(Duration::from_secs(10))
                 .build()
                 .map_err(|e| e.to_string())

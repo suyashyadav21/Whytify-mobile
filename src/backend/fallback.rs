@@ -79,14 +79,23 @@ impl FallbackCache {
     }
 }
 
-/// Ordered fallback providers for `track` (SoundCloud first unless already `sc-`, capped at 2).
+/// Ordered fallback providers for `track` (SoundCloud first on desktop unless already `sc-`,
+/// capped at 2). On Android, SoundCloud is deferred because `yt-dlp` is unavailable.
 pub fn fallback_providers(track: &Track, settings: &Settings) -> Vec<(ProviderId, &'static str)> {
+    fallback_providers_for(track, settings, !cfg!(target_os = "android"))
+}
+
+pub(crate) fn fallback_providers_for(
+    track: &Track,
+    settings: &Settings,
+    allow_soundcloud: bool,
+) -> Vec<(ProviderId, &'static str)> {
     let origin = route_id(&track.id);
     if origin == Some(ProviderId::Local) {
         return Vec::new();
     }
     let mut out = Vec::new();
-    if origin != Some(ProviderId::SoundCloud) {
+    if allow_soundcloud && origin != Some(ProviderId::SoundCloud) {
         out.push((
             ProviderId::SoundCloud,
             ProviderId::SoundCloud.display_name(),
@@ -563,5 +572,21 @@ mod tests {
         assert!(!root.join("cache").join("dQw4w9WgXcQ.audio").exists());
         assert!(!root.join("downloads").join("dQw4w9WgXcQ.audio").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn android_fallback_excludes_soundcloud_and_preserves_enabled_providers() {
+        let track = mk_track("dQw4w9WgXcQ", "Midnight City", "M83", 243_000);
+        let settings = Settings {
+            provider_audius: true,
+            ..Default::default()
+        };
+        let desktop = fallback_providers_for(&track, &settings, true);
+        assert_eq!(desktop[0].0, ProviderId::SoundCloud);
+        assert_eq!(desktop[1].0, ProviderId::Audius);
+
+        let android = fallback_providers_for(&track, &settings, false);
+        assert_eq!(android.len(), 1);
+        assert_eq!(android[0].0, ProviderId::Audius);
     }
 }

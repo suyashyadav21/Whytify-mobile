@@ -150,7 +150,9 @@ pub fn About() -> Element {
                     {t("settings.about.open_repo")}
                 }
             }
-            EngineRow {}
+            if !cfg!(target_os = "android") {
+                EngineRow {}
+            }
         }
         p { class: "mt-4 text-sm text-muted", {t("settings.about.tos_note")} }
     }
