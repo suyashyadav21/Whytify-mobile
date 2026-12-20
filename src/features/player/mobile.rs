@@ -23,6 +23,28 @@ pub fn NowPlaying() -> Element {
     };
     let artist = track.artists_label();
     let title = track.title.to_string();
+    let is_radio = crate::backend::provider::is_radio_id(&track.id);
+    let icy_title = if is_radio {
+        let _ = *ctl::POSITION.read();
+        crate::backend::api::radio_now_playing(&track.id)
+    } else {
+        None
+    };
+    let subtitle = icy_title.unwrap_or(artist);
+    let liked = is_current_liked();
+    let like_label = if is_radio {
+        t(if liked {
+            "radio.unfavorite"
+        } else {
+            "radio.favorite"
+        })
+    } else {
+        t(if liked {
+            "player.unlike"
+        } else {
+            "player.like"
+        })
+    };
     let cover = track.cover.as_ref().map(|cover| cover.url.to_string());
     let status = *ctl::STATUS.read();
     #[cfg(target_os = "android")]
@@ -76,7 +98,14 @@ pub fn NowPlaying() -> Element {
                         div { class: "mb-5 flex min-w-0 items-center gap-3",
                             div { class: "min-w-0 flex-1",
                                 h1 { class: "ow-display line-clamp-2 text-xl font-extrabold sm:text-2xl", "{title}" }
-                                p { class: "mt-1 truncate text-sm text-muted sm:text-base", "{artist}" }
+                                div { class: "mt-1 flex min-w-0 items-center gap-2",
+                                    if is_radio {
+                                        span { class: "flex-none rounded bg-accent/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--ow-at-d)]",
+                                            {t("radio.live")}
+                                        }
+                                    }
+                                    p { class: "truncate text-sm text-muted sm:text-base", "{subtitle}" }
+                                }
                             }
                         }
                         SeekRow {}
@@ -86,9 +115,9 @@ pub fn NowPlaying() -> Element {
                         div { class: "mt-1 flex items-center justify-center gap-2",
                             IconButton {
                                 icon: "heart",
-                                label: t(if is_current_liked() { "player.unlike" } else { "player.like" }),
+                                label: like_label,
                                 size: IconButtonSize::Sm,
-                                pressed: Some(is_current_liked()),
+                                pressed: Some(liked),
                                 onclick: move |_| toggle_like_current(),
                             }
                             IconButton {

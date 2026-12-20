@@ -182,14 +182,14 @@ pub fn PodcastsPage() -> Element {
                             {t("podcasts.refresh_all")}
                         }
                     }
-                    if enabled {
+                    if !cfg!(target_os = "android") && enabled {
                         Button {
                             variant: ButtonVariant::Secondary,
                             onclick: do_opml_import,
                             {t("podcasts.opml_import")}
                         }
                     }
-                    if !pods.feeds.is_empty() {
+                    if !cfg!(target_os = "android") && !pods.feeds.is_empty() {
                         Button {
                             variant: ButtonVariant::Secondary,
                             onclick: do_opml_export,

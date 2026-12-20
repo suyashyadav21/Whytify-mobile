@@ -103,3 +103,8 @@
 - `ProviderHealth::snapshot_for` hides deferred `SoundCloud` on Android; `Media::resolve` rejects `sc-` on Android without invoking `yt-dlp`.
 - `audius.rs::is_public_v6` now validates embedded IPv4 for NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) and rejects `64:ff9b:1::/48`, `::/96`, `100::/64`, `2001:db8::/32`, and `2001::/32`; `radio.rs::is_public_ip` delegates to it.
 - Physical device acceptance remains pending (Jamendo requires a user-supplied Client ID).
+
+## R5.3 radio & podcasts handoff (offline complete; device acceptance pending)
+- Mobile `NowPlaying` now displays ICY `StreamTitle` (track-ID-guarded via `api::radio_now_playing`), `LIVE` pill, and radio favorite labels; `SeekRow` disables seeking on live radio.
+- Podcast artwork is served CSP-safely through the loopback proxy (`fetch_and_cache_cover`); dead Android OPML buttons are hidden.
+- Physical device acceptance for R4, R5.1, R5.2, and R5.3 remains pending.

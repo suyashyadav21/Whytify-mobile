@@ -165,3 +165,11 @@ Recommendation: **PASS; R2.3, R2.3.1, R2.3.2, and R3 are closed.** The ARM64 rel
 - Fixed IPv6 NAT64 / 6to4 / IPv4-compatible SSRF bypass in `is_public_v6` (`src/backend/providers/audius.rs`) and unified `radio.rs::is_public_ip` to delegate to it: `64:ff9b::/96` and `2002::/16` now validate the embedded IPv4 address via `is_public_v4`; `64:ff9b:1::/48`, `::/96`, `100::/64`, `2001:db8::/32`, and `2001::/32` are rejected.
 - Host verification passed (`backend::health`, `backend::providers`, `backend::api::browse_id_tests`, `fmt`, `clippy`).
 - **Physical device acceptance remains pending** (requires user-supplied Jamendo Client ID for Jamendo testing; Audius and Archive need no credentials).
+
+## R5.3 — Internet Radio & Podcasts (offline implementation complete; device acceptance pending)
+
+- Audited `radio.rs`, `podcasts.rs`, `features/radio.rs`, `features/podcasts.rs`, `features/player/controls.rs`, and `features/player/mobile.rs` on `r5-online-streaming`.
+- Confirmed podcast artwork is already CSP-safe (`fetch_and_cache_cover` validates raster magic bytes, caps `5 MiB` / `4096×4096`, pins public IPs with the NAT64/6to4 fix, and serves via `http://127.0.0.1:*` proxy; UI never renders raw external RSS cover URLs).
+- Wired `api::radio_now_playing(&track.id)` (ICY `StreamTitle`, track-ID-matched so stale titles cannot leak), a `LIVE` pill, and `radio.favorite` / `radio.unfavorite` heart labels into mobile `NowPlaying` (`src/features/player/mobile.rs`).
+- Hid non-functional Android OPML import/export buttons in `src/features/podcasts.rs` behind `if !cfg!(target_os = "android")`.
+- Host verification passed (`backend::radio` 4/4, `backend::podcasts` 8/8, `fmt`, `clippy`). **Physical device acceptance remains pending.**
