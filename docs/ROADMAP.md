@@ -48,5 +48,5 @@ Latest user-reported Release test (2026-12-20) imported the isolated SAF folder 
 ## Phase R7 – Release Hardening & R7.3B UI/UX Refinement (In Progress)
 - **R7.3:** Guarded API 30 `getCurrentWindowMetrics()` in `vendor/tao-0.34.8` with API 26–29 fallback (`ec29bf5`).
 - **R7.3B:** Fixed Search & History mobile track rows, Library `+ Add` menu & empty state, compact `On this device` toolbar, pill toggle switch, Appearance selector overflow, Android Playback/About wording, header logo, adaptive mini-player (`Like`/`Previous`/`Play`/`Next`), high-res artwork with thumbnail fallback, and compositor-friendly transitions. Physical device & lint verification pending.
-- **R7.5A:** Backup & Restore schema/SAF design complete (`docs/R7_5A_BACKUP_RESTORE_DESIGN.md`); implementation not started.
+- **R7.5A:** Backup & Restore v2 schema, crash-safe `.backup-tx/` transactional restore, Android SAF streaming, and preview UI implemented offline; transitional PoC Release APK & device verification pending.
 - **R7.5B / R7.6 / R7.7:** Production app ID cutover (`com.suyashyadav21.whytify`, `1.0.0`, `versionCode=1`), offline signing key, consolidated device acceptance, and release prep not started.

@@ -1,9 +1,9 @@
 # R7.5A — Reusable Backup & Restore Design (SAF Migration PoC → Production)
 
-**Status:** Design Complete (Pending Approval Before Implementation)  
-**Date:** 2026-12-22  
+**Status:** Offline Implementation Complete (Pending Transitional PoC Release APK & Device Verification)
+**Date:** 2026-12-22
 **Branch:** `r7-release-hardening`  
-**Existing Foundation:** `src/store/backup.rs` (`FORMAT = "whytify-backup"`, `VERSION = 1`, `MAX_BYTES = 64 MiB`)
+**Implementation:** `src/store/backup.rs` (`whytify-backup` v2, backward-compatible v1 reader, `MAX_BYTES = 64 MiB` streaming cap, strict URL/credential sanitization, derived `BackupPreview`, deterministic `Merge`/`Replace`), `src/store/backup_tx.rs` (durable `.backup-tx/` crash-safe transaction + startup rollback), `SafPickerActivity.kt` / `WhytifyAudioBridge.kt` / `src/android.rs` (SAF `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT` streaming to cache temp files), and `src/features/settings/backup.rs` (`Settings -> Storage -> Backup` UI with preview dialog, Merge default, and two-step Replace confirmation).
 
 > **Why Required:** Changing `com.suyashyadav21.whytify.poc` → `com.suyashyadav21.whytify` creates a separate Android app. Android does not migrate app-private `files/whytify/` data or persisted SAF URI grants across different application IDs.
 

@@ -5,15 +5,14 @@
 **Branch:** `r7-release-hardening` (branched from R6 conditional closure `c31f948` on `r6-advanced-audio`; `main` preserved at `35bf273`; `r4-local-library-wip` at `ac36238`; `r5-online-streaming` at `0f2af84`)  
 **Production Target:** `com.suyashyadav21.whytify`, `versionName = "1.0.0"`, `versionCode = 1` (currently `com.suyashyadav21.whytify.poc`)
 
-> **Scope Notice:** Offline R7.1–R7.4 hardening and R7.3B mobile UI/UX refinement are authorized. No APK builds, ADB commands, phone connection, production key generation, application ID cutover, R7.5A implementation, pushes, merges, or tags yet.
+> **Scope Notice:** Offline R7.1–R7.4 hardening, R7.3B mobile UI/UX refinement, and R7.5A Backup & Restore are implemented offline. No APK builds, ADB commands, phone connection, production key generation, application ID cutover, pushes, merges, or tags yet.
 
-### Approved R7.3B — Mobile UI/UX Refinement (Release Blockers Added)
-- **JDK 17 (Approved & Installed):** Eclipse Temurin JDK `17.0.21.1` installed; `scripts/build-android.ps1` selects JDK 17 for the Android build process. Android Studio bundled JBR (`25.0.3`), Gradle (`9.1.0`), AGP (`8.7.0`), and Kotlin (`2.0.20`) remain untouched. Note: the Temurin MSI installer updated Windows Machine `JAVA_HOME`/`Path` (non-admin shell; User `JAVA_HOME` remains Android Studio JBR `25.0.3`; prior Machine `JAVA_HOME` value is unrecorded). Lint is **not** marked resolved until `:app:lintVitalAnalyzeRelease` passes on an actual Release build.
-- **R7.3B Status (Offline Complete; Physical Verification Pending):** Commits `b85ec83`, `2661fcb`, `7a3bd83` plus completeness follow-up (adaptive `<400px` two-row mini-player keeping `Previous` + `Like` + `Play/Pause` + `Next`, `44dp` compact icon/tab targets, `54×48px` switch hit area, `Cover` `fallback_src` to cached thumbnail, page/sheet/like/cover transitions).
-- **Known Local Artwork Note:** Raising `COVER_PX` (`320 -> 512`) improves **newly scanned** local covers only. Existing cached `320px` files in `covers/<hash>.jpg` stay untouched (no cache wipe or forced rescan); they will upgrade naturally only if a user manually refreshes metadata or clears artwork cache.
-- **Release-Blocking UI Defects:** Search narrow table layout, History overlapping header/timestamps & missing titles, Library non-responsive `+ Add` menu & empty state spacing, shared toggle switch `48×48px` circle distortion, Appearance segmented-control overflow, Playback `"Windows controls the output device."` text/overflow & desktop `A–B loop` shortcut hint.
-- **Polish & Parity:** Home header logo aspect/width, Now Playing high-res artwork URL upgrade, Mini-Player Previous + synced Like/unlike controls, On this device compact toolbar, Android About repo URL (`Whytify-mobile`) + description + Cargo version, compositor-friendly transitions respecting Animations / reduced motion / Low Power Mode, and global layout audit.
-- **Preserved Design Doc:** `docs/R7_5A_BACKUP_RESTORE_DESIGN.md` stays design-only until explicitly approved for implementation.
+### Approved R7.3B & R7.5A Status
+- **JDK 17 (Approved & Installed):** Eclipse Temurin JDK `17.0.21.1` installed; `scripts/build-android.ps1` selects JDK 17 locally. Actual `:app:lintVitalAnalyzeRelease` pass remains pending on the next Release build.
+- **R7.3B Status (Offline Complete at `b6a5a8e`; Physical Verification Pending):** Adaptive mini-player, mobile track rows, pill switch, settings overflow, Android Playback/About wording, high-res artwork with thumbnail fallback, and compositor-friendly motion.
+- **API 26–29 Fallback:** Implemented in `vendor/tao-0.34.8` (`ec29bf5`); runtime verification on API 26–29 emulator/device remains pending.
+- **R7.5A Backup & Restore (Offline Complete; Device Verification Pending):** Implemented `whytify-backup` v2 schema (preserving v1 read compatibility), explicit sanitization, `64 MiB` streaming cap, derived preview counts, deterministic `Merge`/`Replace` policies, durable `.backup-tx/` crash-safe transactional restore with startup recovery, Android SAF `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT` streaming, and `Settings -> Storage -> Backup` UI.
+- **Known Local Artwork Note:** Raising `COVER_PX` (`320 -> 512`) improves newly scanned local covers only; existing cached `320px` files remain untouched.
 
 ---
 
@@ -55,7 +54,7 @@ Measure first—optimize only proven bottlenecks. Avoid relying on two single sn
 | **Cold / Warm Launch** | 5× `am start -W` after `force-stop` (OS caches warm); warm re-entry | Cold median `< 600 ms`, warm `< 100 ms` |
 | **Main & WebView Memory** | `dumpsys meminfo com.suyashyadav21.whytify` (main + renderer) | Active `< 260 MiB` PSS main, `< 100 MiB` renderer |
 | **FX-On vs FX-Off Overhead** | Paired **actively playing** samples (same track, 60s steady state; no forced GC) | `< +10%` CPU delta (pp & rel %), `< +15 MiB` PSS delta (engineering goal) |
-| **Leak / Stability Check** | 10-track cycle + 5× `Activity.recreate()` + compare settled PSS | `< 10%` PSS growth after GC; `Activities: 1`, `WebViews: 1` |
+| **Leak / Stability Check** | 10-track cycle + 5× `Activity.recreate()` + compare settled PSS (no forced GC) | `< 10%` PSS growth; `Activities: 1`, `WebViews: 1` |
 | **Scroll Smoothness (90 Hz)** | `dumpsys gfxinfo` reset + 8 Home swipes + tab switches | `< 10%` janky frames (R3 baseline: `5.52%`) |
 | **Battery / Wake Locks** | `dumpsys power` during active play vs 60s paused | `ExoPlayer:WakeLockManager` held only when playing |
 | **APK / Native Size** | `apksigner` / ZIP listing of ARM64 Release APK | `<= 22 MiB` (R6 Release: `19.03 MiB / 19.95 MB`) |
@@ -107,7 +106,7 @@ Changing `com.suyashyadav21.whytify.poc` -> `com.suyashyadav21.whytify` creates 
 ## 6. R7.6 — Consolidated Final Acceptance Session
 
 One consolidated physical session on the production-signed APK (no fixed time cap; use timestamp-scoped logcat instead of clearing global logcat):
-1. Run pre-test settings baseline + `logcat -c`.
+1. Run pre-test settings baseline and capture timestamp-scoped logcat (do not run `logcat -c`).
 2. Automated launch/warm-launch timings (`5×`), `gfxinfo` scroll sample, `wake_lock` check.
 3. Active-playback paired **FX-off vs FX-on** `meminfo` + `top` CPU + `audio_flinger` `Equalizer`/`BassBoost` chain dump + `media_session` `speed=1.25` check.
 4. Airplane-mode interruption & recovery (YTM + offline podcast/local SAF).
