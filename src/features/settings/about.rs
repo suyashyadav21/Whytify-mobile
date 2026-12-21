@@ -131,21 +131,32 @@ fn update_controls(mut update: Signal<Update>, version: String) -> Element {
     }
 }
 
+const REPO_URL: &str = if cfg!(target_os = "android") {
+    "https://github.com/suyashyadav21/Whytify-mobile"
+} else {
+    "https://github.com/suyashyadav21/Whytify"
+};
+
 #[component]
 pub fn About() -> Element {
+    let tagline = if cfg!(target_os = "android") {
+        "A private, ad-free local and online music player for Android.".to_owned()
+    } else {
+        t("settings.about.tagline")
+    };
     rsx! {
-        SectionTitle { title: t("settings.section.about"), intro: t("settings.about.tagline"), icon: "info" }
+        SectionTitle { title: t("settings.section.about"), intro: tagline.clone(), icon: "info" }
         Card {
             Row { label: "Whytify", help: t_args("settings.about.version", &[("version", app_version())]),
-                span { class: "text-sm text-muted", {t("settings.about.tagline")} }
+                span { class: "text-sm text-muted", "{tagline}" }
             }
-            Row { label: t("settings.about.source"), help: "https://github.com/suyashyadav21/Whytify",
+            Row { label: t("settings.about.source"), help: REPO_URL,
                 Button {
                     variant: ButtonVariant::Secondary,
                     icon: "external-link",
                     onclick: move |_| {
                         #[cfg(not(target_os = "android"))]
-                        let _ = open::that("https://github.com/suyashyadav21/Whytify");
+                        let _ = open::that(REPO_URL);
                     },
                     {t("settings.about.open_repo")}
                 }

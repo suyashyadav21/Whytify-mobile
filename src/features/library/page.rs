@@ -65,7 +65,7 @@ pub fn Library(tab: String) -> Element {
                 value: current,
                 group: GROUP,
                 aria_label: t("library.title"),
-                class: "mb-7",
+                class: if cfg!(target_os = "android") { "mb-3" } else { "mb-7" },
                 on_change: move |v: String| {
                     nav.replace(Route::Library { tab: v });
                 },

@@ -97,7 +97,13 @@ pub fn Playback(settings: Arc<Settings>, on_change: EventHandler<SettingsChange>
             Row { label: t("settings.playback.output_device"), help: t("settings.playback.output_device.help"),
                 {
                     let devices = OUTPUT_DEVICES.read();
-                    if devices.len() < 2 {
+                    if cfg!(target_os = "android") && devices.len() < 2 {
+                        rsx! {
+                            span { class: "text-sm text-muted",
+                                "Android manages audio output routing (speaker, Bluetooth, wired headphones)."
+                            }
+                        }
+                    } else if devices.len() < 2 {
                         rsx! {
                             div { class: "flex flex-wrap items-center gap-3",
                                 span { class: "text-sm text-muted", {t("settings.playback.output_device.windows_note")} }
@@ -152,25 +158,27 @@ pub fn Playback(settings: Arc<Settings>, on_change: EventHandler<SettingsChange>
                     on_change: move |v: String| on_change.call(SettingsChange::AudioQuality(parse_quality(&v))),
                 }
             }
-            Row { label: t("settings.playback.ab_loop"), help: t("settings.playback.ab_loop.help"),
-                {
-                    let ab = *AB_LOOP.read();
-                    match ab {
-                        AbLoopState::Off => rsx! {
-                            kbd { class: "rounded border border-line bg-surface-2 px-2 py-0.5 text-xs font-semibold text-muted", "B" }
-                        },
-                        AbLoopState::PointA(a) => rsx! {
-                            div { class: "flex items-center gap-2",
-                                span { class: "text-xs font-semibold tabular-nums text-accent-text", "A {format_time(a)}" }
-                                Button { variant: ButtonVariant::Ghost, size: ButtonSize::Sm, onclick: move |_| ctl::clear_ab_loop(), {t("player.ab_loop.clear")} }
-                            }
-                        },
-                        AbLoopState::Active { a, b } => rsx! {
-                            div { class: "flex items-center gap-2",
-                                span { class: "text-xs font-semibold tabular-nums text-accent-text", "{format_time(a)}–{format_time(b)}" }
-                                Button { variant: ButtonVariant::Ghost, size: ButtonSize::Sm, onclick: move |_| ctl::clear_ab_loop(), {t("player.ab_loop.clear")} }
-                            }
-                        },
+            if !cfg!(target_os = "android") {
+                Row { label: t("settings.playback.ab_loop"), help: t("settings.playback.ab_loop.help"),
+                    {
+                        let ab = *AB_LOOP.read();
+                        match ab {
+                            AbLoopState::Off => rsx! {
+                                kbd { class: "rounded border border-line bg-surface-2 px-2 py-0.5 text-xs font-semibold text-muted", "B" }
+                            },
+                            AbLoopState::PointA(a) => rsx! {
+                                div { class: "flex items-center gap-2",
+                                    span { class: "text-xs font-semibold tabular-nums text-accent-text", "A {format_time(a)}" }
+                                    Button { variant: ButtonVariant::Ghost, size: ButtonSize::Sm, onclick: move |_| ctl::clear_ab_loop(), {t("player.ab_loop.clear")} }
+                                }
+                            },
+                            AbLoopState::Active { a, b } => rsx! {
+                                div { class: "flex items-center gap-2",
+                                    span { class: "text-xs font-semibold tabular-nums text-accent-text", "{format_time(a)}–{format_time(b)}" }
+                                    Button { variant: ButtonVariant::Ghost, size: ButtonSize::Sm, onclick: move |_| ctl::clear_ab_loop(), {t("player.ab_loop.clear")} }
+                                }
+                            },
+                        }
                     }
                 }
             }

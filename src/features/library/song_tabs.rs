@@ -91,7 +91,7 @@ pub fn LocalTab() -> Element {
     };
     let android = cfg!(target_os = "android");
     rsx! {
-        div { class: "mb-3 flex flex-wrap items-center gap-2", role: "toolbar", "aria-label": crate::features::library::local_tab_label(),
+        div { class: "mb-3 flex flex-nowrap items-center gap-1 overflow-x-auto rounded-lg border border-line bg-surface p-1", role: "toolbar", "aria-label": crate::features::library::local_tab_label(),
             for (key , label) in [
                 ("songs", t("search.tab.songs")),
                 ("albums", t("search.tab.albums")),
@@ -100,47 +100,69 @@ pub fn LocalTab() -> Element {
             ] {
                 button {
                     r#type: "button",
-                    class: if view() == key { "min-h-12 rounded-lg bg-accent/15 px-3 text-sm font-semibold text-accent" } else { "min-h-12 rounded-lg px-3 text-sm text-muted hover:bg-hover" },
+                    class: if view() == key { "ow-compact-tab min-h-10 flex-1 whitespace-nowrap rounded-md bg-surface-2 px-3 text-sm font-semibold text-fg" } else { "ow-compact-tab min-h-10 flex-1 whitespace-nowrap rounded-md px-3 text-sm font-medium text-muted hover:bg-hover hover:text-fg" },
                     "aria-pressed": view() == key,
                     onclick: move |_| view.set(key.to_owned()),
                     "{label}"
                 }
             }
         }
-        if !files.is_empty() {
-            div { class: "mb-3 flex flex-wrap items-center gap-2",
-                GradientPlayButton { size: PlaySize::Md, label: t("common.play"), onclick: move |_| play_all(&play_files) }
-                Button { variant: ButtonVariant::Secondary, icon: "shuffle", onclick: move |_| shuffle_all(&shuffle_files), {t("common.shuffle")} }
+        if android {
+            if !files.is_empty() {
+                div { class: "mb-3 flex items-center gap-2", role: "toolbar", "aria-label": crate::features::library::local_tab_label(),
+                    GradientPlayButton { size: PlaySize::Md, label: t("common.play"), onclick: move |_| play_all(&play_files) }
+                    Button {
+                        size: ButtonSize::Sm,
+                        variant: ButtonVariant::Secondary,
+                        icon: "shuffle",
+                        onclick: move |_| shuffle_all(&shuffle_files),
+                        {t("common.shuffle")}
+                    }
+                    div { class: "ml-auto flex items-center gap-1",
+                        crate::ui::IconButton {
+                            icon: "refresh-cw",
+                            label: t("library.local.refresh"),
+                            size: crate::ui::IconButtonSize::Sm,
+                            class: "ow-row-icon-btn",
+                            disabled: scanning,
+                            onclick: move |_| refresh_local_tags(to_refresh.clone()),
+                        }
+                    }
+                }
             }
-        }
-        div { class: if android { "mb-3 grid grid-cols-2 gap-2" } else { "mb-4 flex flex-wrap items-center gap-2" }, role: "toolbar", "aria-label": crate::features::library::local_tab_label(),
-            Button {
-                size: ButtonSize::Md,
-                variant: if android { ButtonVariant::Primary } else { ButtonVariant::Secondary },
-                icon: "plus",
-                class: if android { "min-h-12 w-full px-3" } else { "" },
-                disabled: scanning,
-                onclick: move |_| add_local_files(),
-                {t("library.local.add_file")}
+        } else {
+            if !files.is_empty() {
+                div { class: "mb-3 flex flex-wrap items-center gap-2",
+                    GradientPlayButton { size: PlaySize::Md, label: t("common.play"), onclick: move |_| play_all(&play_files) }
+                    Button { variant: ButtonVariant::Secondary, icon: "shuffle", onclick: move |_| shuffle_all(&shuffle_files), {t("common.shuffle")} }
+                }
             }
-            Button {
-                size: ButtonSize::Md,
-                variant: ButtonVariant::Secondary,
-                icon: "folder-open",
-                class: if android { "min-h-12 w-full px-3" } else { "" },
-                disabled: scanning,
-                onclick: move |_| add_local_folder(),
-                {t("library.local.add_folder")}
-            }
-            Button {
-                size: ButtonSize::Md,
-                variant: ButtonVariant::Ghost,
-                icon: "refresh-cw",
-                loading: scanning,
-                class: if android { "col-span-2 min-h-12 w-full px-3" } else { "" },
-                disabled: scanning,
-                onclick: move |_| refresh_local_tags(to_refresh.clone()),
-                {t("library.local.refresh")}
+            div { class: "mb-4 flex flex-wrap items-center gap-2", role: "toolbar", "aria-label": crate::features::library::local_tab_label(),
+                Button {
+                    size: ButtonSize::Md,
+                    variant: ButtonVariant::Secondary,
+                    icon: "plus",
+                    disabled: scanning,
+                    onclick: move |_| add_local_files(),
+                    {t("library.local.add_file")}
+                }
+                Button {
+                    size: ButtonSize::Md,
+                    variant: ButtonVariant::Secondary,
+                    icon: "folder-open",
+                    disabled: scanning,
+                    onclick: move |_| add_local_folder(),
+                    {t("library.local.add_folder")}
+                }
+                Button {
+                    size: ButtonSize::Md,
+                    variant: ButtonVariant::Ghost,
+                    icon: "refresh-cw",
+                    loading: scanning,
+                    disabled: scanning,
+                    onclick: move |_| refresh_local_tags(to_refresh.clone()),
+                    {t("library.local.refresh")}
+                }
             }
         }
         if scanning {
@@ -164,6 +186,26 @@ pub fn LocalTab() -> Element {
                         icon: "hard-drive",
                         title: crate::features::library::local_empty_title(),
                         text: t("library.empty.local.body"),
+                        if android {
+                            div { class: "flex flex-wrap items-center justify-center gap-2",
+                                Button {
+                                    size: ButtonSize::Sm,
+                                    variant: ButtonVariant::Primary,
+                                    icon: "plus",
+                                    disabled: scanning,
+                                    onclick: move |_| add_local_files(),
+                                    {t("library.local.add_file")}
+                                }
+                                Button {
+                                    size: ButtonSize::Sm,
+                                    variant: ButtonVariant::Secondary,
+                                    icon: "folder-open",
+                                    disabled: scanning,
+                                    onclick: move |_| add_local_folder(),
+                                    {t("library.local.add_folder")}
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -340,7 +382,7 @@ pub fn HistoryTab() -> Element {
                 let heading = day_text(g.day, today);
                 rsx! {
                     section { key: "{g.day}", class: "mb-2", "aria-labelledby": "ow-day-{g.day}",
-                        div { class: "mb-3 mt-8 flex items-baseline gap-3",
+                        div { class: if cfg!(target_os = "android") { "mb-2 mt-5 flex items-baseline gap-3" } else { "mb-3 mt-8 flex items-baseline gap-3" },
                             h2 { id: "ow-day-{g.day}", class: "ow-display text-2xl font-extrabold tracking-tight text-fg", "{heading}" }
                             span { class: "text-sm text-muted", {t_count("common.songs", count)} }
                         }

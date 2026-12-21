@@ -294,24 +294,98 @@ pub fn Customize(
         GroupTitle { text: t("custom.group.size") }
         Card {
             {range!(t("custom.ui_scale"), t("custom.ui_scale.help"), ui_scale, UI_SCALE_RANGE.0, UI_SCALE_RANGE.1, 5, "%")}
-            Row { label: t("custom.font"),
-                SegmentedControl {
-                    items: fonts,
-                    value: font_value(c.font),
-                    group: "font",
-                    class: "ow-seg",
-                    aria_label: t("custom.font"),
-                    on_change: move |v: String| save(Customization { font: parse_font(&v), ..b3.clone() }),
+            Row { label: t("custom.font"), stack: cfg!(target_os = "android"),
+                if cfg!(target_os = "android") {
+                    div {
+                        role: "radiogroup",
+                        "aria-label": t("custom.font"),
+                        class: "flex w-full flex-col gap-1.5",
+                        for item in fonts {
+                            {
+                                let selected = item.value == font_value(c.font);
+                                let v = item.value.clone();
+                                let base = b3.clone();
+                                let tone = if selected {
+                                    "border-accent/60 bg-accent-tint text-fg"
+                                } else {
+                                    "border-line bg-surface text-fg hover:bg-hover"
+                                };
+                                rsx! {
+                                    button {
+                                        key: "{item.value}",
+                                        r#type: "button",
+                                        role: "radio",
+                                        "aria-checked": "{selected}",
+                                        class: "ow-select-row flex min-h-12 w-full items-center justify-between rounded-lg border px-3.5 text-left text-sm font-semibold transition-colors duration-(--ow-dur-hover) {tone}",
+                                        onclick: move |_| save(Customization { font: parse_font(&v), ..base.clone() }),
+                                        span { class: "truncate", "{item.label}" }
+                                        if selected {
+                                            crate::ui::Icon { name: "check", size: 17, class: "flex-none text-accent-text" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    SegmentedControl {
+                        items: fonts,
+                        value: font_value(c.font),
+                        group: "font",
+                        class: "ow-seg",
+                        aria_label: t("custom.font"),
+                        on_change: move |v: String| save(Customization { font: parse_font(&v), ..b3.clone() }),
+                    }
                 }
             }
-            Row { label: t("custom.card_size"), help: t("custom.card_size.help"),
-                SegmentedControl {
-                    items: size_items(),
-                    value: size_value(c.card_size),
-                    group: "card-size",
-                    class: "ow-seg",
-                    aria_label: t("custom.card_size"),
-                    on_change: move |v: String| save(Customization { card_size: parse_size(&v), ..b4.clone() }),
+            Row { label: t("custom.card_size"), help: t("custom.card_size.help"), stack: cfg!(target_os = "android"),
+                if cfg!(target_os = "android") {
+                    div {
+                        role: "radiogroup",
+                        "aria-label": t("custom.card_size"),
+                        class: "grid w-full grid-cols-2 gap-2",
+                        for item in size_items() {
+                            {
+                                let selected = item.value == size_value(c.card_size);
+                                let v = item.value.clone();
+                                let base = b4.clone();
+                                let tone = if selected {
+                                    "border-accent/60 bg-accent-tint text-fg"
+                                } else {
+                                    "border-line bg-surface text-fg hover:bg-hover"
+                                };
+                                let preview_w = match item.value.as_str() {
+                                    "s" => "w-5",
+                                    "m" => "w-8",
+                                    "l" => "w-11",
+                                    _ => "w-14",
+                                };
+                                rsx! {
+                                    button {
+                                        key: "{item.value}",
+                                        r#type: "button",
+                                        role: "radio",
+                                        "aria-checked": "{selected}",
+                                        class: "ow-select-row flex min-h-14 w-full flex-col items-start justify-center gap-1.5 rounded-lg border px-3 py-2 text-left text-sm font-semibold transition-colors duration-(--ow-dur-hover) {tone}",
+                                        onclick: move |_| save(Customization { card_size: parse_size(&v), ..base.clone() }),
+                                        span { class: "flex h-2 items-center gap-1", "aria-hidden": "true",
+                                            span { class: "h-1.5 rounded-full bg-current opacity-80 {preview_w}" }
+                                        }
+                                        span { class: "truncate", "{item.label}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    SegmentedControl {
+                        items: size_items(),
+                        value: size_value(c.card_size),
+                        group: "card-size",
+                        class: "ow-seg",
+                        aria_label: t("custom.card_size"),
+                        on_change: move |v: String| save(Customization { card_size: parse_size(&v), ..b4.clone() }),
+                    }
                 }
             }
             {toggle!(t("custom.animations"), t("custom.animations.help"), animations)}

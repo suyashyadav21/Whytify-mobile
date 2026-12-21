@@ -34,9 +34,9 @@ pub fn Switch(
             "aria-checked": "{checked}",
             "aria-label": label,
             "aria-labelledby": labelled_by,
-            class: "relative inline-flex h-6 w-11 flex-none items-center rounded-full transition-colors duration-(--ow-dur-hover) disabled:opacity-50 {track}",
+            class: "ow-switch relative inline-flex h-[26px] w-[46px] flex-none items-center rounded-full transition-colors duration-(--ow-dur-hover) disabled:opacity-50 {track}",
             onclick: move |_| on_change.call(!checked),
-            span { class: "pointer-events-none inline-block h-5 w-5 rounded-full shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-transform duration-(--ow-dur-hover) ease-ow {thumb}" }
+            span { class: "ow-switch-thumb pointer-events-none inline-block h-5 w-5 rounded-full shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-transform duration-(--ow-dur-hover) ease-ow {thumb}" }
         }
     }
 }
