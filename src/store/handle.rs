@@ -12,7 +12,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicU64, AtomicU8, Ordering},
-        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError,
     },
     thread::JoinHandle,
     time::Duration,
@@ -28,6 +28,17 @@ const HALTED: u8 = 2;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Lock order: persistence gate, then a store's state/scheduler/IO locks.
+/// Backup restore holds this across its disk commit and in-memory replacement.
+pub(crate) fn persistence_gate() -> &'static Mutex<()> {
+    static GATE: OnceLock<Mutex<()>> = OnceLock::new();
+    GATE.get_or_init(|| Mutex::new(()))
+}
+
+pub(crate) fn lock_persistence() -> MutexGuard<'static, ()> {
+    lock(persistence_gate())
 }
 
 #[derive(Default)]
@@ -99,6 +110,12 @@ impl<T: Versioned> Store<T> {
     /// on the background thread; the in-memory value is updated even if a write later fails (a
     /// failed earlier write is reported here until one succeeds). Read-only stores refuse.
     pub fn update(&self, f: impl FnOnce(&T) -> T) -> Result<Arc<T>, StoreError> {
+        let _gate = lock_persistence();
+        self.update_locked(f)
+    }
+
+    /// Caller holds the process-wide persistence gate.
+    pub(crate) fn update_locked(&self, f: impl FnOnce(&T) -> T) -> Result<Arc<T>, StoreError> {
         match self.inner.mode.load(Ordering::SeqCst) {
             READ_ONLY => return Err(StoreError::ReadOnly),
             HALTED => return Ok(self.get()),
@@ -139,12 +156,19 @@ impl<T: Versioned> Store<T> {
 
     /// Write pending changes now, on the calling thread.
     pub fn flush(&self) -> Result<(), StoreError> {
+        let _gate = lock_persistence();
+        self.flush_locked()
+    }
+
+    /// Caller holds the process-wide persistence gate.
+    pub(crate) fn flush_locked(&self) -> Result<(), StoreError> {
         self.inner.write_now()
     }
 
     /// If the store is read-only because the file was unreadable, try loading it again (the
     /// antivirus scan may be over). Returns true when the store is writable afterwards.
     pub fn try_recover(&self) -> bool {
+        let _gate = lock_persistence();
         if !self.is_read_only() {
             return true;
         }
@@ -161,8 +185,12 @@ impl<T: Versioned> Store<T> {
     /// Stop the writer, drop the in-memory data and refuse to ever write again (used by "delete
     /// all my data" so nothing resurrects the files).
     pub fn halt(&self) {
-        self.inner.mode.store(HALTED, Ordering::SeqCst);
+        {
+            let _gate = lock_persistence();
+            self.inner.mode.store(HALTED, Ordering::SeqCst);
+        }
         self.stop_writer();
+        let _gate = lock_persistence();
         *lock(&self.inner.state) = Arc::new(T::default().sanitize());
     }
 
@@ -178,6 +206,7 @@ impl<T: Versioned> Store<T> {
 impl<T: Versioned> Drop for Store<T> {
     fn drop(&mut self) {
         self.stop_writer();
+        let _gate = lock_persistence();
         let _ = self.inner.write_now();
     }
 }
@@ -206,7 +235,10 @@ impl<T: Versioned> Inner<T> {
             }
             sched.dirty = false;
             drop(sched);
-            let failed = self.write_now().is_err();
+            let failed = {
+                let _gate = lock_persistence();
+                self.write_now().is_err()
+            };
             sched = lock(&self.sched);
             if failed && !sched.stop {
                 sched.dirty = true;

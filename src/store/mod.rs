@@ -9,6 +9,7 @@ pub mod backup_tx;
 pub mod customize;
 pub mod datadir;
 mod handle;
+pub(crate) use handle::lock_persistence;
 pub mod library;
 mod library_io;
 pub mod persist;
@@ -35,7 +36,9 @@ static PODCASTS: OnceLock<Store<PodcastsStore>> = OnceLock::new();
 pub fn settings() -> &'static Store<Settings> {
     SETTINGS.get_or_init(|| {
         let dir = crate::backend::data_dir();
-        let _ = backup_tx::recover_pending_tx(&dir);
+        backup_tx::recover_pending_tx(&dir).expect(
+            "backup recovery failed; preserving transaction files and refusing to open stores",
+        );
         Store::open(dir)
     })
 }
@@ -44,7 +47,9 @@ pub fn settings() -> &'static Store<Settings> {
 pub fn library() -> &'static Store<Library> {
     LIBRARY.get_or_init(|| {
         let dir = crate::backend::data_dir();
-        let _ = backup_tx::recover_pending_tx(&dir);
+        backup_tx::recover_pending_tx(&dir).expect(
+            "backup recovery failed; preserving transaction files and refusing to open stores",
+        );
         Store::open(dir)
     })
 }
@@ -53,7 +58,9 @@ pub fn library() -> &'static Store<Library> {
 pub fn podcasts() -> &'static Store<PodcastsStore> {
     PODCASTS.get_or_init(|| {
         let dir = crate::backend::data_dir();
-        let _ = backup_tx::recover_pending_tx(&dir);
+        backup_tx::recover_pending_tx(&dir).expect(
+            "backup recovery failed; preserving transaction files and refusing to open stores",
+        );
         Store::open(dir)
     })
 }

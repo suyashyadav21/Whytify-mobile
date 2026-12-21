@@ -11,7 +11,7 @@ use super::rows::{Card, Row};
 use crate::features::library::duplicates::{
     list_pre_merge_backups, load_pre_merge_backup, PreMergeBackup,
 };
-use crate::features::tracks::state::update_library;
+use crate::features::tracks::state::{notify_library_changed, update_library};
 use crate::i18n::{t, t_args};
 use crate::player::controller as ctl;
 use crate::store::backup::{self, BackupData, BackupError, ImportMode};
@@ -231,71 +231,108 @@ async fn pick_and_parse_backup() -> Result<Option<BackupData>, String> {
 }
 
 async fn commit_backup_restore(data: BackupData, mode: ImportMode) -> Result<(), String> {
-    // Pause playback before mutating stores so stale ticks cannot overwrite restored data.
+    #[cfg(target_os = "android")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        crate::player::runtime::android_runtime()
+            .send(crate::player::runtime::PlaybackCommand::BackupPrepare(tx));
+        rx.await.map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "android"))]
     if ctl::STATUS.read().is_active() {
         ctl::toggle_pause();
     }
-    store::flush_all();
 
-    let ex_settings = (*store::settings().get()).clone();
-    let ex_library = (*store::library().get()).clone();
-    let ex_podcasts = (*store::podcasts().get()).clone();
-    let known_local_ids: HashSet<String> = {
-        #[cfg(target_os = "android")]
-        {
-            crate::player::known_android_uri_ids()
+    let result = tokio::task::spawn_blocking(move || {
+        // This lock covers draining writers, taking snapshots, disk commit, and memory swap.
+        // Ordinary Store updates and writer flushes acquire it before their store-local locks.
+        let settings = store::settings();
+        let library = store::library();
+        let podcasts = store::podcasts();
+        let _gate = store::lock_persistence();
+        settings.flush_locked().map_err(|e| e.to_string())?;
+        library.flush_locked().map_err(|e| e.to_string())?;
+        podcasts.flush_locked().map_err(|e| e.to_string())?;
+        if settings.is_read_only() || library.is_read_only() || podcasts.is_read_only() {
+            return Err(t("error.store.write"));
         }
-        #[cfg(not(target_os = "android"))]
-        {
-            ex_library
-                .local_files
-                .iter()
-                .map(|t| t.id.to_string())
-                .collect()
-        }
-    };
-
-    let (next_settings, next_library, next_podcasts) = backup::apply_backup(
-        mode,
-        &data,
-        &ex_settings,
-        &ex_library,
-        &ex_podcasts,
-        &known_local_ids,
-    );
-
-    // Stage and commit transactionally to disk BEFORE updating in-memory stores.
-    let dir = crate::backend::data_dir();
-    let s_bytes = encode(&next_settings).map_err(|_| t("error.store.write"))?;
-    let l_bytes = encode(&next_library).map_err(|_| t("error.store.write"))?;
-    let p_bytes = encode(&next_podcasts).map_err(|_| t("error.store.write"))?;
-    let q_bytes = next_library
-        .last_queue
-        .as_ref()
-        .map(serde_json::to_vec)
-        .transpose()
-        .map_err(|e| e.to_string())?;
-    let ts = now_ms();
-    tokio::task::spawn_blocking(move || {
-        let mut files: Vec<(&str, Vec<u8>)> = vec![
-            ("settings.json", s_bytes),
-            ("library.json", l_bytes),
-            ("podcasts.json", p_bytes),
+        let ex_settings = (*settings.get()).clone();
+        let ex_library = (*library.get()).clone();
+        let ex_podcasts = (*podcasts.get()).clone();
+        let known_local_ids: HashSet<String> = {
+            #[cfg(target_os = "android")]
+            {
+                crate::player::known_android_uri_ids()
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                ex_library
+                    .local_files
+                    .iter()
+                    .map(|t| t.id.to_string())
+                    .collect()
+            }
+        };
+        let (next_settings, next_library, next_podcasts) = backup::apply_backup(
+            mode,
+            &data,
+            &ex_settings,
+            &ex_library,
+            &ex_podcasts,
+            &known_local_ids,
+        );
+        let dir = crate::backend::data_dir();
+        let files: Vec<(&str, Option<Vec<u8>>)> = vec![
+            (
+                "settings.json",
+                Some(encode(&next_settings).map_err(|e| e.to_string())?),
+            ),
+            (
+                "library.json",
+                Some(encode(&next_library).map_err(|e| e.to_string())?),
+            ),
+            (
+                "podcasts.json",
+                Some(encode(&next_podcasts).map_err(|e| e.to_string())?),
+            ),
+            (
+                crate::store::library::LAST_QUEUE_FILE,
+                next_library
+                    .last_queue
+                    .as_ref()
+                    .map(serde_json::to_vec)
+                    .transpose()
+                    .map_err(|e| e.to_string())?,
+            ),
         ];
-        if let Some(qb) = q_bytes {
-            files.push((crate::store::library::LAST_QUEUE_FILE, qb));
-        }
-        backup_tx::commit_files(&dir, &files, ts)
+        backup_tx::commit_file_ops(&dir, &files, now_ms()).map_err(|e| e.to_string())?;
+        settings
+            .update_locked(|_| next_settings)
+            .map_err(|e| e.to_string())?;
+        podcasts
+            .update_locked(|_| next_podcasts)
+            .map_err(|e| e.to_string())?;
+        library
+            .update_locked(|_| next_library)
+            .map_err(|e| e.to_string())?;
+        Ok::<(), String>(())
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|_| t("error.store.write"))?;
+    .unwrap_or_else(|e| Err(e.to_string()));
 
-    // Commit succeeded durably: now update in-memory stores (never autoplay!).
-    let _ = store::settings().update(|_| next_settings);
-    let _ = store::podcasts().update(|_| next_podcasts);
-    let restored_lib = next_library;
-    update_library(|_| restored_lib.clone());
+    #[cfg(target_os = "android")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        crate::player::runtime::android_runtime().send(
+            crate::player::runtime::PlaybackCommand::BackupFinish {
+                committed: result.is_ok(),
+                ack: tx,
+            },
+        );
+        rx.await.map_err(|e| e.to_string())?;
+    }
+    result?;
+    notify_library_changed();
     super::boot::apply_stored();
     let now = store::settings().get();
     crate::player::effects::update(|fx| fx.with_saved(&now));

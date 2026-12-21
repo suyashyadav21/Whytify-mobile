@@ -26,6 +26,7 @@ const MARKER_FILE: &str = "tx.json";
 enum TxPhase {
     Prepared,
     Committing,
+    Committed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,33 +93,35 @@ pub fn recover_pending_tx(data_dir: &Path) -> std::io::Result<bool> {
         return Ok(false);
     }
     let marker_path = root.join(MARKER_FILE);
-    let rolled_back = match fs::read(&marker_path) {
-        Ok(bytes) => match serde_json::from_slice::<TxMarker>(&bytes) {
-            Ok(marker) if marker.phase == TxPhase::Committing => {
-                restore_from_marker(data_dir, &root, &marker)?;
-                true
-            }
-            _ => false,
-        },
-        Err(_) => false,
+    let rolled_back = if marker_path.exists() {
+        let bytes = fs::read(&marker_path)?;
+        let marker: TxMarker = serde_json::from_slice(&bytes)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        if marker.phase == TxPhase::Committing {
+            restore_from_marker(data_dir, &root, &marker)?;
+            true
+        } else {
+            false
+        }
+    } else {
+        false
     };
-    let _ = fs::remove_dir_all(&root);
+    fs::remove_dir_all(&root)?;
     Ok(rolled_back)
 }
 
-/// Commit a batch of `(filename, bytes)` store files transactionally.
-/// If any write fails, every modified store file is restored to its pre-transaction contents.
-pub fn commit_files(
+/// Same transaction, including files that must be removed (for example an absent saved queue).
+pub fn commit_file_ops(
     data_dir: &Path,
-    files: &[(&str, Vec<u8>)],
+    files: &[(&str, Option<Vec<u8>>)],
     created_ms: u64,
 ) -> std::io::Result<()> {
-    commit_files_with_hook(data_dir, files, created_ms, |_, _| Ok(()))
+    commit_ops_with_hook(data_dir, files, created_ms, |_, _| Ok(()))
 }
 
-fn commit_files_with_hook<F>(
+fn commit_ops_with_hook<F>(
     data_dir: &Path,
-    files: &[(&str, Vec<u8>)],
+    files: &[(&str, Option<Vec<u8>>)],
     created_ms: u64,
     mut write_hook: F,
 ) -> std::io::Result<()>
@@ -130,14 +133,15 @@ where
     if root.exists() {
         // Recover any stale marker before starting a new transaction.
         let marker_path = root.join(MARKER_FILE);
-        if let Ok(bytes) = fs::read(&marker_path) {
-            if let Ok(marker) = serde_json::from_slice::<TxMarker>(&bytes) {
-                if marker.phase == TxPhase::Committing {
-                    restore_from_marker(data_dir, &root, &marker)?;
-                }
+        if marker_path.exists() {
+            let bytes = fs::read(&marker_path)?;
+            let marker: TxMarker = serde_json::from_slice(&bytes)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            if marker.phase == TxPhase::Committing {
+                restore_from_marker(data_dir, &root, &marker)?;
             }
         }
-        let _ = fs::remove_dir_all(&root);
+        fs::remove_dir_all(&root)?;
     }
     let prev = root.join(PREV_DIR);
     fs::create_dir_all(&prev)?;
@@ -168,9 +172,15 @@ where
     // Commit each file atomically; rollback everything if any step fails.
     // Keep `.backup-tx/` intact if rollback itself fails so startup recovery can retry.
     for (idx, (name, bytes)) in files.iter().enumerate() {
-        if let Err(err) =
-            write_hook(idx, name).and_then(|()| persist::write_atomic(data_dir, name, bytes))
-        {
+        let result = write_hook(idx, name).and_then(|()| match bytes {
+            Some(bytes) => persist::write_atomic(data_dir, name, bytes),
+            None => match fs::remove_file(data_dir.join(name)) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+            },
+        });
+        if let Err(err) = result {
             if restore_from_marker(data_dir, &root, &marker).is_ok() {
                 let _ = fs::remove_dir_all(&root);
             }
@@ -178,7 +188,21 @@ where
         }
     }
 
-    // All target files committed durably; clean up private recovery directory.
+    // Mark the durable commit complete before cleanup. A crash during cleanup must not
+    // roll a successful restore back on the next launch.
+    let completed = TxMarker {
+        phase: TxPhase::Committed,
+        ..marker.clone()
+    };
+    if let Err(err) = serde_json::to_vec(&completed)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        .and_then(|bytes| persist::write_atomic(&root, MARKER_FILE, &bytes))
+    {
+        if restore_from_marker(data_dir, &root, &marker).is_ok() {
+            let _ = fs::remove_dir_all(&root);
+        }
+        return Err(err);
+    }
     let _ = fs::remove_dir_all(&root);
     Ok(())
 }
@@ -186,6 +210,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::{handle::lock_persistence, settings::Settings, versioned, Store};
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
 
     fn temp_dir() -> PathBuf {
         let d = std::env::temp_dir().join(format!("wt-backup-tx-{}", uuid::Uuid::new_v4()));
@@ -197,11 +224,11 @@ mod tests {
     fn commit_writes_all_files_and_cleans_tx_dir() {
         let dir = temp_dir();
         fs::write(dir.join("settings.json"), br#"{"old":1}"#).unwrap();
-        commit_files(
+        commit_file_ops(
             &dir,
             &[
-                ("settings.json", br#"{"new":2}"#.to_vec()),
-                ("library.json", br#"{"lib":true}"#.to_vec()),
+                ("settings.json", Some(br#"{"new":2}"#.to_vec())),
+                ("library.json", Some(br#"{"lib":true}"#.to_vec())),
             ],
             123,
         )
@@ -224,12 +251,12 @@ mod tests {
         fs::write(dir.join("settings.json"), br#"{"orig":"s"}"#).unwrap();
         fs::write(dir.join("library.json"), br#"{"orig":"l"}"#).unwrap();
 
-        let err = commit_files_with_hook(
+        let err = commit_ops_with_hook(
             &dir,
             &[
-                ("settings.json", br#"{"new":"s"}"#.to_vec()),
-                ("library.json", br#"{"new":"l"}"#.to_vec()),
-                ("podcasts.json", br#"{"new":"p"}"#.to_vec()),
+                ("settings.json", Some(br#"{"new":"s"}"#.to_vec())),
+                ("library.json", Some(br#"{"new":"l"}"#.to_vec())),
+                ("podcasts.json", Some(br#"{"new":"p"}"#.to_vec())),
             ],
             456,
             |idx, _| {
@@ -317,5 +344,119 @@ mod tests {
         assert!(recover_pending_tx(&dir).is_err());
         assert!(root.join(MARKER_FILE).is_file());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreadable_marker_preserves_recovery_files() {
+        let dir = temp_dir();
+        let root = tx_dir(&dir);
+        fs::create_dir_all(root.join(PREV_DIR)).unwrap();
+        fs::write(root.join(MARKER_FILE), b"invalid marker").unwrap();
+        fs::write(root.join(PREV_DIR).join("settings.json"), b"snapshot").unwrap();
+        assert!(recover_pending_tx(&dir).is_err());
+        assert!(root.join(MARKER_FILE).is_file());
+        assert!(root.join(PREV_DIR).join("settings.json").is_file());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn restore_removes_absent_queue_sidecar_atomically() {
+        let dir = temp_dir();
+        fs::write(dir.join("last-queue.json"), b"stale queue").unwrap();
+        commit_file_ops(&dir, &[("last-queue.json", None)], 1).unwrap();
+        assert!(!dir.join("last-queue.json").exists());
+        assert!(!tx_dir(&dir).exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn restore_drains_delayed_save_and_serializes_concurrent_update() {
+        let dir = temp_dir();
+        let store = Arc::new(Store::<Settings>::open(&dir));
+        store
+            .update(|s| {
+                let mut s = s.clone();
+                s.low_power = false;
+                s
+            })
+            .unwrap();
+        let gate = lock_persistence();
+        store.flush_locked().unwrap();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let other = store.clone();
+        let worker = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            other
+                .update(|s| {
+                    let mut s = s.clone();
+                    s.resume_queue = false;
+                    s
+                })
+                .unwrap();
+            done_tx.send(()).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(done_rx.recv_timeout(Duration::from_millis(30)).is_err());
+        let mut restored = (*store.get()).clone();
+        restored.low_power = true;
+        let bytes = versioned::encode(&restored).unwrap();
+        commit_file_ops(&dir, &[("settings.json", Some(bytes))], 1).unwrap();
+        store.update_locked(|_| restored).unwrap();
+        drop(gate);
+        worker.join().unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        store.flush().unwrap();
+        let (saved, _) = versioned::load::<Settings>(&dir);
+        assert!(saved.low_power);
+        assert!(!saved.resume_queue);
+        drop(store);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rollback_precedes_waiting_store_write() {
+        let dir = temp_dir();
+        let store = Arc::new(Store::<Settings>::open(&dir));
+        let gate = lock_persistence();
+        store.flush_locked().unwrap();
+        let (done_tx, done_rx) = mpsc::channel();
+        let other = store.clone();
+        let worker = std::thread::spawn(move || {
+            other
+                .update(|s| {
+                    let mut s = s.clone();
+                    s.low_power = true;
+                    s
+                })
+                .unwrap();
+            done_tx.send(()).unwrap();
+        });
+        let err = commit_ops_with_hook(
+            &dir,
+            &[
+                ("settings.json", Some(b"{}".to_vec())),
+                ("last-queue.json", None),
+            ],
+            1,
+            |idx, _| {
+                if idx == 1 {
+                    Err(std::io::Error::other("injected"))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::Other);
+        assert!(done_rx.recv_timeout(Duration::from_millis(30)).is_err());
+        drop(gate);
+        worker.join().unwrap();
+        store.flush().unwrap();
+        let (saved, _) = versioned::load::<Settings>(&dir);
+        assert!(saved.low_power);
+        assert!(!tx_dir(&dir).exists());
+        drop(store);
+        let _ = fs::remove_dir_all(dir);
     }
 }

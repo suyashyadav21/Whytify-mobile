@@ -26,6 +26,10 @@ pub fn update_library(f: impl FnOnce(&Library) -> Library) {
     if store::library().update(f).is_err() {
         toast_error(t("error.store.write"));
     }
+    notify_library_changed();
+}
+
+pub fn notify_library_changed() {
     *LIBRARY_REV.write() += 1;
 }
 

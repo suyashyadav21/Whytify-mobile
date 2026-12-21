@@ -224,6 +224,11 @@ pub enum PlaybackCommand {
     },
     LocalLibraryPrepared(PreparedLibraryBatch),
     RestoreSession,
+    BackupPrepare(oneshot::Sender<()>),
+    BackupFinish {
+        committed: bool,
+        ack: oneshot::Sender<()>,
+    },
     SaveBeforeExit(Option<oneshot::Sender<()>>),
     /// Internal async completions scheduled by the actor on its own Tokio runtime:
     LoadResolved {
@@ -386,6 +391,7 @@ impl PlaybackHandle {
 }
 
 struct PlaybackActor {
+    backup_suspended: bool,
     state: PlaybackState,
     order: EventOrder,
     duration_generation: u64,
@@ -423,6 +429,7 @@ impl PlaybackActor {
         play_request: Arc<AtomicU64>,
     ) -> Self {
         Self {
+            backup_suspended: false,
             state: PlaybackState::default(),
             order: EventOrder::default(),
             duration_generation: 0,
@@ -452,7 +459,15 @@ impl PlaybackActor {
                     let Some(cmd) = cmd else {
                         break;
                     };
-                    self.handle_command(cmd);
+                    if self.backup_suspended {
+                        if let PlaybackCommand::BackupFinish { committed, ack } = cmd {
+                            self.finish_backup_restore(committed);
+                            self.backup_suspended = false;
+                            let _ = ack.send(());
+                        }
+                    } else {
+                        self.handle_command(cmd);
+                    }
                     self.publish_snapshot();
                 }
                 ev = async {
@@ -463,7 +478,9 @@ impl PlaybackActor {
                 } => {
                     match ev {
                         Some(ev) => {
-                            self.handle_native_event(ev);
+                            if !self.backup_suspended {
+                                self.handle_native_event(ev);
+                            }
                             self.publish_snapshot();
                         }
                         None => {
@@ -493,6 +510,16 @@ impl PlaybackActor {
 
     fn handle_command(&mut self, cmd: PlaybackCommand) {
         match cmd {
+            PlaybackCommand::BackupPrepare(ack) => {
+                self.state.core.persist_token += 1;
+                self.stop_engine();
+                self.backup_suspended = true;
+                let _ = ack.send(());
+            }
+            PlaybackCommand::BackupFinish { committed, ack } => {
+                self.finish_backup_restore(committed);
+                let _ = ack.send(());
+            }
             PlaybackCommand::PlayNow { tracks, start } => self.play_now(&tracks, start),
             PlaybackCommand::PlayPlaylist {
                 tracks,
@@ -1729,6 +1756,20 @@ impl PlaybackActor {
         self.state.core.resume_secs = secs;
         self.state.position = secs;
         self.state.duration = duration;
+    }
+
+    fn finish_backup_restore(&mut self, committed: bool) {
+        self.state.core.persist_token += 1;
+        self.stop_engine();
+        if committed {
+            self.state.queue = Queue::default();
+            self.state.position = 0.0;
+            self.state.duration = 0.0;
+            self.backend.set_capabilities(false, false);
+            self.restore_session();
+            // restore_session schedules a save; the imported file is already durable.
+            self.state.core.persist_token += 1;
+        }
     }
 }
 
