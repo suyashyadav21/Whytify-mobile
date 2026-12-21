@@ -202,11 +202,11 @@ pub fn MobileShell() -> Element {
                     }
                     Link {
                         to: home_link_destination.clone(),
-                        class: "flex min-h-12 min-w-0 items-center gap-3 rounded-lg text-fg",
+                        class: "flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg text-fg",
                         "aria-label": t("nav.home"),
                         onclick: move |_| remember_mobile_navigation(home_link_source.clone(), home_link_destination.clone()),
-                        Emblem { height: 28, class: "flex-none text-accent-text" }
-                        span { class: "ow-display truncate text-lg font-bold", "Whytify" }
+                        Emblem { height: 22, class: "flex-none text-accent-text" }
+                        span { class: "ow-display truncate text-[17px] font-bold leading-none tracking-tight", "Whytify" }
                     }
                     Link {
                         to: settings_link_destination.clone(),
@@ -516,6 +516,21 @@ fn MiniPlayer() -> Element {
         return rsx! {};
     };
     let playing = ctl::STATUS.read().is_active();
+    let liked = crate::features::player::state::is_current_liked();
+    let is_radio = crate::backend::provider::is_radio_id(&track.id);
+    let like_label = if is_radio {
+        t(if liked {
+            "radio.unfavorite"
+        } else {
+            "radio.favorite"
+        })
+    } else {
+        t(if liked {
+            "player.unlike"
+        } else {
+            "player.like"
+        })
+    };
     let pos = *ctl::POSITION.read();
     let duration = ctl::display_duration();
     let progress = if duration > 0.0 {
@@ -528,36 +543,58 @@ fn MiniPlayer() -> Element {
     let cover = track.cover.as_ref().map(|cover| cover.url.to_string());
     rsx! {
         section {
-            class: "ow-mobile-mini ow-glass fixed z-20 flex items-center gap-2 rounded-xl border border-line px-2",
+            class: "ow-mobile-mini ow-glass fixed z-20 flex items-center gap-1 rounded-xl border border-line px-2",
             role: "region",
             "aria-label": t("player.mini"),
             div { class: "absolute inset-x-2 bottom-0 h-[2px] overflow-hidden rounded-full bg-surface-2", "aria-hidden": "true",
-                div { class: "h-full bg-accent", style: "width:{progress}%" }
+                div { class: "h-full bg-accent transition-[width] duration-150", style: "width:{progress}%" }
             }
             button {
                 r#type: "button",
-                class: "flex min-w-0 min-h-12 flex-1 items-center gap-3 rounded-lg px-1 text-left",
+                class: "ow-mini-open flex min-w-0 min-h-12 flex-1 items-center gap-2.5 rounded-lg px-1 text-left active:scale-[0.99] transition-transform duration-(--ow-dur-press)",
                 "aria-label": format!("{}: {} — {}", t("player.fullscreen"), title, artist),
                 onclick: move |_| *crate::features::player::state::FULLSCREEN.write() = true,
-                crate::ui::CoverThumb { src: cover, size: 44u32 }
+                crate::ui::CoverThumb { src: cover, size: 42u32 }
                 span { class: "min-w-0 flex-1",
-                    span { class: "block truncate text-sm font-semibold", "{title}" }
-                    span { class: "block truncate text-xs text-muted", "{artist}" }
+                    span { class: "block truncate text-sm font-semibold leading-tight", "{title}" }
+                    span { class: "block truncate text-xs leading-tight text-muted", "{artist}" }
                 }
             }
-            button {
-                r#type: "button",
-                class: "flex h-12 w-12 flex-none items-center justify-center rounded-full text-fg hover:bg-hover",
-                "aria-label": if playing { t("player.pause") } else { t("player.play") },
-                onclick: move |_| ctl::toggle_pause(),
-                Icon { name: if playing { "pause" } else { "play" }, size: 21, filled: true }
-            }
-            button {
-                r#type: "button",
-                class: "flex h-12 w-12 flex-none items-center justify-center rounded-full text-fg hover:bg-hover",
-                "aria-label": t("player.next"),
-                onclick: move |_| ctl::next(),
-                Icon { name: "skip-forward", size: 21 }
+            div { class: "ow-mini-controls flex flex-none items-center gap-0.5",
+                button {
+                    r#type: "button",
+                    class: "ow-mini-btn flex h-10 w-10 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg active:scale-95 transition-[transform,colors] duration-(--ow-dur-press)",
+                    "aria-label": like_label,
+                    "aria-pressed": liked.to_string(),
+                    onclick: move |_| crate::features::player::state::toggle_like_current(),
+                    Icon {
+                        name: "heart",
+                        size: 18,
+                        filled: liked,
+                        class: if liked { "text-accent-text" } else { "" },
+                    }
+                }
+                button {
+                    r#type: "button",
+                    class: "ow-mini-btn ow-mini-prev flex h-10 w-10 flex-none items-center justify-center rounded-full text-fg hover:bg-hover active:scale-95 transition-[transform,colors] duration-(--ow-dur-press)",
+                    "aria-label": t("player.previous"),
+                    onclick: move |_| ctl::previous(),
+                    Icon { name: "skip-back", size: 18 }
+                }
+                button {
+                    r#type: "button",
+                    class: "ow-mini-btn ow-mini-play flex h-10 w-10 flex-none items-center justify-center rounded-full bg-accent text-on-accent active:scale-95 transition-transform duration-(--ow-dur-press)",
+                    "aria-label": if playing { t("player.pause") } else { t("player.play") },
+                    onclick: move |_| ctl::toggle_pause(),
+                    Icon { name: if playing { "pause" } else { "play" }, size: 18, filled: true }
+                }
+                button {
+                    r#type: "button",
+                    class: "ow-mini-btn flex h-10 w-10 flex-none items-center justify-center rounded-full text-fg hover:bg-hover active:scale-95 transition-[transform,colors] duration-(--ow-dur-press)",
+                    "aria-label": t("player.next"),
+                    onclick: move |_| ctl::next(),
+                    Icon { name: "skip-forward", size: 18 }
+                }
             }
         }
     }

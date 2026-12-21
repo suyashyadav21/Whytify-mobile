@@ -64,7 +64,7 @@ pub fn MenuItem(
             "aria-checked": checked.map(|c| c.to_string()),
             tabindex: "-1",
             disabled,
-            class: "flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-sm font-normal outline-offset-[-2px] hover:bg-hover focus-visible:bg-hover disabled:opacity-50 {tone}",
+            class: "flex min-h-10 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-normal outline-offset-[-2px] hover:bg-hover focus-visible:bg-hover disabled:opacity-50 {tone}",
             onclick: move |_| {
                 onselect.call(());
                 ctx.close.call(());
@@ -123,8 +123,8 @@ fn MenuPanel(
             tabindex: "-1",
             "aria-label": "{label}",
             "data-ow-overlay": "menu",
-            class: "fixed z-50 max-h-[calc(100vh-16px)] min-w-[220px] max-w-[380px] overflow-y-auto rounded-lg p-1.5 ow-glass {anim}",
-            style: "visibility:hidden;left:0;top:0",
+            class: "fixed z-[60] max-h-[calc(100vh-16px)] min-w-[220px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg p-1.5 ow-glass {anim}",
+            style: "visibility:hidden;left:8px;top:8px",
             onkeydown: move |e| match e.key() {
                 Key::Escape => {
                     e.stop_propagation();
@@ -151,6 +151,7 @@ pub fn DropdownMenu(
     #[props(default = ButtonVariant::Secondary)] variant: ButtonVariant,
     #[props(default)] size: ButtonSize,
     #[props(default)] align: MenuAlign,
+    #[props(into, default)] trigger_class: String,
     children: Element,
 ) -> Element {
     let mut open = use_signal(|| false);
@@ -188,6 +189,7 @@ pub fn DropdownMenu(
                     variant,
                     size,
                     icon,
+                    class: trigger_class,
                     expanded: open(),
                     haspopup: "menu",
                     onclick: move |_| {
@@ -200,6 +202,7 @@ pub fn DropdownMenu(
                 IconButton {
                     icon: trigger_icon,
                     label: name.clone(),
+                    class: trigger_class,
                     expanded: open(),
                     haspopup: "menu",
                     onclick: move |_| {
@@ -209,8 +212,11 @@ pub fn DropdownMenu(
             }
             if mounted {
                 div {
-                    class: "fixed inset-0 z-40",
-                    onclick: move |_| open.set(false),
+                    class: "fixed inset-0 z-[55]",
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        open.set(false);
+                    },
                     oncontextmenu: move |e| {
                         e.prevent_default();
                         open.set(false);

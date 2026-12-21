@@ -197,6 +197,120 @@ pub fn TrackRow(
         like_track.license.clone(),
     );
     let artist_names = like_track.artists_label();
+    if cfg!(target_os = "android") {
+        let meta_provider = source_label(like_track.id.as_str(), show_all_sources);
+        let mut meta_parts: Vec<String> = Vec::new();
+        if let Some(p) = meta_provider {
+            meta_parts.push(p);
+        }
+        if let Some(x) = extra.as_deref().filter(|s| !s.is_empty()) {
+            meta_parts.push(x.to_owned());
+        }
+        if !duration.is_empty() {
+            meta_parts.push(duration.clone());
+        }
+        if let Some(lic) = license.as_deref().filter(|s| !s.is_empty()) {
+            meta_parts.push(lic.to_owned());
+        }
+        let meta_line = meta_parts.join(" · ");
+        let artist_display = if artist_names.is_empty() {
+            if like_track.is_local() {
+                t("common.local_file")
+            } else {
+                t("common.unknown_artist")
+            }
+        } else {
+            artist_names.clone()
+        };
+        let is_missing = crate::store::library()
+            .get()
+            .is_missing_local(like_track.id.as_str());
+        return rsx! {
+            div {
+                role: "listitem",
+                "data-index": "{index}",
+                "aria-current": current.then_some("true"),
+                class: "ow-trow ow-mobile-track-row {local_row} relative flex min-h-[68px] w-full min-w-0 items-center gap-2 rounded-xl px-2 py-2 {mark} {faded}",
+                if selecting {
+                    button {
+                        r#type: "button",
+                        role: "checkbox",
+                        "aria-checked": "{selected}",
+                        "aria-label": "{title}",
+                        class: "ow-row-icon-btn flex h-10 w-10 flex-none items-center justify-center rounded-full",
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            on_select.call(index);
+                        },
+                        Icon {
+                            name: if selected { "checkbox-checked" } else { "checkbox" },
+                            size: 22,
+                            class: if selected { "text-accent-text" } else { "text-muted" },
+                        }
+                    }
+                }
+                button {
+                    r#type: "button",
+                    "aria-label": "{play_label}",
+                    class: "ow-mobile-track-main flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left active:scale-[0.99] transition-transform duration-(--ow-dur-press)",
+                    onclick: move |_| {
+                        if selecting {
+                            on_select.call(index);
+                        } else {
+                            on_play.call(index);
+                        }
+                    },
+                    div { class: "relative flex-none",
+                        Cover { src: cover, size: 48, alt: "" }
+                        if current {
+                            span {
+                                class: "absolute inset-0 flex items-center justify-center rounded-md bg-black/55 text-white",
+                                Equalizer { paused: !playing }
+                            }
+                        }
+                    }
+                    div { class: "min-w-0 flex-1",
+                        div { class: "flex min-w-0 items-center gap-1.5",
+                            span { class: "truncate text-[15px] font-semibold leading-snug {title_tone}", "{title}" }
+                            if downloaded {
+                                span { class: "flex-none text-accent-text", title: t("downloads.mark"),
+                                    Icon { name: "download", size: 13 }
+                                }
+                            }
+                            if is_missing {
+                                span {
+                                    class: "flex-none rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-400",
+                                    {t("watched.missing_badge")}
+                                }
+                            }
+                        }
+                        p { class: "truncate text-[13px] leading-snug text-muted", "{artist_display}" }
+                        if !meta_line.is_empty() {
+                            p { class: "truncate text-[12px] leading-tight tabular-nums text-faint", "{meta_line}" }
+                        }
+                    }
+                }
+                div { class: "ow-mobile-track-actions flex flex-none items-center gap-0",
+                    IconButton {
+                        icon: "heart",
+                        label: like_label,
+                        size: IconButtonSize::Sm,
+                        class: "ow-row-icon-btn",
+                        pressed: Some(liked),
+                        filled: liked,
+                        onclick: move |_| toggle_like(&like_track),
+                    }
+                    DropdownMenu {
+                        icon: "ellipsis",
+                        aria_label: menu_label,
+                        align: MenuAlign::End,
+                        trigger_class: "ow-row-icon-btn",
+                        {items()}
+                    }
+                }
+            }
+        };
+    }
     rsx! {
         ContextMenu { class: "block", label: menu_label.clone(), menu: items(),
             div {

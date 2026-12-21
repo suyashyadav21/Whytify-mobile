@@ -56,26 +56,33 @@ window.ow = (function () {
     },
     /* Menus: focus first item, ArrowUp/Down/Home/End + typeahead, restore focus on close. */
     menuOpen: function (id, placement) {
-      var el = document.getElementById(id); if (!el) return;
-      place(el, placement);
-      var prev = document.activeElement;
-      var items = function () { return Array.prototype.filter.call(el.querySelectorAll('[role^="menuitem"]'), function (i) { return !i.disabled; }); };
-      var onKey = function (e) {
-        var list = items(), i = list.indexOf(document.activeElement), n = list.length; if (!n) return;
-        var next = -1;
-        if (e.key === 'ArrowDown') next = (i + 1) % n;
-        else if (e.key === 'ArrowUp') next = (i - 1 + n) % n;
-        else if (e.key === 'Home') next = 0;
-        else if (e.key === 'End') next = n - 1;
-        else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-          var c = e.key.toLowerCase();
-          for (var k = 1; k <= n; k++) { var cand = list[(Math.max(i, -1) + k) % n]; if (cand.textContent.trim().toLowerCase().indexOf(c) === 0) { next = list.indexOf(cand); break; } }
+      var attempt = function (left) {
+        var el = document.getElementById(id);
+        if (!el) {
+          if (left > 0) requestAnimationFrame(function () { attempt(left - 1); });
+          return;
         }
-        if (next >= 0) { e.preventDefault(); e.stopPropagation(); list[next].focus(); }
+        place(el, placement);
+        var prev = document.activeElement;
+        var items = function () { return Array.prototype.filter.call(el.querySelectorAll('[role^="menuitem"]'), function (i) { return !i.disabled; }); };
+        var onKey = function (e) {
+          var list = items(), i = list.indexOf(document.activeElement), n = list.length; if (!n) return;
+          var next = -1;
+          if (e.key === 'ArrowDown') next = (i + 1) % n;
+          else if (e.key === 'ArrowUp') next = (i - 1 + n) % n;
+          else if (e.key === 'Home') next = 0;
+          else if (e.key === 'End') next = n - 1;
+          else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            var c = e.key.toLowerCase();
+            for (var k = 1; k <= n; k++) { var cand = list[(Math.max(i, -1) + k) % n]; if (cand.textContent.trim().toLowerCase().indexOf(c) === 0) { next = list.indexOf(cand); break; } }
+          }
+          if (next >= 0) { e.preventDefault(); e.stopPropagation(); list[next].focus(); }
+        };
+        el.addEventListener('keydown', onKey);
+        traps[id] = { prev: prev, el: el, onKey: onKey, menu: true };
+        var l = items(); if (l.length) l[0].focus(); else el.focus();
       };
-      el.addEventListener('keydown', onKey);
-      traps[id] = { prev: prev, el: el, onKey: onKey, menu: true };
-      var l = items(); if (l.length) l[0].focus(); else el.focus();
+      attempt(6);
     },
     menuClose: function (id) {
       var t = traps[id]; if (!t) return;
