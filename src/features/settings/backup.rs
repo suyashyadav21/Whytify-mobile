@@ -243,7 +243,7 @@ async fn commit_backup_restore(data: BackupData, mode: ImportMode) -> Result<(),
     let known_local_ids: HashSet<String> = {
         #[cfg(target_os = "android")]
         {
-            crate::player::loader::known_android_uri_ids()
+            crate::player::known_android_uri_ids()
         }
         #[cfg(not(target_os = "android"))]
         {

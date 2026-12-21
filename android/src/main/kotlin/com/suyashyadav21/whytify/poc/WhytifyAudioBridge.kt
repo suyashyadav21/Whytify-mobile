@@ -706,7 +706,7 @@ object WhytifyAudioBridge {
         filename: String,
     ) {
         mainHandler.post {
-            val activity = currentActivity?.get()
+            val activity = activityRef.get()
             if (activity == null || activity.isFinishing || activity.isDestroyed) {
                 nativeOnBackupResult(requestId, action, "", "picker_unavailable")
                 return@post

@@ -14,7 +14,7 @@ mod loader;
 pub(crate) mod native_bridge;
 pub use loader::UNAVAILABLE_RADIO;
 #[cfg(target_os = "android")]
-pub use loader::{register_android_uri, register_android_uris};
+pub use loader::{known_android_uri_ids, register_android_uri, register_android_uris};
 pub mod media_keys;
 pub mod policy;
 mod queue_edit;
