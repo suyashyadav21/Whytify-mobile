@@ -25,14 +25,14 @@
 - Automated checks, the batched SM-A176B/API 37 device session, and final Back-route verification are recorded in `docs/PROJECT_STATUS.md`; the measured comparable sample reached 5.52% jank at 90 Hz.
 - The reviewer approved the final screenshots under `target/r3-evidence/final-review/`. TalkBack and a forced unavailable-recommendations state remain unverified; neither blocks R3 closure.
 
-## Phase R4 – Android local music library (implementation complete; device verification pending)
+## Phase R4 – Android local music library (conditionally closed 2026-12-22)
 - Reuses the desktop local metadata/tag, artwork, library persistence, playlist, search, and track-list models.
 - Android MediaStore discovery (Android 13+), SAF file/folder selection and recursive traversal, stable content-URI IDs, bounded metadata/artwork caching, local search/browse, persistence/reconciliation, and actor-backed Media3 URI playback are implemented.
 - Latest source automated verification before the 2026-12-20 Release package passed: formatting, Clippy, 464 Rust tests (0 failed, 7 ignored), DOM/security (2/2), native-host verification (314 files), and CSS generation. The current Release APK and user-reported successful SAF import are recorded in `docs/PROJECT_STATUS.md`; R4 remains paused with the remaining checks explicitly deferred, not passed.
 
 Latest user-reported Release test (2026-12-20) imported the isolated SAF folder successfully; scan completion, toast dismissal, and UI responsiveness passed with no freeze. The earlier intermittent freeze remains unreproduced with root cause unconfirmed. R4 is paused at the user's request; codec, missing-media, screen-off Repeat All, isolated SAF revoke/regrant, queue/settings restoration, and cleanup are deferred, not passed. See `docs/PROJECT_STATUS.md` and the R4 resume checklist.
 
-## Phase R5 – Online Music Sources & Streaming (manual acceptance 23 passed / 0 failed / 3 deferred)
+## Phase R5 – Online Music Sources & Streaming (conditionally closed 2026-12-22; manual acceptance 23 passed / 0 failed / 3 deferred)
 - **R5.1:** Bounded `ytm_client`/`catalog_discover` timeouts; Android gating for `yt-dlp` fallback, SoundCloud tab/fallback, `DiscordCard`, `SpotifyCard`, and `EngineRow`.
 - **R5.2:** Opt-in Audius, Jamendo, and Internet Archive audit; `SoundCloud` removed from Android `ProviderHealth`; NAT64/6to4 IPv6 SSRF fix unified in `audius::is_public_ip` / `radio::is_public_ip`.
 - **R5.3:** Mobile `NowPlaying` ICY `StreamTitle` + `LIVE` pill + radio heart labels; dead Android OPML buttons hidden; CSP-safe loopback podcast covers verified.

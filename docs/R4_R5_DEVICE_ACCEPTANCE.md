@@ -1,6 +1,6 @@
 # Consolidated R4 & R5 Device Acceptance Plan
 
-**Status:** R5 Manual Acceptance **`23 passed, 0 failed, 3 skipped`** (2026-12-22); Final ADB Logcat/Settings/Cleanup Pending (Phone Disconnected)  
+**Status:** **Conditionally Closed** (2026-12-22, user-authorized) — R5 Manual Acceptance `23 passed, 0 failed, 3 skipped`; exceptions deferred to R7 (not marked passed)  
 **Target Device:** `SM_A176B` (Android 17 / API 37, serial `RZCYA1KNJTE`)  
 **App ID:** `com.suyashyadav21.whytify.poc`  
 **Preserved R4 Release APK:** `target/r4-evidence/preserved-apk/app-release-dev-signed.apk` (`20,012,972` bytes, SHA-256 `DC1768D32FAC6FD7EDF172C4748E58CDFED44FB7028E88EB978CEEAC129C5A48`)  
