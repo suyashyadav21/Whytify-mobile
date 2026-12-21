@@ -53,6 +53,35 @@ pub fn small_url(url: &str) -> String {
     url.to_owned()
 }
 
+/// Asks Google image hosts (`lh3.googleusercontent.com`, `ggpht.com`, `ytimg.com`) for a sharp
+/// high-resolution rendition (`=w800-h800-l90-rj`) for the foreground Now Playing cover.
+/// Non-sized URLs and other hosts are returned unchanged.
+pub fn high_res_cover_url(url: &str) -> String {
+    if !allowed_image_url(url) {
+        return url.to_owned();
+    }
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return url.to_owned();
+    };
+    let is_google_cdn = parsed.host_str().is_some_and(|h| {
+        let h = h.to_ascii_lowercase();
+        ["googleusercontent.com", "ggpht.com", "ytimg.com"]
+            .iter()
+            .any(|d| h == *d || h.ends_with(&format!(".{d}")))
+    });
+    if !is_google_cdn {
+        return url.to_owned();
+    }
+    if let Some(i) = url.rfind("=w") {
+        let tail = &url[i + 2..];
+        let looks_sized = tail.chars().next().is_some_and(|c| c.is_ascii_digit());
+        if looks_sized && !tail.contains('/') && !tail.contains('?') {
+            return format!("{}=w800-h800-l90-rj", &url[..i]);
+        }
+    }
+    url.to_owned()
+}
+
 fn http() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     CLIENT
@@ -220,5 +249,22 @@ mod tests {
         assert!(allowed_image_url("https://archive.org/services/img/gd1977"));
         assert!(!allowed_image_url("https://evilarchive.org/img.jpg"));
         assert!(!allowed_image_url("https://archive.org.evil.com/img.jpg"));
+    }
+
+    #[test]
+    fn high_res_cover_url_upgrades_only_sized_google_cdn_urls() {
+        assert_eq!(
+            high_res_cover_url("https://lh3.googleusercontent.com/abc=w120-h120-l90-rj"),
+            "https://lh3.googleusercontent.com/abc=w800-h800-l90-rj"
+        );
+        assert_eq!(
+            high_res_cover_url("https://yt3.ggpht.com/xyz=w60-h60-l90-rj"),
+            "https://yt3.ggpht.com/xyz=w800-h800-l90-rj"
+        );
+        // Other hosts and non-sized URLs remain untouched
+        let non_google = "https://discoveryprovider.audius.co/ipfs/bafy/480x480.jpg";
+        assert_eq!(high_res_cover_url(non_google), non_google);
+        let disallowed = "https://evil.example.com/a=w120-h120-l90-rj";
+        assert_eq!(high_res_cover_url(disallowed), disallowed);
     }
 }

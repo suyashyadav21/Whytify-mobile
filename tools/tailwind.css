@@ -1023,12 +1023,91 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   padding-inline: 14px;
 }
 .ow-mobile-more-row { min-height: 64px; }
-.ow-mobile-shell button,
-.ow-mobile-now-playing button,
-.ow-mobile-queue-sheet button,
+/* Minimum 48dp touch target for standard mobile buttons, WITHOUT distorting switches,
+   compact row/mini-player icons, segmented controls, or compact view tabs into huge circles. */
+.ow-mobile-shell button:not(.ow-switch):not(.ow-row-icon-btn):not(.ow-mini-btn):not(.ow-compact-tab):not(.ow-seg button):not([role="radio"]),
+.ow-mobile-now-playing button:not(.ow-switch):not(.ow-row-icon-btn),
+.ow-mobile-queue-sheet button:not(.ow-switch):not(.ow-row-icon-btn),
 .ow-mobile-settings-nav a {
   min-width: 48px;
   min-height: 48px;
+}
+/* Shared mobile toggle switch: elongated pill track + circular thumb + invisible 48dp hit area. */
+.ow-mobile-shell .ow-switch {
+  width: 46px;
+  min-width: 46px;
+  max-width: 46px;
+  height: 26px;
+  min-height: 26px;
+  max-height: 26px;
+  padding: 0;
+  border-radius: 9999px;
+  flex: none;
+  transition: background-color 190ms var(--ow-ease);
+}
+.ow-mobile-shell .ow-switch::after {
+  content: "";
+  position: absolute;
+  inset: -11px -4px;
+}
+.ow-mobile-shell .ow-switch .ow-switch-thumb {
+  width: 20px;
+  height: 20px;
+  transition: transform 190ms var(--ow-ease);
+}
+.ow-mobile-shell .ow-switch[aria-checked="false"] .ow-switch-thumb {
+  transform: translateX(3px);
+}
+.ow-mobile-shell .ow-switch[aria-checked="true"] .ow-switch-thumb {
+  transform: translateX(23px);
+}
+/* Compact icon buttons inside track rows and mini-player (still comfortable hit area). */
+.ow-mobile-shell .ow-row-icon-btn {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+}
+.ow-mobile-shell .ow-mini-btn {
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
+}
+.ow-mobile-shell .ow-compact-tab {
+  min-height: 40px;
+  min-width: 0;
+}
+/* Segmented controls never overflow horizontally on mobile viewports. */
+.ow-mobile-shell .ow-seg {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.ow-mobile-shell .ow-seg button {
+  min-height: 40px;
+  min-width: 0;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+.ow-mobile-shell .ow-mobile-settings .ow-card-glass > .flex > div:first-child {
+  min-width: 0;
+  flex: 1 1 160px;
+}
+.ow-mobile-shell .ow-mobile-settings .ow-card-glass > .flex > div:last-child {
+  max-width: 100%;
+}
+.ow-mobile-shell .ow-mobile-track-row .ow-mobile-track-main {
+  min-width: 0;
+  min-height: 52px;
+}
+@media (max-width: 359px) {
+  .ow-mobile-shell .ow-mini-prev { display: none; }
+}
+/* Smooth subtle press & modal/tab animations respecting motion preferences. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-now-playing {
+    animation: ow-fade-in 260ms var(--ow-ease) both;
+  }
 }
 .ow-mobile-now-playing {
   background: color-mix(in srgb, var(--ow-accent) 10%, #0f0f0e);
@@ -1042,20 +1121,20 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 .ow-mobile-shell .ow-mobile-settings .ow-settings-section-header { display: none; }
 .ow-mobile-settings .ow-settings-flow { columns: 1; }
 .ow-mobile-settings .ow-settings-flow h3 { margin-top: 18px; margin-bottom: 8px; }
-.ow-mobile-settings .ow-card-glass { padding-inline: 8px; }
+.ow-mobile-settings .ow-card-glass { padding-inline: 8px; overflow: hidden; }
 .ow-mobile-settings .ow-card-glass > .flex { padding: 12px 8px; }
 .ow-mobile-settings .ow-settings-flow > .mt-5 { margin-top: 12px; }
 .ow-mobile-settings-categories { gap: 8px; }
 .ow-mobile-settings-categories > a { min-height: 60px; padding-inline: 14px; }
-.ow-mobile-main .ow-mobile-library-empty { padding-bottom: 128px; }
-.ow-mobile-library-empty > .flex.flex-col { gap: 10px; padding-block: 24px; }
+.ow-mobile-main .ow-mobile-library-empty { padding-bottom: 16px; }
+.ow-mobile-library-empty > .flex.flex-col { gap: 8px; padding-block: 16px 8px; }
 .ow-mobile-library-empty > .flex.flex-col > span:first-child {
-  width: 52px;
-  height: 52px;
+  width: 48px;
+  height: 48px;
   margin-bottom: 0;
 }
-.ow-mobile-library-empty .ow-mobile-library-secondary { margin-top: 2px; }
-.ow-mobile-library-empty .ow-mobile-library-secondary button { min-height: 48px; }
+.ow-mobile-library-empty .ow-mobile-library-secondary { margin-top: 4px; }
+.ow-mobile-library-empty .ow-mobile-library-secondary button { min-height: 42px; }
 .ow-mobile-settings-nav {
   position: sticky;
   z-index: 5;

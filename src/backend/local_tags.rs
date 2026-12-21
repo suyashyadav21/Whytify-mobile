@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// Prefix of a stored local cover reference.
 pub const COVER_SCHEME: &str = "owcover:";
 /// Longest side of a stored cover, in px.
-const COVER_PX: u32 = 320;
+const COVER_PX: u32 = 512;
 /// A bounded cache for unique local album covers (usually far fewer than the track count).
 const COVER_CACHE_MAX_FILES: usize = 1024;
 /// Embedded pictures larger than this are ignored (a broken tag must not eat memory).
@@ -386,7 +386,7 @@ mod tests {
         assert_eq!(a, b);
         assert!(valid_cover_hash(&a));
         let saved = image::open(d.join(format!("{a}.jpg"))).unwrap();
-        assert_eq!((saved.width(), saved.height()), (320, 240));
+        assert_eq!((saved.width(), saved.height()), (512, 384));
         assert!(save_cover(b"not an image", &d).is_none());
         assert!(save_cover(&[], &d).is_none());
         let _ = std::fs::remove_dir_all(&d);

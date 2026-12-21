@@ -46,6 +46,7 @@ pub fn NowPlaying() -> Element {
         })
     };
     let cover = track.cover.as_ref().map(|cover| cover.url.to_string());
+    let hi_res_cover = cover.as_deref().map(crate::backend::high_res_cover_url);
     let status = *ctl::STATUS.read();
     #[cfg(target_os = "android")]
     let error = crate::player::engine::LAST_MEDIA_ERROR.read().clone();
@@ -88,7 +89,8 @@ pub fn NowPlaying() -> Element {
                 div { class: "ow-mobile-now-playing-body flex min-h-0 flex-1 flex-col items-center justify-center gap-6",
                     div { class: "w-[min(76vw,360px)] flex-none sm:w-[min(58vw,400px)]",
                         Cover {
-                            src: cover,
+                            key: "{track.id}",
+                            src: hi_res_cover,
                             alt: "Album artwork for {title}",
                             shape: CoverShape::Card,
                             class: "ow-cover-glow shadow-[0_16px_48px_rgba(0,0,0,.4)]",
