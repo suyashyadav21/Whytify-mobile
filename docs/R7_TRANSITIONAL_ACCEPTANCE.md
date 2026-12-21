@@ -1,6 +1,8 @@
 # R7 transitional PoC device acceptance
 
-Build: `target/r7-evidence/transitional-apk/app-release-dev-signed.apk` (source `c3d9f1b`; built 2026-12-21 21:24:47 UTC). This artifact is blocked from device acceptance by the cross-writer restore race recorded in `PROJECT_STATUS.md`; rebuild after correction. Preserve R4/R5/R6 evidence. Do not test Replace against the real library.
+Historical blocked build: `target/r7-evidence/transitional-apk/app-release-dev-signed.apk` (source `c3d9f1b`; built 2026-12-21 21:24:47 UTC; SHA-256 `0FFB0CEAAE591EE65ED7EDC12835FE4D53AF9B8EEF72684884D351AE56079450`). This artifact is **superseded and unsuitable for backup acceptance** because ordinary store writes could race restore. Preserve it and R4/R5/R6 evidence. Do not test Replace against the real library.
+
+Corrected APK: `target/r7-evidence/corrected-transitional-apk/app-release-dev-signed.apk` (source `a6d3f2b`; signed 2026-12-21 21:49:18 UTC; 20,053,932 bytes; SHA-256 `473C3CD9E0F578AA0784AA039F6970A3DF75FB148AE2DD3AD072A730A0DFEE16`). The process-wide persistence gate covers store updates, debounced/explicit writes, draining pending saves, backup commit and in-memory replacement. Android's PlaybackActor suspends during restore, drops stale delayed persistence, and reconciles the imported session in Idle. The transaction marker distinguishes committing from committed; unreadable markers and failed rollback retain recovery files. Host verification: formatting and Clippy passed; 488 tests passed, 7 ignored. JDK 17 Release lint passed with no issues. Signature, signer continuity, alignment, PoC identity and native/JNI packaging verified. Device behavior remains untested pending approval.
 
 ## R7.3B visual review
 
