@@ -59,32 +59,34 @@ pub fn EffectsCard(settings: Arc<Settings>, on_change: EventHandler<SettingsChan
             p { class: "mt-0.5 text-sm text-muted", {t("settings.fx.help")} }
         }
         Card {
-            Row { label: t("fx.reverb"), stack: true,
-                div { class: "flex w-full flex-wrap",
-                    SegmentedControl {
-                        items: reverb_items(),
-                        value: settings.fx_reverb.id(),
-                        group: "fx-reverb",
-                        class: "ow-seg flex-wrap",
-                        aria_label: t("fx.reverb"),
-                        on_change: move |v: String| {
-                            if let Some(p) = ReverbPreset::from_id(&v) {
-                                on_change.call(SettingsChange::FxReverb(p));
-                            }
-                        },
+            if !cfg!(target_os = "android") {
+                Row { label: t("fx.reverb"), stack: true,
+                    div { class: "flex w-full flex-wrap",
+                        SegmentedControl {
+                            items: reverb_items(),
+                            value: settings.fx_reverb.id(),
+                            group: "fx-reverb",
+                            class: "ow-seg flex-wrap",
+                            aria_label: t("fx.reverb"),
+                            on_change: move |v: String| {
+                                if let Some(p) = ReverbPreset::from_id(&v) {
+                                    on_change.call(SettingsChange::FxReverb(p));
+                                }
+                            },
+                        }
                     }
                 }
-            }
-            Row { label: t("fx.mix"), stack: true,
-                div { class: "w-full",
-                    SliderRow {
-                        label: t("fx.mix"),
-                        readout: format!("{}%", settings.fx_reverb_mix),
-                        value: mix,
-                        max: f64::from(FX_MIX_MAX),
-                        step: 5.0,
-                        big_step: 10.0,
-                        on_commit: move |v: f64| on_change.call(SettingsChange::FxReverbMix(v.round() as u8)),
+                Row { label: t("fx.mix"), stack: true,
+                    div { class: "w-full",
+                        SliderRow {
+                            label: t("fx.mix"),
+                            readout: format!("{}%", settings.fx_reverb_mix),
+                            value: mix,
+                            max: f64::from(FX_MIX_MAX),
+                            step: 5.0,
+                            big_step: 10.0,
+                            on_commit: move |v: f64| on_change.call(SettingsChange::FxReverbMix(v.round() as u8)),
+                        }
                     }
                 }
             }
@@ -101,39 +103,41 @@ pub fn EffectsCard(settings: Arc<Settings>, on_change: EventHandler<SettingsChan
                     }
                 }
             }
-            Row { label: t("fx.eq"),
-                SegmentedControl {
-                    items: vec![
-                        TabItem::new("graphic", t("fx.eq.mode.graphic")),
-                        TabItem::new("parametric", t("fx.eq.mode.parametric")),
-                    ],
-                    value: match settings.fx_eq_mode {
-                        crate::store::settings::EqMode::Graphic => "graphic",
-                        crate::store::settings::EqMode::Parametric => "parametric",
-                    },
-                    group: "settings-eq-mode",
-                    class: "ow-seg",
-                    aria_label: t("fx.eq"),
-                    on_change: move |v: String| {
-                        let m = if v == "parametric" {
-                            crate::store::settings::EqMode::Parametric
-                        } else {
-                            crate::store::settings::EqMode::Graphic
-                        };
-                        on_change.call(SettingsChange::FxEqMode(m));
-                    },
+            if !cfg!(target_os = "android") {
+                Row { label: t("fx.eq"),
+                    SegmentedControl {
+                        items: vec![
+                            TabItem::new("graphic", t("fx.eq.mode.graphic")),
+                            TabItem::new("parametric", t("fx.eq.mode.parametric")),
+                        ],
+                        value: match settings.fx_eq_mode {
+                            crate::store::settings::EqMode::Graphic => "graphic",
+                            crate::store::settings::EqMode::Parametric => "parametric",
+                        },
+                        group: "settings-eq-mode",
+                        class: "ow-seg",
+                        aria_label: t("fx.eq"),
+                        on_change: move |v: String| {
+                            let m = if v == "parametric" {
+                                crate::store::settings::EqMode::Parametric
+                            } else {
+                                crate::store::settings::EqMode::Graphic
+                            };
+                            on_change.call(SettingsChange::FxEqMode(m));
+                        },
+                    }
                 }
-            }
-            Row { label: t("fx.fade"), stack: true,
-                div { class: "w-full",
-                    SliderRow {
-                        label: t("fx.fade"),
-                        readout: if settings.fx_fade == 0 { t("fx.off") } else { format!("{} s", settings.fx_fade) },
-                        value: f64::from(settings.fx_fade),
-                        max: f64::from(FX_FADE_MAX),
-                        step: 1.0,
-                        big_step: 4.0,
-                        on_commit: move |v: f64| on_change.call(SettingsChange::FxFade(v.round() as u8)),
+                Row { label: t("fx.fade"), stack: true,
+                    div { class: "w-full",
+                        SliderRow {
+                            label: t("fx.fade"),
+                            readout: if settings.fx_fade == 0 { t("fx.off") } else { format!("{} s", settings.fx_fade) },
+                            value: f64::from(settings.fx_fade),
+                            max: f64::from(FX_FADE_MAX),
+                            step: 1.0,
+                            big_step: 4.0,
+                            on_commit: move |v: f64| on_change.call(SettingsChange::FxFade(v.round() as u8)),
+                        }
                     }
                 }
             }

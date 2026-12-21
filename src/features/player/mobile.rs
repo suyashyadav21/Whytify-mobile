@@ -134,6 +134,10 @@ pub fn NowPlaying() -> Element {
                                 pressed: Some(queue_open),
                                 onclick: move |_| toggle_drawer(DrawerTab::Queue),
                             }
+                            super::effects_popover::FxButton {
+                                id: "ow-fx-btn-fs".to_string(),
+                                size: IconButtonSize::Sm,
+                            }
                         }
                         if status == Status::Loading || status == Status::Buffering {
                             p { class: "mt-2 text-center text-sm text-muted", "Loading audio…" }

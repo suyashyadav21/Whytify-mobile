@@ -122,7 +122,20 @@ fn cmd(value: serde_json::Value) {
 }
 
 #[cfg(target_os = "android")]
-fn cmd(_value: serde_json::Value) {}
+fn cmd(value: serde_json::Value) {
+    if value.get("c").and_then(|v| v.as_str()) == Some("fx") {
+        let fx = *super::effects::FX.peek();
+        let (speed, pitch) = super::effects::clamped_playback_params(&fx);
+        crate::android::media3_set_playback_params(speed, pitch);
+        let user_vol = if *super::controller::MUTED.peek() {
+            0.0
+        } else {
+            *super::controller::VOLUME.peek()
+        };
+        let gain = super::effects::effective_replaygain_linear(&fx, user_vol) as f32;
+        crate::android::media3_set_volume(gain);
+    }
+}
 
 /// Start the bridge and forward its events to `handler` until the page goes away.
 /// Call once, from a long-lived component (the player bar).
@@ -289,11 +302,30 @@ pub fn seek(seconds: f64) {
 }
 
 pub fn set_volume(volume: f64) {
+    #[cfg(not(target_os = "android"))]
     cmd(json!({ "c": "volume", "v": clamp_volume(volume) }));
+    #[cfg(target_os = "android")]
+    {
+        let fx = *super::effects::FX.peek();
+        let gain = super::effects::effective_replaygain_linear(&fx, clamp_volume(volume)) as f32;
+        crate::android::media3_set_volume(gain);
+    }
 }
 
 pub fn set_muted(muted: bool) {
+    #[cfg(not(target_os = "android"))]
     cmd(json!({ "c": "mute", "on": muted }));
+    #[cfg(target_os = "android")]
+    {
+        let vol = if muted {
+            0.0
+        } else {
+            *super::controller::VOLUME.peek()
+        };
+        let fx = *super::effects::FX.peek();
+        let gain = super::effects::effective_replaygain_linear(&fx, clamp_volume(vol)) as f32;
+        crate::android::media3_set_volume(gain);
+    }
 }
 
 pub fn set_output_device(id: &str) {

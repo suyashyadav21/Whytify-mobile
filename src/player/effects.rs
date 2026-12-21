@@ -440,6 +440,57 @@ impl Fx {
     }
 }
 
+/// Compute ExoPlayer scalar volume `[0.0, 1.0]` combining user volume and ReplayGain normalization.
+///
+/// NOTE: ExoPlayer's `setVolume` is a scalar multiplier capped at `1.0`, so positive ReplayGain
+/// adjustments above unity cannot be fully applied when user volume is already at maximum.
+/// Non-finite loudness or peak metadata safely falls back to neutral gain (`1.0`).
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn effective_replaygain_linear(fx: &Fx, user_volume: f64) -> f64 {
+    let vol = if user_volume.is_finite() {
+        user_volume.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let (raw_gain_db, raw_peak) = match fx.rg_mode {
+        ReplayGainMode::Off => return vol,
+        ReplayGainMode::Track => (fx.loudness.track_gain_db, fx.loudness.track_peak),
+        ReplayGainMode::Album => (
+            fx.loudness.album_gain_db.or(fx.loudness.track_gain_db),
+            fx.loudness.album_peak.or(fx.loudness.track_peak),
+        ),
+    };
+    let Some(gain_db) = raw_gain_db.filter(|v| v.is_finite()) else {
+        return vol;
+    };
+    let preamp = f64::from(fx.rg_preamp).clamp(-12.0, 12.0);
+    let mut linear = 10f64.powf((gain_db + preamp) / 20.0);
+    if !linear.is_finite() || linear < 0.0 {
+        return vol;
+    }
+    if let Some(peak) = raw_peak.filter(|p| p.is_finite() && *p > 0.0) {
+        linear = linear.min(1.0 / peak);
+    }
+    (vol * linear).clamp(0.0, 1.0)
+}
+
+/// Safe `(speed, pitch_ratio)` for Media3 `PlaybackParameters`, rejecting non-finite values.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn clamped_playback_params(fx: &Fx) -> (f32, f32) {
+    let speed = if fx.speed.is_finite() {
+        fx.speed.clamp(SPEED_MIN, SPEED_MAX)
+    } else {
+        1.0
+    };
+    let pitch_st = fx.effective_pitch();
+    let pitch_ratio = if pitch_st.is_finite() {
+        semitones_to_ratio(pitch_st.clamp(PITCH_MIN, PITCH_MAX))
+    } else {
+        1.0
+    };
+    (speed as f32, pitch_ratio as f32)
+}
+
 pub fn pack_peq(bands: &[PeqBand]) -> ([PeqBand; PEQ_BANDS_MAX], usize) {
     let mut arr = [PeqBand::default(); PEQ_BANDS_MAX];
     let len = bands.len().min(PEQ_BANDS_MAX);
@@ -877,5 +928,38 @@ mod peq_tests {
         assert_eq!(tagged.album_gain_db, Some(-1.5));
         assert_eq!(tagged.track_gain_db, measured.track_gain_db);
         assert_eq!(tagged.track_peak, measured.track_peak);
+    }
+
+    #[test]
+    fn android_replaygain_and_playback_params_are_bounded() {
+        let mut fx = Fx::default();
+        assert_eq!(clamped_playback_params(&fx), (1.0, 1.0));
+        fx.speed = f64::NAN;
+        fx.pitch = f64::INFINITY;
+        assert_eq!(clamped_playback_params(&fx), (1.0, 1.0));
+        fx.speed = 3.0;
+        fx.pitch = -24.0;
+        let (sp, pr) = clamped_playback_params(&fx);
+        assert!((sp - 2.0).abs() < 1e-6);
+        assert!((pr - 0.5).abs() < 1e-6);
+
+        let mut rg = Fx {
+            rg_mode: ReplayGainMode::Track,
+            loudness: TrackLoudness {
+                track_gain_db: Some(f64::NAN),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!((effective_replaygain_linear(&rg, 0.8) - 0.8).abs() < 1e-6);
+
+        rg.loudness.track_gain_db = Some(-6.0);
+        assert!((effective_replaygain_linear(&rg, 1.0) - 0.501_187).abs() < 1e-3);
+        rg.loudness.track_gain_db = Some(6.0);
+        assert!((effective_replaygain_linear(&rg, 1.0) - 1.0).abs() < 1e-6);
+
+        rg.loudness.track_gain_db = Some(0.0);
+        rg.loudness.track_peak = Some(2.0);
+        assert!((effective_replaygain_linear(&rg, 1.0) - 0.5).abs() < 1e-6);
     }
 }

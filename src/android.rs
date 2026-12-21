@@ -257,6 +257,43 @@ pub fn media3_stop() {
     });
 }
 
+pub fn media3_set_playback_params(speed: f32, pitch: f32) {
+    let s = if speed.is_finite() {
+        speed.clamp(0.5, 2.0)
+    } else {
+        1.0
+    };
+    let p = if pitch.is_finite() {
+        pitch.clamp(0.5, 2.0)
+    } else {
+        1.0
+    };
+    with_bridge(|env, cls, ctx| {
+        let _ = env.call_static_method(
+            cls,
+            "setPlaybackParams",
+            "(Landroid/content/Context;FF)V",
+            &[JValue::Object(ctx), JValue::Float(s), JValue::Float(p)],
+        );
+    });
+}
+
+pub fn media3_set_volume(gain: f32) {
+    let v = if gain.is_finite() {
+        gain.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    with_bridge(|env, cls, ctx| {
+        let _ = env.call_static_method(
+            cls,
+            "setVolume",
+            "(Landroid/content/Context;F)V",
+            &[JValue::Object(ctx), JValue::Float(v)],
+        );
+    });
+}
+
 pub fn pick_saf_audio() {
     with_bridge(|env, cls, ctx| {
         let _ = env.call_static_method(

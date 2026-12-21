@@ -343,18 +343,20 @@ pub fn EqSection(fx: Fx) -> Element {
                 span { class: "text-xs text-muted", if open() { "−" } else { "+" } }
             }
             if open() {
-                SegmentedControl {
-                    items: modes,
-                    value: mode_val.to_owned(),
-                    group: "eq-mode",
-                    class: "ow-seg self-start",
-                    aria_label: t("fx.eq"),
-                    on_change: move |v: String| {
-                        let m = if v == "parametric" { EqMode::Parametric } else { EqMode::Graphic };
-                        effects::update(|f| f.with_eq_mode(m));
-                    },
+                if !cfg!(target_os = "android") {
+                    SegmentedControl {
+                        items: modes,
+                        value: mode_val.to_owned(),
+                        group: "eq-mode",
+                        class: "ow-seg self-start",
+                        aria_label: t("fx.eq"),
+                        on_change: move |v: String| {
+                            let m = if v == "parametric" { EqMode::Parametric } else { EqMode::Graphic };
+                            effects::update(|f| f.with_eq_mode(m));
+                        },
+                    }
                 }
-                if peq_active {
+                if !cfg!(target_os = "android") && peq_active {
                     ParametricEqBody { fx }
                 } else {
                 div { class: "flex flex-wrap gap-1.5", role: "group", "aria-label": t("fx.eq"),

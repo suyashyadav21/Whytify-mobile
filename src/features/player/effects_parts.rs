@@ -133,15 +133,17 @@ pub fn FxRows(fx: Fx) -> Element {
                 disabled: fx.linked,
                 on_input: move |v| effects::update(|f| f.with_pitch(v)),
             }
-            FxRow {
-                label: t("fx.reverb"),
-                readout: format!("{}%", reverb_amount(&fx)),
-                value: reverb_amount(&fx),
-                min: 0.0,
-                max: 100.0,
-                step: 5.0,
-                big_step: 20.0,
-                on_input: move |v| effects::update(|f| with_reverb_amount(f, v)),
+            if !cfg!(target_os = "android") {
+                FxRow {
+                    label: t("fx.reverb"),
+                    readout: format!("{}%", reverb_amount(&fx)),
+                    value: reverb_amount(&fx),
+                    min: 0.0,
+                    max: 100.0,
+                    step: 5.0,
+                    big_step: 20.0,
+                    on_input: move |v| effects::update(|f| with_reverb_amount(f, v)),
+                }
             }
             FxRow {
                 label: t("fx.bass_short"),
@@ -153,25 +155,27 @@ pub fn FxRows(fx: Fx) -> Element {
                 big_step: 3.0,
                 on_input: move |v| effects::update(|f| f.with_bass(v)),
             }
-            FxRow {
-                label: t("fx.drive"),
-                readout: format!("{}%", fx.drive),
-                value: f64::from(fx.drive),
-                min: 0.0,
-                max: 100.0,
-                step: 5.0,
-                big_step: 20.0,
-                on_input: move |v| effects::update(|f| f.with_drive(v)),
-            }
-            FxRow {
-                label: t("fx.fade"),
-                readout: if fx.fade == 0 { t("fx.off") } else { format!("{} s", fx.fade) },
-                value: f64::from(fx.fade),
-                min: 0.0,
-                max: 12.0,
-                step: 1.0,
-                big_step: 4.0,
-                on_input: move |v| effects::update(|f| f.with_fade(v)),
+            if !cfg!(target_os = "android") {
+                FxRow {
+                    label: t("fx.drive"),
+                    readout: format!("{}%", fx.drive),
+                    value: f64::from(fx.drive),
+                    min: 0.0,
+                    max: 100.0,
+                    step: 5.0,
+                    big_step: 20.0,
+                    on_input: move |v| effects::update(|f| f.with_drive(v)),
+                }
+                FxRow {
+                    label: t("fx.fade"),
+                    readout: if fx.fade == 0 { t("fx.off") } else { format!("{} s", fx.fade) },
+                    value: f64::from(fx.fade),
+                    min: 0.0,
+                    max: 12.0,
+                    step: 1.0,
+                    big_step: 4.0,
+                    on_input: move |v| effects::update(|f| f.with_fade(v)),
+                }
             }
             div { class: "mt-1 flex items-center justify-between gap-3",
                 span { id: "ow-fx-level-t", class: "text-sm text-muted", {t("fx.level")} }

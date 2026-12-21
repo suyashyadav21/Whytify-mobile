@@ -572,6 +572,23 @@ object WhytifyAudioBridge {
     }
 
     @JvmStatic
+    fun setPlaybackParams(context: Context, speed: Float, pitch: Float) {
+        mainHandler.post {
+            val s = if (speed.isFinite()) speed.coerceIn(0.5f, 2.0f) else 1.0f
+            val p = if (pitch.isFinite()) pitch.coerceIn(0.5f, 2.0f) else 1.0f
+            controller?.playbackParameters = androidx.media3.common.PlaybackParameters(s, p)
+        }
+    }
+
+    @JvmStatic
+    fun setVolume(context: Context, gain: Float) {
+        mainHandler.post {
+            val g = if (gain.isFinite()) gain.coerceIn(0.0f, 1.0f) else 1.0f
+            controller?.volume = g
+        }
+    }
+
+    @JvmStatic
     fun shareText(context: Context, title: String, text: String) {
         mainHandler.post {
             if (text.isBlank()) return@post
