@@ -314,6 +314,60 @@ pub fn media3_set_bass_boost(strength: u16) {
     });
 }
 
+#[allow(dead_code)]
+pub fn media3_set_next_item(
+    expected_current_gen: u64,
+    next_gen: u64,
+    uri: &str,
+    title: &str,
+    artist: &str,
+    album: &str,
+    artwork_url: &str,
+) {
+    if expected_current_gen == 0 || next_gen <= expected_current_gen || next_gen > i64::MAX as u64 {
+        return;
+    }
+    with_bridge(|env, cls, ctx| {
+        let Ok(j_uri) = env.new_string(uri) else {
+            return;
+        };
+        let Ok(j_title) = env.new_string(title) else {
+            return;
+        };
+        let Ok(j_artist) = env.new_string(artist) else {
+            return;
+        };
+        let Ok(j_album) = env.new_string(album) else {
+            return;
+        };
+        let Ok(j_artwork) = env.new_string(artwork_url) else {
+            return;
+        };
+        let _ = env.call_static_method(
+            cls,
+            "setNextItem",
+            "(Landroid/content/Context;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[
+                JValue::Object(ctx),
+                JValue::Long(expected_current_gen as jlong),
+                JValue::Long(next_gen as jlong),
+                JValue::Object(&j_uri),
+                JValue::Object(&j_title),
+                JValue::Object(&j_artist),
+                JValue::Object(&j_album),
+                JValue::Object(&j_artwork),
+            ],
+        );
+    });
+}
+
+#[allow(dead_code)]
+pub fn media3_clear_next_item() {
+    with_bridge(|env, cls, _ctx| {
+        let _ = env.call_static_method(cls, "clearNextItem", "()V", &[]);
+    });
+}
+
 pub fn pick_saf_audio() {
     with_bridge(|env, cls, ctx| {
         let _ = env.call_static_method(

@@ -213,3 +213,86 @@ pub enum UiEffect {
         error: Option<String>,
     },
 }
+
+/// Strictly guarded single-lookahead state machine for gapless Media3 playback.
+/// Ensures at most one next track is staged, rejects stale generations or track mismatches,
+/// and consumes an automatic transition at most once to prevent double advancement.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LookaheadGuard {
+    current_gen: u64,
+    next_gen: Option<u64>,
+    next_track_id: Option<String>,
+}
+
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+impl LookaheadGuard {
+    pub fn on_explicit_load(&mut self, gen: u64) {
+        self.current_gen = gen;
+        self.next_gen = None;
+        self.next_track_id = None;
+    }
+
+    pub fn stage(&mut self, expected_current_gen: u64, next_gen: u64, track_id: &str) -> bool {
+        if expected_current_gen != self.current_gen
+            || next_gen <= self.current_gen
+            || track_id.is_empty()
+        {
+            return false;
+        }
+        self.next_gen = Some(next_gen);
+        self.next_track_id = Some(track_id.to_owned());
+        true
+    }
+
+    pub fn invalidate(&mut self) {
+        self.next_gen = None;
+        self.next_track_id = None;
+    }
+
+    pub fn consume_auto_transition(&mut self, from_gen: u64, to_gen: u64, track_id: &str) -> bool {
+        if from_gen != self.current_gen {
+            return false;
+        }
+        if self.next_gen != Some(to_gen) || self.next_track_id.as_deref() != Some(track_id) {
+            return false;
+        }
+        self.current_gen = to_gen;
+        self.next_gen = None;
+        self.next_track_id = None;
+        true
+    }
+
+    pub fn staged_gen(&self) -> Option<u64> {
+        self.next_gen
+    }
+}
+
+#[cfg(test)]
+mod lookahead_tests {
+    use super::LookaheadGuard;
+
+    #[test]
+    fn lookahead_enforces_generations_invalidation_and_single_consume() {
+        let mut g = LookaheadGuard::default();
+        g.on_explicit_load(10);
+        assert!(!g.stage(9, 11, "track-b"));
+        assert!(!g.stage(10, 10, "track-b"));
+        assert!(!g.stage(10, 11, ""));
+        assert!(g.stage(10, 11, "track-b"));
+        assert_eq!(g.staged_gen(), Some(11));
+
+        // Mismatched track or generation cannot consume.
+        assert!(!g.consume_auto_transition(10, 11, "track-other"));
+        assert!(!g.consume_auto_transition(9, 11, "track-b"));
+        // Valid transition consumes once (duplicate Ended rejected).
+        assert!(g.consume_auto_transition(10, 11, "track-b"));
+        assert!(!g.consume_auto_transition(10, 11, "track-b"));
+        assert_eq!(g.staged_gen(), None);
+
+        // Queue/shuffle/repeat invalidation clears lookahead.
+        assert!(g.stage(11, 12, "track-c"));
+        g.invalidate();
+        assert!(!g.consume_auto_transition(11, 12, "track-c"));
+    }
+}

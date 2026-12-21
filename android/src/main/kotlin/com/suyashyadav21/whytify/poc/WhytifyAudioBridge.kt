@@ -39,6 +39,7 @@ object WhytifyAudioBridge {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var currentGen: Long = 0L
+    private var nextGen: Long = 0L
     private var pendingLoad: PendingLoad? = null
     private var polling = false
     private var sequence = 0L
@@ -341,6 +342,7 @@ object WhytifyAudioBridge {
     private fun applyLoad(c: MediaController, load: PendingLoad) {
         if (load.gen < currentGen) return
         currentGen = load.gen
+        nextGen = 0L
         recoveryLoad = load
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(load.title)
@@ -606,6 +608,55 @@ object WhytifyAudioBridge {
         for (i in copy.indices) copy[i] = copy[i].coerceIn(-12, 12)
         pendingEqGains = copy
         mainHandler.post { serviceRef.get()?.applyEqualizer(copy) }
+    }
+
+    @JvmStatic
+    fun setNextItem(
+        context: Context,
+        expectedCurrentGen: Long,
+        gen: Long,
+        uri: String,
+        title: String,
+        artist: String,
+        album: String,
+        artworkUri: String
+    ) {
+        mainHandler.post {
+            if (expectedCurrentGen != currentGen || gen <= currentGen) return@post
+            if (Uri.parse(uri).scheme !in listOf("content", "android.resource", "http", "https")) return@post
+            val c = controller ?: return@post
+            while (c.mediaItemCount > 1) {
+                c.removeMediaItem(c.mediaItemCount - 1)
+            }
+            val metaBuilder = MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+            if (album.isNotEmpty()) metaBuilder.setAlbumTitle(album)
+            if (artworkUri.isNotEmpty()) {
+                val art = Uri.parse(artworkUri)
+                if (art.scheme in listOf("https", "http", "content", "android.resource")) {
+                    metaBuilder.setArtworkUri(art)
+                }
+            }
+            val item = MediaItem.Builder()
+                .setMediaId("whytify:$gen")
+                .setUri(Uri.parse(uri))
+                .setMediaMetadata(metaBuilder.build())
+                .build()
+            c.addMediaItem(item)
+            nextGen = gen
+        }
+    }
+
+    @JvmStatic
+    fun clearNextItem() {
+        mainHandler.post {
+            nextGen = 0L
+            val c = controller ?: return@post
+            while (c.mediaItemCount > 1) {
+                c.removeMediaItem(c.mediaItemCount - 1)
+            }
+        }
     }
 
     @JvmStatic
