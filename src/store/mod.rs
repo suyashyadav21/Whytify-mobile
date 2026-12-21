@@ -5,6 +5,7 @@
 // The UI consumes this API incrementally; unused items are expected until it does.
 
 pub mod backup;
+pub mod backup_tx;
 pub mod customize;
 pub mod datadir;
 mod handle;
@@ -32,17 +33,29 @@ static PODCASTS: OnceLock<Store<PodcastsStore>> = OnceLock::new();
 
 /// Global settings store (opened from the data directory on first use).
 pub fn settings() -> &'static Store<Settings> {
-    SETTINGS.get_or_init(|| Store::open(crate::backend::data_dir()))
+    SETTINGS.get_or_init(|| {
+        let dir = crate::backend::data_dir();
+        let _ = backup_tx::recover_pending_tx(&dir);
+        Store::open(dir)
+    })
 }
 
 /// Global library store (opened from the data directory on first use).
 pub fn library() -> &'static Store<Library> {
-    LIBRARY.get_or_init(|| Store::open(crate::backend::data_dir()))
+    LIBRARY.get_or_init(|| {
+        let dir = crate::backend::data_dir();
+        let _ = backup_tx::recover_pending_tx(&dir);
+        Store::open(dir)
+    })
 }
 
 /// Global podcasts store (opened from the data directory on first use).
 pub fn podcasts() -> &'static Store<PodcastsStore> {
-    PODCASTS.get_or_init(|| Store::open(crate::backend::data_dir()))
+    PODCASTS.get_or_init(|| {
+        let dir = crate::backend::data_dir();
+        let _ = backup_tx::recover_pending_tx(&dir);
+        Store::open(dir)
+    })
 }
 
 /// Whether the stores are usable; a calm banner shows `read_only` (see `features::store_health`).
