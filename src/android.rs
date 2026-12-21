@@ -584,6 +584,62 @@ pub fn share_text(title: &str, text: &str) -> bool {
     true
 }
 
+pub fn launch_backup_picker(request_id: u64, action: &str, staged_path: &str, filename: &str) {
+    with_bridge(|env, cls, ctx| {
+        let Ok(j_action) = env.new_string(action) else {
+            return;
+        };
+        let Ok(j_path) = env.new_string(staged_path) else {
+            return;
+        };
+        let Ok(j_name) = env.new_string(filename) else {
+            return;
+        };
+        let _ = env.call_static_method(
+            cls,
+            "launchBackupPicker",
+            "(Landroid/content/Context;JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[
+                JValue::Object(ctx),
+                JValue::Long(request_id as jlong),
+                JValue::Object(&j_action),
+                JValue::Object(&j_path),
+                JValue::Object(&j_name),
+            ],
+        );
+    });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnBackupResult(
+    mut env: JNIEnv,
+    _cls: JClass,
+    request_id: jlong,
+    action: JString,
+    path: JString,
+    error: JString,
+) {
+    if request_id <= 0 {
+        return;
+    }
+    let read_str = |env: &mut JNIEnv, s: &JString| -> String {
+        let out = env.get_string(s).map(String::from).unwrap_or_default();
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+        out
+    };
+    let action = read_str(&mut env, &action);
+    let path = read_str(&mut env, &path);
+    let error = read_str(&mut env, &error);
+    emit_event(AndroidEvent::BackupResult {
+        request_id: request_id as u64,
+        action,
+        path,
+        error,
+    });
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnTransport(
     _env: JNIEnv,

@@ -218,8 +218,8 @@ pub async fn run_events(mut handler: impl FnMut(AudioEvent)) {
                     super::controller::play_android_saf(&uri, &display_name);
                 }
             }
-            AndroidEvent::LocalLibraryJson { .. } => {
-                // The independent playback actor owns these metadata batches.
+            AndroidEvent::LocalLibraryJson { .. } | AndroidEvent::BackupResult { .. } => {
+                // Handled by the independent playback actor / backup channel.
             }
             AndroidEvent::Transport { action } => match action {
                 1 => super::controller::next(),

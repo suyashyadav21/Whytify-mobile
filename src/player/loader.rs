@@ -164,6 +164,15 @@ pub(super) fn resolve_android_uri(track_id: &str) -> Option<String> {
         .and_then(|g| crate::backend::android_local::resolve_content_uri(&g, track_id))
 }
 
+#[cfg(target_os = "android")]
+pub fn known_android_uri_ids() -> std::collections::HashSet<String> {
+    android_uri_map()
+        .lock()
+        .ok()
+        .map(|g| g.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
 async fn load_task(generation: u64, track: Track, start: f64, autoplay: bool, fresh: bool) {
     #[cfg(debug_assertions)]
     let started_at = std::time::Instant::now();

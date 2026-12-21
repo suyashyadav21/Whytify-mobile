@@ -32,6 +32,14 @@ pub enum AndroidEvent {
     Transport {
         action: i32,
     },
+    #[cfg(any(target_os = "android", test))]
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    BackupResult {
+        request_id: u64,
+        action: String,
+        path: String,
+        error: String,
+    },
 }
 
 #[derive(Default)]
@@ -72,7 +80,9 @@ impl EventOrder {
             | AndroidEvent::Error { gen, sequence, .. } => (*gen, *sequence),
             AndroidEvent::SafPicked { .. } | AndroidEvent::Transport { .. } => return true,
             #[cfg(any(target_os = "android", test))]
-            AndroidEvent::LocalLibraryJson { .. } => return true,
+            AndroidEvent::LocalLibraryJson { .. } | AndroidEvent::BackupResult { .. } => {
+                return true
+            }
         };
         if generation != current || sequence == 0 {
             return false;

@@ -209,6 +209,9 @@ object WhytifyAudioBridge {
     @JvmStatic
     external fun nativeOnTransport(action: Int)
 
+    @JvmStatic
+    external fun nativeOnBackupResult(requestId: Long, action: String, path: String, error: String)
+
     private val positionTicker = object : Runnable {
         override fun run() {
             val c = controller ?: run { polling = false; return }
@@ -688,5 +691,37 @@ object WhytifyAudioBridge {
 
     fun onSafPicked(uri: String, displayName: String) {
         nativeOnSafPicked(uri, displayName)
+    }
+
+    fun onBackupResult(requestId: Long, action: String, path: String, error: String) {
+        nativeOnBackupResult(requestId, action, path, error)
+    }
+
+    @JvmStatic
+    fun launchBackupPicker(
+        context: Context,
+        requestId: Long,
+        action: String,
+        stagedPath: String,
+        filename: String,
+    ) {
+        mainHandler.post {
+            val activity = currentActivity?.get()
+            if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                nativeOnBackupResult(requestId, action, "", "picker_unavailable")
+                return@post
+            }
+            val intent = Intent(activity, SafPickerActivity::class.java).apply {
+                putExtra(SafPickerActivity.EXTRA_ACTION, action)
+                putExtra(SafPickerActivity.EXTRA_REQUEST_ID, requestId)
+                putExtra(SafPickerActivity.EXTRA_BACKUP_PATH, stagedPath)
+                putExtra(SafPickerActivity.EXTRA_BACKUP_FILENAME, filename)
+            }
+            try {
+                activity.startActivity(intent)
+            } catch (_: Exception) {
+                nativeOnBackupResult(requestId, action, "", "picker_unavailable")
+            }
+        }
     }
 }

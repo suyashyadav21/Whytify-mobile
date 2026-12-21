@@ -14,14 +14,21 @@ class SafPickerActivity : Activity() {
     companion object {
         const val EXTRA_ACTION = "whytify.local.action"
         const val EXTRA_REQUEST_ID = "whytify.local.request_id"
+        const val EXTRA_BACKUP_PATH = "whytify.backup.path"
+        const val EXTRA_BACKUP_FILENAME = "whytify.backup.filename"
         private const val ACTION_PLAY = "play"
         private const val ACTION_FILES = "files"
         private const val ACTION_FOLDER = "folder"
         private const val ACTION_SCAN = "scan"
+        private const val ACTION_EXPORT_BACKUP = "backup_export"
+        private const val ACTION_IMPORT_BACKUP = "backup_import"
+        private const val MAX_BACKUP_BYTES = 64L * 1024L * 1024L
         private const val REQ_PICK = 4101
         private const val REQ_MEDIA_PERMISSION = 4102
         private const val STATE_ACTION = "whytify.local.state.action"
         private const val STATE_REQUEST_ID = "whytify.local.state.request_id"
+        private const val STATE_BACKUP_PATH = "whytify.backup.state.path"
+        private const val STATE_BACKUP_FILENAME = "whytify.backup.state.filename"
         private const val STATE_PICKER_PENDING = "whytify.local.state.picker_pending"
         private const val STATE_PERMISSION_PENDING = "whytify.local.state.permission_pending"
         private const val STATE_HANDLED = "whytify.local.state.handled"
@@ -29,6 +36,8 @@ class SafPickerActivity : Activity() {
 
     private var requestId = 0L
     private var action = ACTION_PLAY
+    private var backupPath: String? = null
+    private var backupFilename: String = "whytify-backup.json"
     private var pickerPending = false
     private var permissionPending = false
     private var resultHandled = false
@@ -40,6 +49,11 @@ class SafPickerActivity : Activity() {
             ?: ACTION_PLAY
         requestId = savedInstanceState?.getLong(STATE_REQUEST_ID)
             ?: intent.getLongExtra(EXTRA_REQUEST_ID, 0L)
+        backupPath = savedInstanceState?.getString(STATE_BACKUP_PATH)
+            ?: intent.getStringExtra(EXTRA_BACKUP_PATH)
+        backupFilename = savedInstanceState?.getString(STATE_BACKUP_FILENAME)
+            ?: intent.getStringExtra(EXTRA_BACKUP_FILENAME)
+            ?: "whytify-backup.json"
         pickerPending = savedInstanceState?.getBoolean(STATE_PICKER_PENDING) ?: false
         permissionPending = savedInstanceState?.getBoolean(STATE_PERMISSION_PENDING) ?: false
         resultHandled = savedInstanceState?.getBoolean(STATE_HANDLED) ?: false
@@ -53,6 +67,8 @@ class SafPickerActivity : Activity() {
             ACTION_FILES -> openFiles()
             ACTION_FOLDER -> openFolder()
             ACTION_SCAN -> beginScan()
+            ACTION_EXPORT_BACKUP -> openBackupSave()
+            ACTION_IMPORT_BACKUP -> openBackupLoad()
             else -> openPlaybackFile()
         }
     }
@@ -60,6 +76,8 @@ class SafPickerActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_ACTION, action)
         outState.putLong(STATE_REQUEST_ID, requestId)
+        outState.putString(STATE_BACKUP_PATH, backupPath)
+        outState.putString(STATE_BACKUP_FILENAME, backupFilename)
         outState.putBoolean(STATE_PICKER_PENDING, pickerPending)
         outState.putBoolean(STATE_PERMISSION_PENDING, permissionPending)
         outState.putBoolean(STATE_HANDLED, resultHandled)
@@ -89,6 +107,22 @@ class SafPickerActivity : Activity() {
         launchPicker(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        })
+    }
+
+    private fun openBackupSave() {
+        launchPicker(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, backupFilename)
+        })
+    }
+
+    private fun openBackupLoad() {
+        launchPicker(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "*/*"))
         })
     }
 
@@ -142,12 +176,18 @@ class SafPickerActivity : Activity() {
         resultHandled = true
         pickerPending = false
         if (resultCode != RESULT_OK || data == null) {
-            report(emptyList(), complete = true)
+            if (action == ACTION_EXPORT_BACKUP || action == ACTION_IMPORT_BACKUP) {
+                WhytifyAudioBridge.onBackupResult(requestId, action, "", "cancelled")
+            } else {
+                report(emptyList(), complete = true)
+            }
             finish()
             return
         }
         try {
             when (action) {
+                ACTION_EXPORT_BACKUP -> handleBackupExport(data.data)
+                ACTION_IMPORT_BACKUP -> handleBackupImport(data.data)
                 ACTION_FOLDER -> {
                     val uri = data.data
                     if (uri == null) {
@@ -217,6 +257,81 @@ class SafPickerActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+    }
+
+    private fun handleBackupExport(uri: Uri?) {
+        val srcPath = backupPath
+        if (uri == null || srcPath.isNullOrEmpty()) {
+            WhytifyAudioBridge.onBackupResult(requestId, ACTION_EXPORT_BACKUP, "", "io_error")
+            return
+        }
+        val req = requestId
+        Thread {
+            val src = java.io.File(srcPath)
+            try {
+                if (!src.isFile || src.length() > MAX_BACKUP_BYTES) {
+                    WhytifyAudioBridge.onBackupResult(req, ACTION_EXPORT_BACKUP, "", "too_large")
+                    return@Thread
+                }
+                val out = contentResolver.openOutputStream(uri, "wt")
+                    ?: run {
+                        WhytifyAudioBridge.onBackupResult(req, ACTION_EXPORT_BACKUP, "", "io_error")
+                        return@Thread
+                    }
+                out.use { dst ->
+                    java.io.FileInputStream(src).use { input ->
+                        input.copyTo(dst, bufferSize = 64 * 1024)
+                    }
+                    dst.flush()
+                }
+                WhytifyAudioBridge.onBackupResult(req, ACTION_EXPORT_BACKUP, "", "")
+            } catch (_: Exception) {
+                WhytifyAudioBridge.onBackupResult(req, ACTION_EXPORT_BACKUP, "", "io_error")
+            } finally {
+                src.delete()
+            }
+        }.start()
+    }
+
+    private fun handleBackupImport(uri: Uri?) {
+        if (uri == null) {
+            WhytifyAudioBridge.onBackupResult(requestId, ACTION_IMPORT_BACKUP, "", "io_error")
+            return
+        }
+        val req = requestId
+        val outFile = java.io.File(cacheDir, "whytify-import-$req.json")
+        Thread {
+            try {
+                val input = contentResolver.openInputStream(uri)
+                    ?: run {
+                        WhytifyAudioBridge.onBackupResult(req, ACTION_IMPORT_BACKUP, "", "io_error")
+                        return@Thread
+                    }
+                var total = 0L
+                val buf = ByteArray(64 * 1024)
+                input.use { src ->
+                    java.io.FileOutputStream(outFile).use { dst ->
+                        while (true) {
+                            val n = src.read(buf)
+                            if (n <= 0) break
+                            total += n
+                            if (total > MAX_BACKUP_BYTES) {
+                                dst.close()
+                                outFile.delete()
+                                WhytifyAudioBridge.onBackupResult(req, ACTION_IMPORT_BACKUP, "", "too_large")
+                                return@Thread
+                            }
+                            dst.write(buf, 0, n)
+                        }
+                        dst.flush()
+                    }
+                }
+                WhytifyAudioBridge.onBackupResult(req, ACTION_IMPORT_BACKUP, outFile.absolutePath, "")
+            } catch (_: Exception) {
+                outFile.delete()
+                WhytifyAudioBridge.onBackupResult(req, ACTION_IMPORT_BACKUP, "", "io_error")
+            }
+        }.start()
     }
 
     private fun report(

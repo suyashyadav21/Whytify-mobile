@@ -2,7 +2,7 @@
 //! right. Every change is saved at once and applied live (`boot::commit`).
 
 mod about;
-mod backup;
+pub mod backup;
 pub mod boot;
 mod customize;
 mod effects;

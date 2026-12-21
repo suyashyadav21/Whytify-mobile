@@ -679,6 +679,17 @@ impl PlaybackActor {
             AndroidEvent::LocalLibraryJson { request_id, json } => {
                 self.queue_local_library_json(request_id, json);
             }
+            #[cfg(any(target_os = "android", test))]
+            AndroidEvent::BackupResult {
+                request_id,
+                action,
+                path,
+                error,
+            } => {
+                crate::features::settings::backup::deliver_android_result(
+                    request_id, action, path, error,
+                );
+            }
             AndroidEvent::Transport { action } => match action {
                 1 => {
                     self.record_skip_if_early(self.state.position);
