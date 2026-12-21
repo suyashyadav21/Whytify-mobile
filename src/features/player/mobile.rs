@@ -91,6 +91,7 @@ pub fn NowPlaying() -> Element {
                         Cover {
                             key: "{track.id}",
                             src: hi_res_cover,
+                            fallback_src: cover,
                             alt: "Album artwork for {title}",
                             shape: CoverShape::Card,
                             class: "ow-cover-glow shadow-[0_16px_48px_rgba(0,0,0,.4)]",

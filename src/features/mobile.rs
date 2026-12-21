@@ -221,7 +221,9 @@ pub fn MobileShell() -> Element {
                     class: if has_track { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-40" } else { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-24" },
                     "data-has-mini-player": if has_track { "true" } else { "false" },
                     "data-mobile-content": "true",
-                    Outlet::<Route> {}
+                    div { key: "{active.key()}", class: "ow-enter min-h-full",
+                        Outlet::<Route> {}
+                    }
                 }
                 BottomNavigation { active }
             }

@@ -1061,30 +1061,36 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 .ow-mobile-shell .ow-switch[aria-checked="true"] .ow-switch-thumb {
   transform: translateX(23px);
 }
-/* Compact icon buttons inside track rows and mini-player (still comfortable hit area). */
+/* Compact icon buttons inside track rows and mini-player (44dp+ accessible hit targets). */
 .ow-mobile-shell .ow-row-icon-btn {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  min-height: 40px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
 }
 .ow-mobile-shell .ow-mini-btn {
-  width: 38px;
-  min-width: 38px;
-  height: 38px;
-  min-height: 38px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
 }
 .ow-mobile-shell .ow-compact-tab {
-  min-height: 40px;
+  min-height: 44px;
   min-width: 0;
+  transition: background-color 180ms var(--ow-ease), color 180ms var(--ow-ease), transform 110ms var(--ow-ease);
 }
+.ow-mobile-shell .ow-compact-tab:active { transform: scale(0.97); }
+.ow-mobile-shell .ow-mobile-nav-item {
+  transition: color 180ms var(--ow-ease), background-color 180ms var(--ow-ease), transform 110ms var(--ow-ease);
+}
+.ow-mobile-shell .ow-mobile-nav-item:active { transform: scale(0.95); }
 /* Segmented controls never overflow horizontally on mobile viewports. */
 .ow-mobile-shell .ow-seg {
   max-width: 100%;
   flex-wrap: wrap;
 }
 .ow-mobile-shell .ow-seg button {
-  min-height: 40px;
+  min-height: 44px;
   min-width: 0;
   padding-inline: 12px;
   white-space: nowrap;
@@ -1100,13 +1106,50 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   min-width: 0;
   min-height: 52px;
 }
-@media (max-width: 359px) {
-  .ow-mobile-shell .ow-mini-prev { display: none; }
+/* Adaptive mini-player on narrow phones (< 400px): two rows so title/artist AND all four
+   controls (Like, Previous, Play/Pause, Next) stay visible and easily tappable. */
+@media (max-width: 399px) {
+  .ow-mobile-shell .ow-mobile-mini {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding-block: 6px 8px;
+  }
+  .ow-mobile-shell .ow-mobile-mini .ow-mini-controls {
+    justify-content: space-around;
+    width: 100%;
+  }
+  .ow-mobile-shell .ow-mobile-main[data-has-mini-player="true"] {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 108px + 24px) !important;
+  }
+  .ow-mobile-toast-host {
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 108px + 20px);
+  }
 }
-/* Smooth subtle press & modal/tab animations respecting motion preferences. */
+/* Compositor-friendly motion: expand/collapse sheet, like feedback, cover fade-in.
+   All disabled under prefers-reduced-motion, [data-low-power], and [data-no-motion]. */
+@keyframes ow-sheet-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ow-like-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-now-playing {
-    animation: ow-fade-in 260ms var(--ow-ease) both;
+    animation: ow-sheet-up 260ms var(--ow-ease) both;
+  }
+  :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-mini {
+    animation: ow-toast-in 220ms var(--ow-ease) both;
+  }
+  :root:not([data-low-power]):not([data-no-motion]) .ow-cover-img {
+    animation: ow-fade-in 200ms var(--ow-ease) both;
+  }
+  :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-shell button[aria-pressed="true"] svg,
+  :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-now-playing button[aria-pressed="true"] svg {
+    animation: ow-like-pop 240ms var(--ow-ease) 1;
   }
 }
 .ow-mobile-now-playing {

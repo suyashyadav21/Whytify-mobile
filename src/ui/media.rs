@@ -23,6 +23,10 @@ pub enum CoverShape {
 #[component]
 pub fn Cover(
     #[props(into, default)] src: Option<String>,
+    /// Optional fallback image URL used if `src` fails to load (e.g. cached thumbnail when a
+    /// high-resolution rendition fails or is offline).
+    #[props(into, default)]
+    fallback_src: Option<String>,
     #[props(into, default)] alt: String,
     #[props(default)] shape: CoverShape,
     /// Fixed edge in px; `None` fills the container width.
@@ -31,21 +35,31 @@ pub fn Cover(
     #[props(default)] class: String,
 ) -> Element {
     // Local-file covers are stored as `owcover:<hash>` and served by the loopback proxy.
-    let src = src
+    let primary = src
         .map(|u| crate::backend::api::cover_src(&u))
         .filter(|u| !u.is_empty());
+    let fallback = fallback_src
+        .map(|u| crate::backend::api::cover_src(&u))
+        .filter(|u| !u.is_empty() && Some(u) != primary.as_ref());
+    let mut use_fallback = use_signal(|| false);
     let mut failed = use_signal(|| false);
     let mut loaded = use_signal(|| false);
-    // Reset only when `src` really changes. Resetting on the first run would erase an `onload`
+    // Reset only when `primary` really changes. Resetting on the first run would erase an `onload`
     // that already fired for a cached image, leaving the cover blank forever.
-    let mut last_src = use_signal(|| src.clone());
-    use_effect(use_reactive!(|src| {
-        if *last_src.peek() != src {
-            last_src.set(src);
+    let mut last_src = use_signal(|| primary.clone());
+    use_effect(use_reactive!(|primary| {
+        if *last_src.peek() != primary {
+            last_src.set(primary);
+            use_fallback.set(false);
             failed.set(false);
             loaded.set(false);
         }
     }));
+    let active_src = if use_fallback() {
+        fallback.clone()
+    } else {
+        primary.clone().or_else(|| fallback.clone())
+    };
     let radius = match shape {
         CoverShape::Square => "rounded-md",
         CoverShape::Card => "rounded-lg",
@@ -59,7 +73,8 @@ pub fn Cover(
     } else {
         "w-full aspect-square"
     };
-    let show_img = src.is_some() && !failed();
+    let show_img = active_src.is_some() && !failed();
+    let has_fallback = fallback.is_some();
     rsx! {
         div {
             class: "relative overflow-hidden bg-surface-2 {fixed} {radius} {class}",
@@ -69,7 +84,7 @@ pub fn Cover(
                     Icon { name: "music", size: if size.is_some_and(|s| s < 64) { 18 } else { 28 } }
                 }
             }
-            if let Some(url) = src.filter(|_| show_img) {
+            if let Some(url) = active_src.filter(|_| show_img) {
                 img {
                     src: "{url}",
                     alt: "{alt}",
@@ -78,9 +93,16 @@ pub fn Cover(
                     draggable: "false",
                     // Always opaque: a cached image can finish loading before `onload` is attached, which
                     // used to leave it invisible. The placeholder sits behind it and is covered once painted.
-                    class: "absolute inset-0 h-full w-full object-cover",
+                    class: "ow-cover-img absolute inset-0 h-full w-full object-cover",
                     onload: move |_| loaded.set(true),
-                    onerror: move |_| failed.set(true),
+                    onerror: move |_| {
+                        if !*use_fallback.peek() && has_fallback {
+                            use_fallback.set(true);
+                            loaded.set(false);
+                        } else {
+                            failed.set(true);
+                        }
+                    },
                 }
             }
         }

@@ -45,5 +45,8 @@ Latest user-reported Release test (2026-12-20) imported the isolated SAF folder 
 - **R6.3 (`40acee3`):** Guarded single-lookahead gapless primitive (`LookaheadGuard` + `setNextItem`/`clearNextItem`; safe single-item fallback active, functional gapless **deferred**).
 - **R6.4 (`b1d1056`, 2026-12-22):** Dev-signed ARM64 Release APK (`EA5CEAF5...`) passed **`18/18`** manual listening checks on `SM_A176B` / API 37 with zero crashes/ANRs/panics/audiofx warnings. See `docs/PROJECT_STATUS.md`.
 
-## Later Work (Not Started)
-- R6.4 Release APK build & physical acceptance; R7 API 26–36 compatibility, JDK 25.0.3 lint correction, and R4/R5 deferred checks.
+## Phase R7 – Release Hardening & R7.3B UI/UX Refinement (In Progress)
+- **R7.3:** Guarded API 30 `getCurrentWindowMetrics()` in `vendor/tao-0.34.8` with API 26–29 fallback (`ec29bf5`).
+- **R7.3B:** Fixed Search & History mobile track rows, Library `+ Add` menu & empty state, compact `On this device` toolbar, pill toggle switch, Appearance selector overflow, Android Playback/About wording, header logo, adaptive mini-player (`Like`/`Previous`/`Play`/`Next`), high-res artwork with thumbnail fallback, and compositor-friendly transitions. Physical device & lint verification pending.
+- **R7.5A:** Backup & Restore schema/SAF design complete (`docs/R7_5A_BACKUP_RESTORE_DESIGN.md`); implementation not started.
+- **R7.5B / R7.6 / R7.7:** Production app ID cutover (`com.suyashyadav21.whytify`, `1.0.0`, `versionCode=1`), offline signing key, consolidated device acceptance, and release prep not started.
