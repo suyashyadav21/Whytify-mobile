@@ -1,11 +1,17 @@
 # Whytify Mobile — R7 Implementation Plan (Release Hardening & Production Prep)
 
-**Status:** Approved with Amendments (2026-12-22) — Offline R7.1–R7.4 In Progress  
+**Status:** Approved with Amendments (2026-12-22) — JDK 17 Installed; R7.3B Mobile UI/UX Refinement In Progress  
 **Date:** 2026-12-22  
 **Branch:** `r7-release-hardening` (branched from R6 conditional closure `c31f948` on `r6-advanced-audio`; `main` preserved at `35bf273`; `r4-local-library-wip` at `ac36238`; `r5-online-streaming` at `0f2af84`)  
 **Production Target:** `com.suyashyadav21.whytify`, `versionName = "1.0.0"`, `versionCode = 1` (currently `com.suyashyadav21.whytify.poc`)
 
-> **Scope Notice:** Planning only. No R7 source edits, builds, ADB commands, key generation, application ID changes, dependencies, pushes, merges, or tags were performed.
+> **Scope Notice:** Offline R7.1–R7.4 hardening and R7.3B mobile UI/UX refinement are authorized. No APK builds, ADB commands, phone connection, production key generation, application ID cutover, R7.5A implementation, pushes, merges, or tags yet.
+
+### Approved R7.3B — Mobile UI/UX Refinement (Release Blockers Added)
+- **JDK 17 (Approved & Installed):** Eclipse Temurin JDK `17.0.21.1` installed; `scripts/build-android.ps1` selects JDK 17 for the Android build process. Android Studio bundled JBR (`25.0.3`), Gradle (`9.1.0`), AGP (`8.7.0`), and Kotlin (`2.0.20`) remain untouched. Lint is **not** marked resolved until `:app:lintVitalAnalyzeRelease` passes on an actual Release build.
+- **Release-Blocking UI Defects:** Search narrow table layout, History overlapping header/timestamps & missing titles, Library non-responsive `+ Add` menu & empty state spacing, shared toggle switch `48×48px` circle distortion, Appearance segmented-control overflow, Playback `"Windows controls the output device."` text/overflow & desktop `A–B loop` shortcut hint.
+- **Polish & Parity:** Home header logo aspect/width, Now Playing high-res artwork URL upgrade, Mini-Player Previous + synced Like/unlike controls, On this device compact toolbar, Android About repo URL (`Whytify-mobile`) + description + Cargo version, compositor-friendly transitions respecting Animations / reduced motion / Low Power Mode, and global layout audit.
+- **Preserved Design Doc:** `docs/R7_5A_BACKUP_RESTORE_DESIGN.md` stays design-only until explicitly approved for implementation.
 
 ---
 

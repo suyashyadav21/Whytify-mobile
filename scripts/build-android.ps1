@@ -7,8 +7,18 @@ $ErrorActionPreference = "Stop"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:NDK_HOME = "$env:ANDROID_HOME\ndk\28.2.13676358"
 $env:ANDROID_NDK_HOME = $env:NDK_HOME
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$jdk17 = Get-ChildItem "C:\Program Files\Eclipse Adoptium" -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like "jdk-17*" } |
+    Select-Object -First 1
+if ($jdk17) {
+    $env:JAVA_HOME = $jdk17.FullName
+} elseif ($env:JAVA_HOME_17) {
+    $env:JAVA_HOME = $env:JAVA_HOME_17
+} else {
+    $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+}
 $env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
+Write-Host "==> Using JAVA_HOME=$env:JAVA_HOME"
 
 $profileDir = if ($Release) { "release" } else { "debug" }
 $dxArgs = @("build", "--android", "--target", "aarch64-linux-android")
