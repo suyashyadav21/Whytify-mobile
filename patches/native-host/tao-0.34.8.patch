@@ -1,3 +1,97 @@
+--- a/src/platform_impl/android/mod.rs
++++ b/src/platform_impl/android/mod.rs
+@@ -804,35 +804,63 @@
+     // TODO decide how to get JNIENV
+     if let Some(w) = ndk_glue::window_manager().as_ref() {
+       let ctx = ndk_context::android_context();
+-      let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.unwrap();
+-      let mut env = vm.attach_current_thread().unwrap();
++      let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else {
++        return PhysicalSize::new(0, 0);
++      };
++      let Ok(mut env) = vm.attach_current_thread() else {
++        return PhysicalSize::new(0, 0);
++      };
+       let window_manager = w.as_obj();
+-      let metrics = env
+-        .call_method(
+-          window_manager,
+-          "getCurrentWindowMetrics",
+-          "()Landroid/view/WindowMetrics;",
+-          &[],
+-        )
+-        .unwrap()
+-        .l()
+-        .unwrap();
+-      let rect = env
+-        .call_method(&metrics, "getBounds", "()Landroid/graphics/Rect;", &[])
+-        .unwrap()
+-        .l()
+-        .unwrap();
+-      let width = env
+-        .call_method(&rect, "width", "()I", &[])
+-        .unwrap()
+-        .i()
+-        .unwrap();
+-      let height = env
+-        .call_method(&rect, "height", "()I", &[])
+-        .unwrap()
+-        .i()
+-        .unwrap();
+-      PhysicalSize::new(width as u32, height as u32)
++      let sdk_int = env
++        .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")
++        .and_then(|v| v.i())
++        .unwrap_or(0);
++      let result = if sdk_int >= 30 {
++        (|| -> jni::errors::Result<PhysicalSize<u32>> {
++          let metrics = env
++            .call_method(
++              window_manager,
++              "getCurrentWindowMetrics",
++              "()Landroid/view/WindowMetrics;",
++              &[],
++            )?
++            .l()?;
++          let rect = env
++            .call_method(&metrics, "getBounds", "()Landroid/graphics/Rect;", &[])?
++            .l()?;
++          let width = env.call_method(&rect, "width", "()I", &[])?.i()?;
++          let height = env.call_method(&rect, "height", "()I", &[])?.i()?;
++          Ok(PhysicalSize::new(width.max(0) as u32, height.max(0) as u32))
++        })()
++      } else {
++        (|| -> jni::errors::Result<PhysicalSize<u32>> {
++          let display = env
++            .call_method(
++              window_manager,
++              "getDefaultDisplay",
++              "()Landroid/view/Display;",
++              &[],
++            )?
++            .l()?;
++          let dm = env.new_object("android/util/DisplayMetrics", "()V", &[])?;
++          env.call_method(
++            &display,
++            "getRealMetrics",
++            "(Landroid/util/DisplayMetrics;)V",
++            &[(&dm).into()],
++          )?;
++          let width = env.get_field(&dm, "widthPixels", "I")?.i()?;
++          let height = env.get_field(&dm, "heightPixels", "I")?.i()?;
++          Ok(PhysicalSize::new(width.max(0) as u32, height.max(0) as u32))
++        })()
++      };
++      match result {
++        Ok(sz) => sz,
++        Err(_) => {
++          let _ = env.exception_clear();
++          PhysicalSize::new(0, 0)
++        }
++      }
+     } else {
+       PhysicalSize::new(0, 0)
+     }
 --- a/src/platform_impl/android/ndk_glue.rs
 +++ b/src/platform_impl/android/ndk_glue.rs
 @@ -119,13 +119,32 @@

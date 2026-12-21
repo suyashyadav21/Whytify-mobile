@@ -10,6 +10,7 @@
         "path_in_vcs": ""
       },
       "changed_files": [
+        "src/platform_impl/android/mod.rs",
         "src/platform_impl/android/ndk_glue.rs"
       ]
     },
@@ -243,7 +244,7 @@
     "vendor/tao-0.34.8/src/platform/run_return.rs": "295b76e76b34211442248d1d610bdcadecc08b7837df4fd5927afaba97293d91",
     "vendor/tao-0.34.8/src/platform/unix.rs": "cb1987776d2fd4766c449cede8c1b8b212d040f6380bd908a3a2a1a80762cfda",
     "vendor/tao-0.34.8/src/platform/windows.rs": "13447d0e84dfb76d472cba917975c8c31c8d2bf24f08e3ab98ac27e8906d5f03",
-    "vendor/tao-0.34.8/src/platform_impl/android/mod.rs": "f1f06b1b600cbb75a0146540043d61ef49eccfedea8b8524ef2f758af176ced9",
+    "vendor/tao-0.34.8/src/platform_impl/android/mod.rs": "a14b5f7ba256c2403b5dfa082b1c5b32a16393d49680f286f6b7439c16750537",
     "vendor/tao-0.34.8/src/platform_impl/android/ndk_glue.rs": "d2453d0e90915dda31fa5d0560d4af4cd575c132164eca8e05819f8a1241c461",
     "vendor/tao-0.34.8/src/platform_impl/ios/app_state.rs": "46595434b10af79e9441430db2e643a331f6f346446b1063a2cf1be3fbc61a38",
     "vendor/tao-0.34.8/src/platform_impl/ios/badge.rs": "958253e8ddce825dd2ff8edb7a69176818997e60437e23ced8f1abb91b6095d3",
