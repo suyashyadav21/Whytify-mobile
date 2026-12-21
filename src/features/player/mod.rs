@@ -50,6 +50,7 @@ pub fn PlayerRoot() -> Element {
         use_hook(|| {
             let _ = crate::player::runtime::android_runtime();
             crate::android::media3_connect();
+            crate::player::effects::push_current();
         });
         use_future(|| async {
             let mut rx = crate::player::runtime::android_runtime().subscribe_snapshots();

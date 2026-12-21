@@ -359,6 +359,9 @@ pub fn EqSection(fx: Fx) -> Element {
                 if !cfg!(target_os = "android") && peq_active {
                     ParametricEqBody { fx }
                 } else {
+                if cfg!(target_os = "android") {
+                    p { class: "text-[11px] text-muted", "Mapped to your device's native EQ bands." }
+                }
                 div { class: "flex flex-wrap gap-1.5", role: "group", "aria-label": t("fx.eq"),
                     for (id, key, bands) in EQ_BUILTIN {
                         Button {
