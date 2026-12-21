@@ -39,7 +39,7 @@ Latest user-reported Release test (2026-12-20) imported the isolated SAF folder 
 - **R5.4 / R5.5:** Disposable cache separation (`api::cache_dir()` + atomic idempotent migration keeping `downloads/` persistent), native Android share sheet with strict `share::is_allowed_share_link()` allowlist, and Release build verified (`B56E5E30...`).
 - **Acceptance (2026-12-22):** Manual R5 physical acceptance **`23 passed, 0 failed, 3 skipped`** (Audius, Internet Archive, Jamendo **user-deferred, not passed**). Post-test ADB logcat/settings/cleanup/lock pass pending phone reconnect. See `docs/R4_R5_DEVICE_ACCEPTANCE.md`.
 
-## Phase R6 – Advanced Audio & DSP (R6.1/R6.2/R6.4 accepted 18/18 manual; R6.3 gapless transition deferred)
+## Phase R6 – Advanced Audio & DSP (conditionally closed 2026-12-22; 474 host tests / 18 manual pass; gapless deferred)
 - **R6.1 (`a40003a`):** Media3 speed (`0.5×–2.0×`), pitch (`-12..+12` st), ReplayGain scalar gain (unity ceiling documented), `FxButton` on mobile `NowPlaying`, unsupported FX UI hidden on Android.
 - **R6.2 (`1b1c0b6`):** 10-band log-frequency EQ interpolation, relative Bass Boost mapping, lazy `audiofx.Equalizer`/`BassBoost` in `WhytifyMediaService.kt` with graceful fallback.
 - **R6.3 (`40acee3`):** Guarded single-lookahead gapless primitive (`LookaheadGuard` + `setNextItem`/`clearNextItem`; safe single-item fallback active, functional gapless **deferred**).
