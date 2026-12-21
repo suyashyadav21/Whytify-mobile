@@ -294,6 +294,26 @@ pub fn media3_set_volume(gain: f32) {
     });
 }
 
+pub fn media3_set_equalizer(gains_db: &[i8; 10]) {
+    let ints: [i32; 10] = gains_db.map(|g| i32::from(g.clamp(-12, 12)));
+    with_bridge(|env, cls, _ctx| {
+        let Ok(arr) = env.new_int_array(10) else {
+            return;
+        };
+        if env.set_int_array_region(&arr, 0, &ints).is_err() {
+            return;
+        }
+        let _ = env.call_static_method(cls, "setEqualizer", "([I)V", &[JValue::Object(&arr)]);
+    });
+}
+
+pub fn media3_set_bass_boost(strength: u16) {
+    let clamped = i32::from(strength.min(1000));
+    with_bridge(|env, cls, _ctx| {
+        let _ = env.call_static_method(cls, "setBassBoost", "(I)V", &[JValue::Int(clamped)]);
+    });
+}
+
 pub fn pick_saf_audio() {
     with_bridge(|env, cls, ctx| {
         let _ = env.call_static_method(

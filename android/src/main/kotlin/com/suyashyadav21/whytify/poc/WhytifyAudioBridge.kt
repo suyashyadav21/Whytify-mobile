@@ -588,6 +588,33 @@ object WhytifyAudioBridge {
         }
     }
 
+    @Volatile private var pendingEqGains: IntArray = IntArray(10)
+    @Volatile private var pendingBassStrength: Int = 0
+    private var serviceRef: WeakReference<WhytifyMediaService> = WeakReference(null)
+
+    fun registerService(service: WhytifyMediaService?) {
+        serviceRef = WeakReference(service)
+        if (service != null) {
+            service.applyEqualizer(pendingEqGains)
+            service.applyBassBoost(pendingBassStrength)
+        }
+    }
+
+    @JvmStatic
+    fun setEqualizer(gainsDb: IntArray) {
+        val copy = if (gainsDb.size == 10) gainsDb.copyOf() else IntArray(10)
+        for (i in copy.indices) copy[i] = copy[i].coerceIn(-12, 12)
+        pendingEqGains = copy
+        mainHandler.post { serviceRef.get()?.applyEqualizer(copy) }
+    }
+
+    @JvmStatic
+    fun setBassBoost(strength: Int) {
+        val clamped = strength.coerceIn(0, 1000)
+        pendingBassStrength = clamped
+        mainHandler.post { serviceRef.get()?.applyBassBoost(clamped) }
+    }
+
     @JvmStatic
     fun shareText(context: Context, title: String, text: String) {
         mainHandler.post {

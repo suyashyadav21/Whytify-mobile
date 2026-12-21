@@ -491,6 +491,59 @@ pub fn clamped_playback_params(fx: &Fx) -> (f32, f32) {
     (speed as f32, pitch_ratio as f32)
 }
 
+/// Standard Whytify 10-band graphic equalizer center frequencies (Hz).
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub const EQ_CENTER_HZ: [u32; EQ_BANDS] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+/// Map Whytify's 10-band EQ gains (dB) to arbitrary native device band center frequencies (Hz)
+/// using logarithmic frequency interpolation, converted to millibels and clamped to `[min_mb, max_mb]`.
+/// Preserves the user's original 10-band settings untouched.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn map_eq_bands_to_device(
+    gains_db: &[i8; EQ_BANDS],
+    device_centers_hz: &[u32],
+    min_mb: i16,
+    max_mb: i16,
+) -> Vec<i16> {
+    if device_centers_hz.is_empty() || min_mb > max_mb {
+        return Vec::new();
+    }
+    let log_centers: [f64; EQ_BANDS] = EQ_CENTER_HZ.map(|hz| (hz as f64).ln());
+    device_centers_hz
+        .iter()
+        .map(|&hz| {
+            let db = if hz == 0 || hz <= EQ_CENTER_HZ[0] {
+                f64::from(gains_db[0])
+            } else if hz >= EQ_CENTER_HZ[EQ_BANDS - 1] {
+                f64::from(gains_db[EQ_BANDS - 1])
+            } else {
+                let target = (hz as f64).ln();
+                let mut out = f64::from(gains_db[EQ_BANDS - 1]);
+                for i in 0..(EQ_BANDS - 1) {
+                    if target >= log_centers[i] && target <= log_centers[i + 1] {
+                        let t = (target - log_centers[i]) / (log_centers[i + 1] - log_centers[i]);
+                        out = f64::from(gains_db[i]) * (1.0 - t) + f64::from(gains_db[i + 1]) * t;
+                        break;
+                    }
+                }
+                out
+            };
+            let mb = (db * 100.0)
+                .round()
+                .clamp(f64::from(min_mb), f64::from(max_mb));
+            mb as i16
+        })
+        .collect()
+}
+
+/// Map Whytify's `0..=12` bass boost slider to Android `BassBoost` strength (`0..=1000`).
+/// NOTE: Android `BassBoost` strength is a relative device effect strength, not an exact dB gain.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn bass_db_to_strength(bass_db: u8) -> u16 {
+    let clamped = bass_db.min(FX_BASS_MAX_DB);
+    ((u32::from(clamped) * 1000) / u32::from(FX_BASS_MAX_DB)) as u16
+}
+
 pub fn pack_peq(bands: &[PeqBand]) -> ([PeqBand; PEQ_BANDS_MAX], usize) {
     let mut arr = [PeqBand::default(); PEQ_BANDS_MAX];
     let len = bands.len().min(PEQ_BANDS_MAX);
@@ -961,5 +1014,28 @@ mod peq_tests {
         rg.loudness.track_gain_db = Some(0.0);
         rg.loudness.track_peak = Some(2.0);
         assert!((effective_replaygain_linear(&rg, 1.0) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn eq_log_interpolation_and_bass_strength_mapping() {
+        let gains = [6, 4, 2, 0, 0, 0, 0, 2, 4, 6];
+        let device = [60, 230, 910, 3600, 14000];
+        let mapped = map_eq_bands_to_device(&gains, &device, -1500, 1500);
+        assert_eq!(mapped.len(), 5);
+        assert!(mapped[0] > 350 && mapped[0] < 450); // near 64 Hz (+4 dB)
+        assert!(mapped[4] > 500 && mapped[4] <= 600); // between 8k (+4) and 16k (+6)
+
+        // Millibel clamping.
+        let extreme = [12, 12, 12, 0, 0, 0, 0, -12, -12, -12];
+        let clamped = map_eq_bands_to_device(&extreme, &[32, 16000], -1000, 1000);
+        assert_eq!(clamped, vec![1000, -1000]);
+        assert!(map_eq_bands_to_device(&gains, &[], -1500, 1500).is_empty());
+        assert!(map_eq_bands_to_device(&gains, &[100], 500, -500).is_empty());
+
+        // Bass boost strength mapping (0..=12 -> 0..=1000).
+        assert_eq!(bass_db_to_strength(0), 0);
+        assert_eq!(bass_db_to_strength(6), 500);
+        assert_eq!(bass_db_to_strength(12), 1000);
+        assert_eq!(bass_db_to_strength(99), 1000);
     }
 }

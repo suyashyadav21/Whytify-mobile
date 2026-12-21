@@ -134,6 +134,8 @@ fn cmd(value: serde_json::Value) {
         };
         let gain = super::effects::effective_replaygain_linear(&fx, user_vol) as f32;
         crate::android::media3_set_volume(gain);
+        crate::android::media3_set_equalizer(&fx.eq);
+        crate::android::media3_set_bass_boost(super::effects::bass_db_to_strength(fx.bass));
     }
 }
 

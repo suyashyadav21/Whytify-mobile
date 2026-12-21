@@ -2,6 +2,9 @@ package com.suyashyadav21.whytify.poc
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,9 +14,113 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlin.math.ln
+import kotlin.math.roundToInt
 
 class WhytifyMediaService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var equalizer: Equalizer? = null
+    private var bassBoost: BassBoost? = null
+    private var attachedSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private var eqGainsDb: IntArray = IntArray(10)
+    private var bassStrength: Int = 0
+    private var warnedEqUnsupported: Boolean = false
+    private var warnedBassUnsupported: Boolean = false
+
+    private val eqCenterHz = intArrayOf(32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
+
+    private fun releaseEffects() {
+        try { equalizer?.release() } catch (_: Exception) {}
+        equalizer = null
+        try { bassBoost?.release() } catch (_: Exception) {}
+        bassBoost = null
+        attachedSessionId = C.AUDIO_SESSION_ID_UNSET
+    }
+
+    fun applyEqualizer(gainsDb: IntArray) {
+        eqGainsDb = gainsDb.copyOf()
+        val allZero = eqGainsDb.all { it == 0 }
+        if (allZero) {
+            try { equalizer?.release() } catch (_: Exception) {}
+            equalizer = null
+            return
+        }
+        val player = exoPlayer ?: return
+        val sessionId = player.audioSessionId
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        if (attachedSessionId != sessionId) {
+            releaseEffects()
+            attachedSessionId = sessionId
+        }
+        try {
+            val eq = equalizer ?: Equalizer(0, sessionId).also { equalizer = it }
+            val range = eq.bandLevelRange
+            val minMb = range[0].toInt()
+            val maxMb = range[1].toInt()
+            val bands = eq.numberOfBands.toInt()
+            val logRef = DoubleArray(eqCenterHz.size) { ln(eqCenterHz[it].toDouble()) }
+            for (b in 0 until bands) {
+                val hz = eq.getCenterFreq(b.toShort()) / 1000
+                val db = when {
+                    hz <= eqCenterHz.first() -> eqGainsDb.first().toDouble()
+                    hz >= eqCenterHz.last() -> eqGainsDb.last().toDouble()
+                    else -> {
+                        val target = ln(hz.toDouble())
+                        var v = eqGainsDb.last().toDouble()
+                        for (i in 0 until eqCenterHz.size - 1) {
+                            if (target >= logRef[i] && target <= logRef[i + 1]) {
+                                val t = (target - logRef[i]) / (logRef[i + 1] - logRef[i])
+                                v = eqGainsDb[i] * (1.0 - t) + eqGainsDb[i + 1] * t
+                                break
+                            }
+                        }
+                        v
+                    }
+                }
+                val mb = (db * 100.0).roundToInt().coerceIn(minMb, maxMb).toShort()
+                eq.setBandLevel(b.toShort(), mb)
+            }
+            eq.enabled = true
+        } catch (e: Exception) {
+            try { equalizer?.release() } catch (_: Exception) {}
+            equalizer = null
+            if (!warnedEqUnsupported) {
+                warnedEqUnsupported = true
+                Log.w("WhytifyService", "Equalizer unavailable: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun applyBassBoost(strength: Int) {
+        bassStrength = strength.coerceIn(0, 1000)
+        if (bassStrength == 0) {
+            try { bassBoost?.release() } catch (_: Exception) {}
+            bassBoost = null
+            return
+        }
+        val player = exoPlayer ?: return
+        val sessionId = player.audioSessionId
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        if (attachedSessionId != sessionId) {
+            releaseEffects()
+            attachedSessionId = sessionId
+        }
+        try {
+            val bb = bassBoost ?: BassBoost(0, sessionId).also { bassBoost = it }
+            if (bb.strengthSupported) {
+                bb.setStrength(bassStrength.toShort())
+            }
+            bb.enabled = true
+        } catch (e: Exception) {
+            try { bassBoost?.release() } catch (_: Exception) {}
+            bassBoost = null
+            if (!warnedBassUnsupported) {
+                warnedBassUnsupported = true
+                Log.w("WhytifyService", "BassBoost unavailable: ${e.javaClass.simpleName}")
+            }
+        }
+    }
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
@@ -28,6 +135,17 @@ class WhytifyMediaService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        exoPlayer = player
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId != attachedSessionId) {
+                    releaseEffects()
+                    if (eqGainsDb.any { it != 0 }) applyEqualizer(eqGainsDb)
+                    if (bassStrength > 0) applyBassBoost(bassStrength)
+                }
+            }
+        })
+        WhytifyAudioBridge.registerService(this)
 
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
             ?: Intent().setClassName(packageName, "dev.dioxus.main.MainActivity")
@@ -101,7 +219,10 @@ class WhytifyMediaService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Controlled real session/service loss for local debug acceptance tests only.
         if (BuildConfig.DEBUG && intent?.action == "$packageName.TEST_DROP_SESSION") {
+            releaseEffects()
+            WhytifyAudioBridge.registerService(null)
             mediaSession?.run { player.release(); release() }
+            exoPlayer = null
             mediaSession = null
             stopSelf()
             return START_NOT_STICKY
@@ -118,11 +239,14 @@ class WhytifyMediaService : MediaSessionService() {
 
     override fun onDestroy() {
         if (BuildConfig.DEBUG) android.util.Log.i("WhytifyService", "destroyed instance=${System.identityHashCode(this)}")
+        releaseEffects()
+        WhytifyAudioBridge.registerService(null)
         mediaSession?.run {
             player.release()
             release()
             mediaSession = null
         }
+        exoPlayer = null
         super.onDestroy()
     }
 }
