@@ -64,12 +64,20 @@ fn restore_from_marker(data_dir: &Path, tx_root: &Path, marker: &TxMarker) -> st
         let target = data_dir.join(&entry.name);
         if entry.existed {
             let backup = prev.join(&entry.name);
-            if backup.is_file() {
-                let bytes = fs::read(&backup)?;
-                persist::write_atomic(data_dir, &entry.name, &bytes)?;
+            if !backup.is_file() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("missing recovery snapshot for {}", entry.name),
+                ));
             }
+            let bytes = fs::read(&backup)?;
+            persist::write_atomic(data_dir, &entry.name, &bytes)?;
         } else if target.exists() {
-            let _ = fs::remove_file(&target);
+            if let Err(e) = fs::remove_file(&target) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    return Err(e);
+                }
+            }
         }
     }
     Ok(())
@@ -158,12 +166,14 @@ where
     persist::write_atomic(&root, MARKER_FILE, &marker_bytes)?;
 
     // Commit each file atomically; rollback everything if any step fails.
+    // Keep `.backup-tx/` intact if rollback itself fails so startup recovery can retry.
     for (idx, (name, bytes)) in files.iter().enumerate() {
         if let Err(err) =
             write_hook(idx, name).and_then(|()| persist::write_atomic(data_dir, name, bytes))
         {
-            let _ = restore_from_marker(data_dir, &root, &marker);
-            let _ = fs::remove_dir_all(&root);
+            if restore_from_marker(data_dir, &root, &marker).is_ok() {
+                let _ = fs::remove_dir_all(&root);
+            }
             return Err(err);
         }
     }
@@ -283,6 +293,29 @@ mod tests {
         assert!(!root.exists());
         // Calling recovery again is a clean no-op.
         assert!(!recover_pending_tx(&dir).unwrap());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_rollback_preserves_recovery_marker_and_snapshots() {
+        let dir = temp_dir();
+        let root = tx_dir(&dir);
+        let prev = root.join(PREV_DIR);
+        fs::create_dir_all(&prev).unwrap();
+        // Snapshot intentionally missing while marker claims existed=true -> rollback must fail
+        // and leave `.backup-tx/` intact instead of deleting the marker.
+        let marker = TxMarker {
+            phase: TxPhase::Committing,
+            created_ms: 999,
+            files: vec![TxFile {
+                name: "settings.json".into(),
+                existed: true,
+            }],
+        };
+        persist::write_atomic(&root, MARKER_FILE, &serde_json::to_vec(&marker).unwrap()).unwrap();
+
+        assert!(recover_pending_tx(&dir).is_err());
+        assert!(root.join(MARKER_FILE).is_file());
         let _ = fs::remove_dir_all(&dir);
     }
 }
