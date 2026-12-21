@@ -109,7 +109,10 @@
 - Podcast artwork is served CSP-safely through the loopback proxy (`fetch_and_cache_cover`); dead Android OPML buttons are hidden.
 - Physical device acceptance for R4, R5.1, R5.2, and R5.3 remains pending.
 
-## R5.4 / R5.5 offline checkpoint (device acceptance pending)
+## R5.4 / R5.5 offline checkpoint & consolidated acceptance (2026-12-22)
 - Disposable caches (`cache/`, `covers/`, `lyrics/`, `cache/palette.json`) use `api::cache_dir()` (`Context.getCacheDir()/whytify` on Android) with atomic `.migtmp` idempotent `migrate_disposable_caches()`; `downloads/` and user JSON files remain in `data_dir()`.
 - Native Android share sheet (`WhytifyAudioBridge.shareText` -> `android::share_text`) enforces strict allowlist `share::is_allowed_share_link()`. `ShareDialog` is mounted in `MobileShell`.
-- Consolidated R4 + R5 physical device acceptance plan is in `docs/R4_R5_DEVICE_ACCEPTANCE.md`. Do not mark R4 or R5 closed until device checks pass.
+- **R4 (separate gate):** Raw AAC & WAV **user-waived, not passed**; missing-media, 30s screen-off Repeat All, Debug SAF revoke/regrant, fixture cleanup, and post-test settings comparison remain **deferred / unverified**.
+- **R5 (2026-12-22):** Manual acceptance **`23 passed, 0 failed, 3 skipped`**. Audius, Internet Archive, and Jamendo are **user-deferred, not passed**.
+- **Disconnected ADB gap:** `RZCYA1KNJTE` was not connected for the final ADB pass, so post-test logcat scan, settings comparison, fixture cleanup, pause, and display lock remain **unverified / pending**. Non-debuggable Release APK also prevents `run-as` listing of `files/` and `cache/`.
+- Preserved APKs verified unchanged: R4 (`DC1768D3...`), R5 (`B56E5E30...`). See `docs/R4_R5_DEVICE_ACCEPTANCE.md`.

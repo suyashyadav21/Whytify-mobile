@@ -1,13 +1,36 @@
 # Consolidated R4 & R5 Device Acceptance Plan
 
-**Status:** Pending (No physical device acceptance completed yet for deferred R4 checks or R5.1–R5.5)  
-**Target Device:** `SM_A176B` (Android 17 / API 37)  
+**Status:** R5 Manual Acceptance **`23 passed, 0 failed, 3 skipped`** (2026-12-22); Final ADB Logcat/Settings/Cleanup Pending (Phone Disconnected)  
+**Target Device:** `SM_A176B` (Android 17 / API 37, serial `RZCYA1KNJTE`)  
 **App ID:** `com.suyashyadav21.whytify.poc`  
 **Preserved R4 Release APK:** `target/r4-evidence/preserved-apk/app-release-dev-signed.apk` (`20,012,972` bytes, SHA-256 `DC1768D32FAC6FD7EDF172C4748E58CDFED44FB7028E88EB978CEEAC129C5A48`)  
+**Preserved R5 Release APK:** `target/r5-evidence/preserved-apk/app-release-dev-signed.apk` (`19,972,012` bytes, SHA-256 `B56E5E30B0047A8F1C258188AE12FC06BADE9755714070C107ABB6AFEA34F4A3`)  
 **R4 Run Manifest:** `target/r4-evidence/device-session-20261220_143618_988b489e0e/device-run.json`  
-**R4 Queue Backup:** `target/r4-evidence/saf-successful-run-20261220/original-queue-restore-ready.json` (`26` tracks, SHA-256 `1E4E9750B38BAA2887F41366C102CFDF45E7000AF71AF83D0E994A79D2126F0B`)
+**R4 Queue Backup:** `target/r4-evidence/saf-successful-run-20261220/original-queue-restore-ready.json` (`26` tracks, SHA-256 `1E4E9750B38BAA2887F41366C102CFDF45E7000AF71AF83D0E994A79D2126F0B`)  
+**Pre-Test Settings Baseline:** `target/r4-evidence/device-settings-before-consolidated-20261220.txt`
 
 > **Device Policy:** Capture pre-test settings before changing anything. Never clear app data, personal files, or unrelated SAF grants. Wait ~3 seconds after every `adb install -r` before launching. Restore every modified setting immediately in `try/finally`. Do not repeat already accepted R2/R3 tests unless a regression appears.
+
+---
+
+## Consolidated Results Summary (2026-12-22)
+
+### R4 Status (Separate Gate — Open with Documented Exceptions)
+- **Passed (previously accepted):** `READ_MEDIA_AUDIO` flow, SAF file/folder selection & persistence, ID3 MP3/WAV metadata & artwork, local browse/search/offline playback, queue edits/transitions, corrupt-track skipping, and latest Release 6-fixture SAF import (toast dismissed, UI responsive, no freeze).
+- **Verified via ADB (2026-12-20):** All 6 fixtures indexed in MediaStore (`Rows 47–52` under `Music/WhytifyR4_Acceptance_20261220_143618_988b489e0e/`); persisted SAF grant active; `5` SAF grant entries and `READ_MEDIA_AUDIO=granted` survived R5 `adb install -r`.
+- **User-Waived (not passed):** Raw AAC and WAV playback on the R4 Release APK.
+- **Deferred / Unverified:** Missing-media recovery, 30s screen-off Repeat All, Debug-only SAF revoke/regrant, final fixture directory cleanup, and post-test settings comparison.
+
+### R5 Status (2026-12-22 — Manual Acceptance `23 passed, 0 failed, 3 skipped`)
+- **Passed (user-reported, 23 checks):** Data preservation (playlists, likes, history, saved queue, settings), settings gating (`SpotifyCard`/`DiscordCard`/`EngineRow` hidden, Provider Health shows 4 providers), Search hides `SoundCloud`, YouTube Music catalog/artist/album/playlist/playback/seeking/screen-off, mixed local+YTM queue, Radio (`LIVE` pill, disabled seek, ICY `StreamTitle`, favorites, background), Podcasts (OPML hidden, loopback covers, playback, resume), Lyrics, Cover Accent dynamic colors, native Android share sheet (`ACTION_SEND`), and public playlist import.
+- **User-Deferred (not passed, 3 checks):** Audius, Internet Archive, and Jamendo (Jamendo also credential-dependent).
+- **Launch Verified via ADB (2026-12-20):** Clean install (`adb install -r`, `lastUpdateTime=2026-12-20 23:08:05`, `PID=9897`), cold launch did not autoplay (`MediaSession state=NONE(0)`), zero fatal crashes/panics/SIGABRT in startup logcat.
+- **Release-APK Limitation:** Non-debuggable Release APK prevents ADB `run-as` inspection of internal `files/whytify/` and `cache/whytify/` directories.
+- **Unverified / Pending Reconnect (2026-12-22):** `RZCYA1KNJTE` was disconnected during the final automated pass. Live post-test logcat scan (crashes/ANRs/errors/credential leaks), explicit Airplane-mode interruption check, final device-settings diff against `device-settings-before-consolidated-20261220.txt`, guarded R4 fixture folder cleanup, pause command, and display lock could **not** be executed.
+
+---
+
+## Original Plan Reference
 
 ---
 
