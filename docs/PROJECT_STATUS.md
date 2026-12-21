@@ -194,3 +194,11 @@ Recommendation: **PASS; R2.3, R2.3.1, R2.3.2, and R3 are closed.** The ARM64 rel
   - R4 missing-media recovery, 30s screen-off Repeat All, Debug-only SAF revoke/regrant: **deferred to R7**.
   - R5 Audius & Internet Archive physical verification: **deferred to R7**; Jamendo remains **credential-dependent**.
   - Carried forward to R7: explicit network-interruption recovery, offline download verification, cache migration filesystem check (non-debuggable Release limitation), post-test ADB logcat scan, device-settings restoration diff, and guarded R4 fixture cleanup.
+
+## R6 — Advanced Audio & DSP (offline implementation complete; Release APK & device acceptance pending)
+
+- Branch `r6-advanced-audio` created from R5 conditional closure (`0f2af84`). Approved plan committed at `9c6a72e`.
+- **R6.1 (`a40003a`):** Implemented Android Media3 `PlaybackParameters(speed, pitch)` (`0.5×–2.0×`, `-12..+12` st) and ReplayGain scalar `setVolume` (`effective_replaygain_linear` with peak limiting, non-finite fallback, and documented ExoPlayer unity ceiling). Wired `FxButton` on mobile `NowPlaying`; hid unsupported Reverb/Drive/Parametric EQ/Crossfade rows on Android.
+- **R6.2 (`1b1c0b6`):** Added pure-Rust log-frequency 10-band-to-device band interpolation (`map_eq_bands_to_device`) and relative Bass Boost mapping (`bass_db_to_strength`, not exact dB). Added lazy `android.media.audiofx.Equalizer` + `BassBoost` in `WhytifyMediaService.kt` (released when neutral/destroyed, session-ID reattach, single warning on unsupported hardware).
+- **R6.3 (`40acee3`):** Added guarded single-lookahead gapless primitive (`LookaheadGuard` state machine + `setNextItem`/`clearNextItem` in `WhytifyAudioBridge.kt` and `src/android.rs`). Active playback remains on the safe single-item load fallback pending hardware verification of `onMediaItemTransition(REASON_AUTO)`.
+- Deferred: Parametric EQ, Convolution Reverb, Drive/Distortion, dual-player Crossfade, and SAF `ParcelFileDescriptor` `ebur128` loudness measurement. No new dependencies added.

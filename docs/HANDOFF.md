@@ -117,3 +117,7 @@
 - **Disconnected ADB gap:** `RZCYA1KNJTE` was not connected for the final ADB pass, so post-test logcat scan, settings comparison, fixture cleanup, pause, and display lock remain **unverified / pending**. Non-debuggable Release APK also prevents `run-as` listing of `files/` and `cache/`.
 - Preserved APKs verified unchanged: R4 (`DC1768D3...`), R5 (`B56E5E30...`). See `docs/R4_R5_DEVICE_ACCEPTANCE.md`.
 - **Conditional closure (2026-12-22):** R4 and R5 are conditionally closed with user-authorized exceptions (`r5-online-streaming`). Waived checks (R4 AAC/WAV) and R7-deferred checks (missing-media, 30s Repeat All, Debug SAF revoke/regrant, Audius, Internet Archive, Jamendo [credential-dependent], network recovery, offline download check, cache migration check, logcat/settings/fixture cleanup) are **not** represented as passed. R6 planning proceeds on local branch `r6-advanced-audio`.
+
+## R6 advanced audio handoff (offline complete; Release APK & device acceptance pending)
+- `r6-advanced-audio`: `9c6a72e` (plan), `a40003a` (R6.1 speed/pitch/ReplayGain + UI gating), `1b1c0b6` (R6.2 lazy Equalizer + BassBoost), `40acee3` (R6.3 guarded single-lookahead gapless primitive, safe fallback active).
+- Zero new dependencies; `PlaybackActor` and single `ExoPlayer` preserved. Ready for R6.4 Release APK build and physical acceptance once approved.
