@@ -109,22 +109,27 @@ fn MenuPanel(
     use_context_provider(|| MenuCtx { close });
     let open_id = id.clone();
     use_effect(move || {
-        document::eval(&format!("window.ow.menuOpen('{open_id}', {placement})"));
+        if let Ok(placement) = serde_json::from_str(&placement) {
+            crate::ui::dom::apply(crate::ui::dom::Update::MenuOpen {
+                id: &open_id,
+                placement,
+            });
+        }
     });
     let drop_id = id.clone();
     use_drop(move || {
-        document::eval(&format!("window.ow.menuClose('{drop_id}')"));
+        crate::ui::dom::apply(crate::ui::dom::Update::MenuClose { id: &drop_id });
     });
     let anim = if closing { "opacity-0" } else { "ow-menu-in" };
     rsx! {
-        div {
+        dialog {
             id: "{id}",
             role: "menu",
             tabindex: "-1",
             "aria-label": "{label}",
             "data-ow-overlay": "menu",
             class: "fixed z-[60] max-h-[calc(100vh-16px)] min-w-[220px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg p-1.5 ow-glass {anim}",
-            style: "visibility:hidden;left:8px;top:8px",
+            style: "visibility:hidden;left:8px;top:8px;right:auto;bottom:auto;margin:0",
             onkeydown: move |e| match e.key() {
                 Key::Escape => {
                     e.stop_propagation();
@@ -133,6 +138,7 @@ fn MenuPanel(
                 Key::Tab => close.call(()),
                 _ => {}
             },
+            button { id: "{id}-dismiss", r#type: "button", class: "hidden", tabindex: "-1", "aria-hidden": "true", onclick: move |_| close.call(()) }
             {children}
         }
     }

@@ -42,5 +42,11 @@
         var s = document.getElementById(d.id);
         try { if (s && Number.isInteger(d.pointer)) s.setPointerCapture(d.pointer); } catch (_) {}
         break;
+    case 'menu_open':
+        if (typeof d.id === 'string' && d.placement && window.ow) window.ow.menuOpen(d.id, d.placement);
+        break;
+    case 'menu_close':
+        if (typeof d.id === 'string' && window.ow) window.ow.menuClose(d.id);
+        break;
     }
 })

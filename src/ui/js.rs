@@ -56,14 +56,30 @@ window.ow = (function () {
     },
     /* Menus: focus first item, ArrowUp/Down/Home/End + typeahead, restore focus on close. */
     menuOpen: function (id, placement) {
+      var generation = {};
+      traps[id] = { pending: generation };
       var attempt = function (left) {
+        if (!traps[id] || traps[id].pending !== generation) return;
         var el = document.getElementById(id);
         if (!el) {
           if (left > 0) requestAnimationFrame(function () { attempt(left - 1); });
           return;
         }
-        place(el, placement);
         var prev = document.activeElement;
+        if (typeof el.showModal === 'function' && !el.open) el.showModal();
+        place(el, placement);
+        var dismiss = function () {
+          var button = document.getElementById(id + '-dismiss');
+          if (button) button.click();
+        };
+        var onCancel = function (e) { e.preventDefault(); dismiss(); };
+        var onOutside = function (e) {
+          if (e.target !== el) return;
+          var r = el.getBoundingClientRect();
+          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dismiss();
+        };
+        el.addEventListener('cancel', onCancel);
+        el.addEventListener('click', onOutside);
         var items = function () { return Array.prototype.filter.call(el.querySelectorAll('[role^="menuitem"]'), function (i) { return !i.disabled; }); };
         var onKey = function (e) {
           var list = items(), i = list.indexOf(document.activeElement), n = list.length; if (!n) return;
@@ -79,14 +95,18 @@ window.ow = (function () {
           if (next >= 0) { e.preventDefault(); e.stopPropagation(); list[next].focus(); }
         };
         el.addEventListener('keydown', onKey);
-        traps[id] = { prev: prev, el: el, onKey: onKey, menu: true };
+        traps[id] = { prev: prev, el: el, onKey: onKey, onCancel: onCancel, onOutside: onOutside, menu: true };
         var l = items(); if (l.length) l[0].focus(); else el.focus();
       };
       attempt(6);
     },
     menuClose: function (id) {
       var t = traps[id]; if (!t) return;
+      if (!t.el) { delete traps[id]; return; }
       t.el.removeEventListener('keydown', t.onKey);
+      t.el.removeEventListener('cancel', t.onCancel);
+      t.el.removeEventListener('click', t.onOutside);
+      if (t.el.open) t.el.close();
       delete traps[id];
       if (t.prev && document.contains(t.prev) && t.prev !== document.body) t.prev.focus();
     },

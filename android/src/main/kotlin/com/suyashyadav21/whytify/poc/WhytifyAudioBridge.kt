@@ -151,6 +151,11 @@ object WhytifyAudioBridge {
                 webView.evaluateJavascript(
                     """
                     (function () {
+                        var menu = document.querySelector('dialog[open][data-ow-overlay="menu"]');
+                        if (menu) {
+                            var dismiss = document.getElementById(menu.id + '-dismiss');
+                            if (dismiss) { dismiss.click(); return true; }
+                        }
                         var shell = document.querySelector('.ow-mobile-shell');
                         var canBack = !!shell &&
                             shell.getAttribute('data-mobile-can-back') === 'true';
@@ -543,7 +548,7 @@ object WhytifyAudioBridge {
             try {
                 val update = JSONObject(payload)
                 val op = update.optString("op")
-                if (op !in listOf("theme", "blur", "palette", "clear_palette", "custom", "user_css", "capture")) return@post
+                if (op !in listOf("theme", "blur", "palette", "clear_palette", "custom", "user_css", "capture", "menu_open", "menu_close")) return@post
                 if (op == "theme") {
                     applySystemBars(
                         activity,

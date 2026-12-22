@@ -52,3 +52,16 @@ test('malicious strings never execute and unknown operations do nothing', () => 
     assert.throws(() => vm.runInContext(`(${dispatcher})('invalid json')`, p.context));
     assert.equal(p.context.pwned, undefined);
 });
+
+test('menu operations pass structured placement to the fixed bridge', () => {
+    const p = page();
+    const calls = [];
+    p.context.window.ow = {
+        menuOpen: (id, placement) => calls.push(['open', id, placement.anchor, placement.align]),
+        menuClose: id => calls.push(['close', id]),
+    };
+    p.apply({ op: 'menu_open', id: 'menu-1', placement: { anchor: 'menu-1-anchor', align: 'end' } });
+    p.apply({ op: 'menu_close', id: 'menu-1' });
+    p.apply({ op: 'menu_open', id: 1, placement: {} });
+    assert.deepEqual(calls, [['open', 'menu-1', 'menu-1-anchor', 'end'], ['close', 'menu-1']]);
+});

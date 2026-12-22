@@ -32,6 +32,13 @@ pub(crate) enum Update<'a> {
         id: &'a str,
         pointer: i32,
     },
+    MenuOpen {
+        id: &'a str,
+        placement: serde_json::Value,
+    },
+    MenuClose {
+        id: &'a str,
+    },
 }
 
 pub(crate) fn apply(update: Update<'_>) {
