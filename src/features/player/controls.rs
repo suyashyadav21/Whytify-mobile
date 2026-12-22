@@ -62,7 +62,11 @@ pub fn Transport(
                     size: PlaySize::Md,
                     disabled: !has_prev_or_next,
                     class: "ow-play-pulse {play_size}",
-                    onclick: move |_| ctl::toggle_pause(),
+                    onclick: move |_| {
+                        #[cfg(feature = "lifecycle-diagnostics")]
+                        crate::lifecycle_diagnostics::event("ui_fullscreen_toggle", *crate::lifecycle_diagnostics::RENDER_REVISION.peek(), 0);
+                        ctl::toggle_pause();
+                    },
                 }
             }
             IconButton {

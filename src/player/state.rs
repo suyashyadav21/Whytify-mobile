@@ -139,6 +139,8 @@ impl PlaybackState {
 
     pub fn snapshot(&self) -> PlaybackSnapshot {
         PlaybackSnapshot {
+            #[cfg(feature = "lifecycle-diagnostics")]
+            diagnostic_revision: 0,
             queue: self.queue.clone(),
             status: self.status,
             now_playing: self.now_playing(),
@@ -161,6 +163,8 @@ impl PlaybackState {
 #[cfg(any(target_os = "android", test))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlaybackSnapshot {
+    #[cfg(feature = "lifecycle-diagnostics")]
+    pub diagnostic_revision: u64,
     pub queue: Queue,
     pub status: Status,
     pub now_playing: NowPlaying,

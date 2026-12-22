@@ -55,8 +55,15 @@ pub fn browser_args() -> String {
 
 /// HTML injected into `<head>` before first paint: the CSP, styles, font and the JS bridge.
 pub fn head_html() -> String {
+    #[cfg(feature = "lifecycle-diagnostics")]
+    let diagnostic = format!(
+        "<script>{}</script>",
+        include_str!("lifecycle_diagnostics.js")
+    );
+    #[cfg(not(feature = "lifecycle-diagnostics"))]
+    let diagnostic = "";
     format!(
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{FONTS_CSS}</style><style>{MAIN_CSS}</style><script>{}</script><script>{}</script>",
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{FONTS_CSS}</style><style>{MAIN_CSS}</style><script>{}</script><script>{}</script>{diagnostic}",
         crate::ui::js::BRIDGE_JS,
         crate::theme::THEME_JS
     )
@@ -171,6 +178,14 @@ pub fn App() -> Element {
 #[cfg(test)]
 mod csp_tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_web_marker_is_build_time_opt_in() {
+        assert_eq!(
+            head_html().contains("R7DIAG_JS"),
+            cfg!(feature = "lifecycle-diagnostics")
+        );
+    }
 
     #[test]
     fn browser_args_keep_wrys_defaults_and_name_only_our_origin() {

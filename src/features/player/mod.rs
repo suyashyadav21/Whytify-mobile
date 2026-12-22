@@ -52,16 +52,51 @@ pub fn PlayerRoot() -> Element {
             crate::android::media3_connect();
             crate::player::effects::push_current();
         });
+        #[cfg(feature = "lifecycle-diagnostics")]
+        use_hook(|| crate::lifecycle_diagnostics::event("consumer_hook_create", 0, 0));
         use_future(|| async {
+            #[cfg(feature = "lifecycle-diagnostics")]
+            let _diagnostic_guard = crate::lifecycle_diagnostics::TaskGuard::new();
+            #[cfg(feature = "lifecycle-diagnostics")]
+            let mut diagnostic_last: u64;
             let mut rx = crate::player::runtime::android_runtime().subscribe_snapshots();
             {
                 let snap = rx.borrow_and_update().clone();
+                #[cfg(feature = "lifecycle-diagnostics")]
+                {
+                    diagnostic_last = snap.diagnostic_revision;
+                    crate::lifecycle_diagnostics::event("snapshot_consume", diagnostic_last, 0);
+                }
                 controller::apply_snapshot(&snap);
+                #[cfg(feature = "lifecycle-diagnostics")]
+                {
+                    crate::lifecycle_diagnostics::event(
+                        "signals_applied",
+                        snap.diagnostic_revision,
+                        0,
+                    );
+                    *crate::lifecycle_diagnostics::RENDER_REVISION.write() =
+                        snap.diagnostic_revision;
+                }
             }
             while rx.changed().await.is_ok() {
                 let snap = rx.borrow_and_update().clone();
+                #[cfg(feature = "lifecycle-diagnostics")]
+                let diagnostic_changed = snap.diagnostic_revision != diagnostic_last;
+                #[cfg(feature = "lifecycle-diagnostics")]
+                if diagnostic_changed {
+                    diagnostic_last = snap.diagnostic_revision;
+                    crate::lifecycle_diagnostics::event("snapshot_consume", diagnostic_last, 0);
+                }
                 controller::apply_snapshot(&snap);
+                #[cfg(feature = "lifecycle-diagnostics")]
+                if diagnostic_changed {
+                    crate::lifecycle_diagnostics::event("signals_applied", diagnostic_last, 0);
+                    *crate::lifecycle_diagnostics::RENDER_REVISION.write() = diagnostic_last;
+                }
             }
+            #[cfg(feature = "lifecycle-diagnostics")]
+            crate::lifecycle_diagnostics::event("consumer_channel_closed", 0, 0);
         });
         use_future(|| async {
             let effects_rx = crate::player::runtime::android_runtime().effects_rx();
@@ -119,7 +154,17 @@ pub fn PlayerRoot() -> Element {
     });
     #[cfg(debug_assertions)]
     debug_autoplay();
+    #[cfg(feature = "lifecycle-diagnostics")]
+    let diagnostic_marker = {
+        let revision = *crate::lifecycle_diagnostics::RENDER_REVISION.read();
+        Some(
+            rsx! { span { id: "ow-diagnostic-revision", hidden: true, "data-revision": "{revision}" } },
+        )
+    };
+    #[cfg(not(feature = "lifecycle-diagnostics"))]
+    let diagnostic_marker: Option<Element> = None;
     rsx! {
+        {diagnostic_marker}
         if !cfg!(target_os = "android") {
             bar::PlayerBar {}
         }

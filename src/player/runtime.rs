@@ -457,8 +457,25 @@ impl PlaybackActor {
             tokio::select! {
                 cmd = cmd_rx.recv() => {
                     let Some(cmd) = cmd else {
+                        #[cfg(feature = "lifecycle-diagnostics")]
+                        crate::lifecycle_diagnostics::event("actor_command_channel_closed", 0, self.state.core.generation);
                         break;
                     };
+                    #[cfg(feature = "lifecycle-diagnostics")]
+                    {
+                        let kind = match &cmd {
+                            PlaybackCommand::TogglePause(_) => "actor_toggle",
+                            PlaybackCommand::Pause(_) => "actor_pause",
+                            PlaybackCommand::Resume => "actor_resume",
+                            PlaybackCommand::Next => "actor_next",
+                            PlaybackCommand::Previous => "actor_previous",
+                            PlaybackCommand::PlayNow { .. } | PlaybackCommand::PlayNowAt { .. } | PlaybackCommand::PlayPlaylist { .. } => "actor_play_request",
+                            PlaybackCommand::LoadResolved { .. } => "actor_load_resolved",
+                            _ => "actor_other",
+                        };
+                        let revision = self.snapshot_tx.borrow().diagnostic_revision;
+                        crate::lifecycle_diagnostics::event(kind, revision, self.state.core.generation);
+                    }
                     if self.backup_suspended {
                         if let PlaybackCommand::BackupFinish { committed, ack } = cmd {
                             self.finish_backup_restore(committed);
@@ -478,6 +495,13 @@ impl PlaybackActor {
                 } => {
                     match ev {
                         Some(ev) => {
+                            #[cfg(feature = "lifecycle-diagnostics")]
+                            match &ev {
+                                AndroidEvent::State { gen, sequence, .. } | AndroidEvent::Error { gen, sequence, .. } =>
+                                    crate::lifecycle_diagnostics::event_with_native_sequence("actor_native_event", 0, *gen, *sequence),
+                                AndroidEvent::Transport { .. } => crate::lifecycle_diagnostics::event("actor_native_transport", 0, self.state.core.generation),
+                                _ => {}
+                            }
                             if !self.backup_suspended {
                                 self.handle_native_event(ev);
                             }
@@ -493,7 +517,19 @@ impl PlaybackActor {
     }
 
     fn publish_snapshot(&self) {
-        let next = self.state.snapshot();
+        #[allow(unused_mut)]
+        let mut next = self.state.snapshot();
+        #[cfg(feature = "lifecycle-diagnostics")]
+        let diagnostic_event = {
+            let previous = self.snapshot_tx.borrow();
+            next.diagnostic_revision = previous.diagnostic_revision;
+            if crate::lifecycle_diagnostics::important_change(&previous, &next) {
+                next.diagnostic_revision = crate::lifecycle_diagnostics::revision();
+                Some(next.diagnostic_revision)
+            } else {
+                None
+            }
+        };
         self.snapshot_tx.send_if_modified(|cur| {
             if *cur == next {
                 false
@@ -502,6 +538,14 @@ impl PlaybackActor {
                 true
             }
         });
+        #[cfg(feature = "lifecycle-diagnostics")]
+        if let Some(revision) = diagnostic_event {
+            crate::lifecycle_diagnostics::event(
+                "snapshot_publish",
+                revision,
+                self.state.core.generation,
+            );
+        }
     }
 
     fn emit_effect(&self, effect: UiEffect) {

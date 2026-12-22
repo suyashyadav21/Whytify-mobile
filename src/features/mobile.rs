@@ -682,8 +682,16 @@ fn MiniPlayer() -> Element {
                             offset.set(0.0);
                             if gesture != MiniGesture::Tap { suppress_click.set(Some(std::time::Instant::now())); }
                             match gesture {
-                                MiniGesture::Next => ctl::next(),
-                                MiniGesture::Previous => ctl::previous(),
+                                MiniGesture::Next => {
+                                    #[cfg(feature = "lifecycle-diagnostics")]
+                                    crate::lifecycle_diagnostics::event("ui_mini_next", *crate::lifecycle_diagnostics::RENDER_REVISION.peek(), 0);
+                                    ctl::next();
+                                }
+                                MiniGesture::Previous => {
+                                    #[cfg(feature = "lifecycle-diagnostics")]
+                                    crate::lifecycle_diagnostics::event("ui_mini_previous", *crate::lifecycle_diagnostics::RENDER_REVISION.peek(), 0);
+                                    ctl::previous();
+                                }
                                 MiniGesture::Expand => *crate::features::player::state::FULLSCREEN.write() = true,
                                 MiniGesture::Tap | MiniGesture::Cancel => {}
                             }
@@ -721,7 +729,11 @@ fn MiniPlayer() -> Element {
                     r#type: "button",
                     class: "ow-mini-btn ow-mini-play flex h-10 w-10 flex-none items-center justify-center rounded-full bg-accent text-on-accent active:scale-95 transition-transform duration-(--ow-dur-press)",
                     "aria-label": if playing { t("player.pause") } else { t("player.play") },
-                    onclick: move |_| ctl::toggle_pause(),
+                    onclick: move |_| {
+                        #[cfg(feature = "lifecycle-diagnostics")]
+                        crate::lifecycle_diagnostics::event("ui_mini_toggle", *crate::lifecycle_diagnostics::RENDER_REVISION.peek(), 0);
+                        ctl::toggle_pause();
+                    },
                     Icon { name: if playing { "pause" } else { "play" }, size: 18, filled: true }
                 }
             }

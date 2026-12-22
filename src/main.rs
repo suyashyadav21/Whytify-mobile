@@ -6,6 +6,9 @@ mod app;
 mod backend;
 mod features;
 mod i18n;
+#[cfg(feature = "lifecycle-diagnostics")]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod lifecycle_diagnostics;
 mod model;
 mod player;
 mod routes;

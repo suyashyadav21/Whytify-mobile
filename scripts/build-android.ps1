@@ -1,5 +1,6 @@
 param(
-    [switch]$Release
+    [switch]$Release,
+    [switch]$LifecycleDiagnostics
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,6 +24,7 @@ Write-Host "==> Using JAVA_HOME=$env:JAVA_HOME"
 $profileDir = if ($Release) { "release" } else { "debug" }
 $dxArgs = @("build", "--android", "--target", "aarch64-linux-android")
 if ($Release) { $dxArgs += "--release" }
+if ($LifecycleDiagnostics) { $dxArgs += @("--features", "lifecycle-diagnostics") }
 
 Write-Host "==> Running dx $($dxArgs -join ' ')"
 & dx @dxArgs
@@ -37,6 +39,66 @@ $ktSrc = Join-Path $PSScriptRoot "..\android\src\main\kotlin"
 $rawSrc = Join-Path $PSScriptRoot "..\android\res\raw"
 if (Test-Path $ktSrc) {
     Copy-Item -Path "$ktSrc\*" -Destination (Join-Path $mainSrc "kotlin") -Recurse -Force
+}
+# Dioxus can reuse its generated project. Remove our exact diagnostic-only hook
+# before either build so ordinary Release builds cannot inherit a previous hook.
+$diagChrome = Join-Path $mainSrc 'kotlin\dev\dioxus\main\RustWebChromeClient.kt'
+$chromeNeedle = 'override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {'
+$chromeText = Get-Content -LiteralPath $diagChrome -Raw
+$oldHook = '(?m)^[ \t]*val diagnosticMessage = consoleMessage\.message\(\) \?: ""\r?\n[ \t]*if \(diagnosticMessage\.matches\(Regex\("R7DIAG_JS [^\r\n]*"\)\)\) \{\r?\n[ \t]*(?:android\.util\.Log\.i\("R7DiagWeb", diagnosticMessage\)|com\.suyashyadav21\.whytify\.poc\.WhytifyAudioBridge\.diagnosticWeb\(diagnosticMessage\))\r?\n[ \t]*return true\r?\n[ \t]*\}\r?\n'
+$chromeText = [regex]::Replace($chromeText, $oldHook, '')
+if ($chromeText.Contains('R7DiagWeb') -or $chromeText.Contains('diagnosticWeb')) { throw 'Unrecognized diagnostic hook remains in generated WebChromeClient.' }
+if (([regex]::Matches($chromeText, [regex]::Escape($chromeNeedle))).Count -ne 1) { throw 'Console hook anchor not found exactly once.' }
+if (-not $LifecycleDiagnostics) {
+    [System.IO.File]::WriteAllText($diagChrome, $chromeText, [System.Text.UTF8Encoding]::new($false))
+}
+if ($LifecycleDiagnostics) {
+    $diagBridge = Join-Path $mainSrc "kotlin\com\suyashyadav21\whytify\poc\WhytifyAudioBridge.kt"
+    $diagText = Get-Content -LiteralPath $diagBridge -Raw
+    $diagDecl = @'
+private var diagnosticCount = 0
+    private val diagnosticExecutor = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 10, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.ArrayBlockingQueue<Runnable>(128),
+        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
+    fun diagnosticWeb(message: String) {
+        diagnosticExecutor.execute { Log.i("R7DiagWeb", message) }
+    }
+    private fun diagnostic(kind: String, generation: Long = 0, reason: Int = 0) {
+        if (diagnosticCount >= 2048) return
+        diagnosticCount++
+        val message = "seq=$diagnosticCount mono_ms=${android.os.SystemClock.elapsedRealtime()} kind=$kind gen=$generation reason=$reason"
+        diagnosticExecutor.execute { Log.i("R7DiagNative", message) }
+    }
+'@
+    $diagReplacements = @{
+        '// R7DIAG_DECL' = $diagDecl
+        '// R7DIAG_RESUME' = 'diagnostic("activity_resume", currentGen)'
+        '// R7DIAG_DESTROY' = 'if (activity.javaClass.name == "dev.dioxus.main.MainActivity") diagnostic("activity_destroy", currentGen)'
+        '// R7DIAG_CREATE' = 'if (a.javaClass.name == "dev.dioxus.main.MainActivity") diagnostic("activity_create", currentGen)'
+        '// R7DIAG_START' = 'if (a.javaClass.name == "dev.dioxus.main.MainActivity") diagnostic("activity_start", currentGen)'
+        '// R7DIAG_PAUSE' = 'diagnostic("activity_pause", currentGen)'
+        '// R7DIAG_STOP' = 'diagnostic("activity_stop", currentGen)'
+        '// R7DIAG_PLAY_WHEN_READY' = 'diagnostic(if (playWhenReady) "native_play" else "native_pause", currentGen, reason)'
+    }
+    foreach ($entry in $diagReplacements.GetEnumerator()) {
+        if (([regex]::Matches($diagText, [regex]::Escape($entry.Key))).Count -ne 1) { throw "Diagnostic bridge marker missing or repeated: $($entry.Key)" }
+        $diagText = $diagText.Replace($entry.Key, $entry.Value)
+    }
+    [System.IO.File]::WriteAllText($diagBridge, $diagText, [System.Text.UTF8Encoding]::new($false))
+    # Wry's normal console logger is disabled in Release. Forward only the exact,
+    # numeric diagnostic marker from the generated diagnostic WebChromeClient.
+    $chromeHook = @'
+override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+    val diagnosticMessage = consoleMessage.message() ?: ""
+    if (diagnosticMessage.matches(Regex("R7DIAG_JS seq=[0-9]+ kind=(visible|hidden|dom_frame|ui_click|ui_pointerup) rev=[0-9]+ mono_ms=[0-9]+"))) {
+      com.suyashyadav21.whytify.poc.WhytifyAudioBridge.diagnosticWeb(diagnosticMessage)
+      return true
+    }
+'@
+    $chromeText = $chromeText.Replace($chromeNeedle, $chromeHook)
+    [System.IO.File]::WriteAllText($diagChrome, $chromeText, [System.Text.UTF8Encoding]::new($false))
 }
 $proguardSrc = Join-Path $PSScriptRoot "..\android\proguard-rules.pro"
 Copy-Item -Path $proguardSrc -Destination $proguardDst -Force

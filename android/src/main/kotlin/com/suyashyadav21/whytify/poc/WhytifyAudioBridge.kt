@@ -29,6 +29,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 
 object WhytifyAudioBridge {
+    // R7DIAG_DECL
     private const val STATE_IDLE = 0
     private const val STATE_LOADING = 1
     private const val STATE_PLAYING = 2
@@ -91,6 +92,7 @@ object WhytifyAudioBridge {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 if (activity.javaClass.name != "dev.dioxus.main.MainActivity") return
+                // R7DIAG_RESUME
                 activityRef = WeakReference(activity)
                 // Reapplying the last validated DOM appearance after an external picker returns
                 // keeps the WebView palette and system bars aligned if Android recreated its view.
@@ -99,17 +101,24 @@ object WhytifyAudioBridge {
                 emitState()
             }
             override fun onActivityDestroyed(activity: Activity) {
+                // R7DIAG_DESTROY
                 if (activityRef.get() === activity) activityRef.clear()
                 // Service/controller survive a UI recreation and background playback.
             }
-            override fun onActivityCreated(a: Activity, state: Bundle?) {}
-            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityCreated(a: Activity, state: Bundle?) {
+                // R7DIAG_CREATE
+            }
+            override fun onActivityStarted(a: Activity) {
+                // R7DIAG_START
+            }
             override fun onActivityPaused(a: Activity) {
                 if (a.javaClass.name == "dev.dioxus.main.MainActivity") {
+                    // R7DIAG_PAUSE
                 }
             }
             override fun onActivityStopped(a: Activity) {
                 if (a.javaClass.name == "dev.dioxus.main.MainActivity") {
+                    // R7DIAG_STOP
                     onTransportPersist()
                 }
             }
@@ -254,6 +263,7 @@ object WhytifyAudioBridge {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // R7DIAG_PLAY_WHEN_READY
             android.util.Log.d("WhytifyBridge", "onPlayWhenReadyChanged gen=$currentGen pwr=$playWhenReady reason=$reason")
             if (playWhenReady) startTicker() else stopTicker()
             emitState()
