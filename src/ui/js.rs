@@ -6,6 +6,25 @@ pub const BRIDGE_JS: &str = r#"
 window.ow = (function () {
   var FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
   var traps = {};
+  var miniObserver = null;
+  var miniId = null;
+  function miniMeasure() {
+    var main = document.getElementById('ow-main'), mini = document.querySelector('.ow-mobile-mini');
+    if (!main || !mini) return;
+    var overlap = Math.max(0, main.getBoundingClientRect().bottom - mini.getBoundingClientRect().top);
+    main.style.setProperty('--ow-mini-clearance', Math.ceil(overlap + 24) + 'px');
+  }
+  var eqNodes = new Map();
+  function eqUpdate(el, visible) {
+    if (visible && document.visibilityState === 'visible') el.setAttribute('data-eq-visible', '');
+    else el.removeAttribute('data-eq-visible');
+  }
+  var eqObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) { eqNodes.set(entry.target, entry.isIntersecting); eqUpdate(entry.target, entry.isIntersecting); });
+  }) : null;
+  document.addEventListener('visibilitychange', function () {
+    eqNodes.forEach(function (visible, el) { eqUpdate(el, visible); });
+  });
   function visible(e) { return !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length); }
   function focusables(root) { return Array.prototype.filter.call(root.querySelectorAll(FOCUSABLE), visible); }
   /* Fixed-position a popup next to its anchor (or at x/y), flipping and clamping to the viewport. */
@@ -26,6 +45,30 @@ window.ow = (function () {
     el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.visibility = 'visible';
   }
   return {
+    miniObserve: function (id, watch) {
+      if (!watch && miniId !== id) return;
+      if (watch && !document.getElementById(id)) return;
+      if (miniObserver) { miniObserver.disconnect(); miniObserver = null; }
+      window.removeEventListener('resize', miniMeasure);
+      var main = document.getElementById('ow-main'), mini = document.querySelector('.ow-mobile-mini');
+      if (!watch) { miniId = null; if (main) main.style.removeProperty('--ow-mini-clearance'); return; }
+      miniId = id;
+      if (!main || !mini) return;
+      if (typeof ResizeObserver === 'function') {
+        miniObserver = new ResizeObserver(miniMeasure);
+        miniObserver.observe(main); miniObserver.observe(mini);
+      }
+      window.addEventListener('resize', miniMeasure);
+      miniMeasure();
+    },
+    eqWatch: function (id, watch) {
+      var el = document.getElementById(id);
+      if (!watch) {
+        eqNodes.forEach(function (_, node) { if (node.id === id) { if (eqObserver) eqObserver.unobserve(node); eqNodes.delete(node); } });
+      } else if (el && eqObserver) {
+        eqNodes.set(el, false); eqObserver.observe(el);
+      }
+    },
     focusables: focusables,
     focusId: function (id) { var e = document.getElementById(id); if (e) e.focus(); },
     /* Modal focus trap: focuses [data-autofocus] or the first control, cycles Tab, restores focus on close. */

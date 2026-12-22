@@ -811,6 +811,15 @@
   .ow-eq-bar, .ow-eq > i { animation: none; will-change: auto; }
 }
 :root[data-low-power] .ow-eq-bar, :root[data-low-power] .ow-eq > i { animation: none; will-change: auto; }
+/* Mobile track indicators animate only while visible and playing. */
+.ow-mobile-track-row .ow-eq > i { animation: none; will-change: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-track-row .ow-eq[data-eq-visible]:not([data-paused]) > i {
+    animation: ow-eq 1000ms ease-in-out infinite;
+  }
+  :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-track-row .ow-eq[data-eq-visible]:not([data-paused]) > i:nth-child(2) { animation-duration: 820ms; animation-delay: -270ms; }
+  :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-track-row .ow-eq[data-eq-visible]:not([data-paused]) > i:nth-child(3) { animation-duration: 1160ms; animation-delay: -510ms; }
+}
 
 /* ---------- Özelleştirme switches (unlayered, so they win over utilities) ---------- */
 /* Extra darkening over the backdrop. */
@@ -1113,32 +1122,28 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   min-width: 0;
   min-height: 52px;
 }
-/* Adaptive mini-player on narrow phones (< 400px): two rows so title/artist AND all four
-   controls (Like, Previous, Play/Pause, Next) stay visible and easily tappable. */
-@media (max-width: 399px) {
-  .ow-mobile-shell .ow-mobile-mini {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
-    padding-block: 6px 8px;
-  }
-  .ow-mobile-shell .ow-mobile-mini .ow-mini-controls {
-    justify-content: space-around;
-    width: 100%;
-  }
-  .ow-mobile-shell .ow-mobile-main[data-has-mini-player="true"] {
-    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 108px + 24px) !important;
-  }
-  .ow-mobile-toast-host {
-    bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 108px + 20px);
-  }
+.ow-mobile-mini .ow-mini-open { touch-action: none; }
+.ow-mobile-mini .ow-mini-content {
+  transform: translateX(var(--ow-mini-x, 0px));
+  transition: transform 240ms var(--ow-ease);
 }
+.ow-mobile-mini .ow-mini-content[data-dragging="true"] { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ow-mobile-mini .ow-mini-content { transform: none; transition: none; }
+}
+:root[data-no-motion] .ow-mobile-mini .ow-mini-content,
+:root[data-low-power] .ow-mobile-mini .ow-mini-content { transform: none; transition: none; }
 /* Compositor-friendly motion: expand/collapse sheet, like feedback, cover fade-in.
    All disabled under prefers-reduced-motion, [data-low-power], and [data-no-motion]. */
 @keyframes ow-sheet-up {
   from { opacity: 0; transform: translateY(20px); }
   to { opacity: 1; transform: none; }
 }
+@keyframes ow-sheet-down {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(20px); }
+}
+.ow-mobile-now-playing[data-closing] { pointer-events: none; }
 @keyframes ow-like-pop {
   0% { transform: scale(1); }
   40% { transform: scale(1.18); }
@@ -1148,8 +1153,14 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-now-playing {
     animation: ow-sheet-up 260ms var(--ow-ease) both;
   }
+  :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-now-playing[data-closing] {
+    animation: ow-sheet-down 280ms var(--ow-ease) both;
+  }
   :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-mini {
     animation: ow-toast-in 220ms var(--ow-ease) both;
+  }
+  :root:not([data-low-power]):not([data-no-motion]) .ow-mini-content {
+    animation: ow-fade-in 200ms var(--ow-ease) both;
   }
   :root:not([data-low-power]):not([data-no-motion]) .ow-cover-img {
     animation: ow-fade-in 200ms var(--ow-ease) both;
@@ -1230,7 +1241,7 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
     left: calc(50% + 40px);
     right: auto;
     width: min(560px, calc(100vw - 112px));
-    transform: translateX(-50%);
+    translate: -50% 0;
     bottom: 16px;
   }
 }
@@ -1267,7 +1278,7 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   max-width: 100%;
 }
 .ow-mobile-shell .ow-mobile-main[data-has-mini-player="true"] {
-  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 64px + 24px) !important;
+  padding-bottom: var(--ow-mini-clearance, calc(64px + env(safe-area-inset-bottom, 0px) + 64px + 24px)) !important;
 }
 .ow-mobile-shell .ow-mobile-main[data-has-mini-player="false"] {
   padding-bottom: 24px !important;

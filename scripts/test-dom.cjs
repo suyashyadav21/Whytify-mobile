@@ -65,3 +65,17 @@ test('menu operations pass structured placement to the fixed bridge', () => {
     p.apply({ op: 'menu_open', id: 1, placement: {} });
     assert.deepEqual(calls, [['open', 'menu-1', 'menu-1-anchor', 'end'], ['close', 'menu-1']]);
 });
+
+test('visibility observers accept only fixed structured operations', () => {
+    const p = page();
+    const calls = [];
+    p.context.window.ow = {
+        eqWatch: (id, watch) => calls.push(['eq', id, watch]),
+        miniObserve: (id, watch) => calls.push(['mini', id, watch]),
+    };
+    p.apply({ op: 'eq_watch', id: 'eq-1', watch: true });
+    p.apply({ op: 'eq_watch', id: 'eq-1', watch: 'true' });
+    p.apply({ op: 'mini_observe', id: 'mini-1', watch: true });
+    p.apply({ op: 'mini_observe', id: 'mini-1', watch: 1 });
+    assert.deepEqual(calls, [['eq', 'eq-1', true], ['mini', 'mini-1', true]]);
+});

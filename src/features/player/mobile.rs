@@ -15,7 +15,8 @@ const DARK_TOKENS: &str = "--ow-text:#f2f2f2;--ow-muted:#d0d0d0;--ow-bg:#121212;
 
 #[component]
 pub fn NowPlaying() -> Element {
-    if !*FULLSCREEN.read() {
+    let (mounted, closing) = crate::ui::dialog::use_presence(*FULLSCREEN.read(), 280);
+    if !mounted {
         return rsx! {};
     }
     let Some(track) = ctl::current_track() else {
@@ -57,6 +58,8 @@ pub fn NowPlaying() -> Element {
     rsx! {
         section {
             class: "ow-mobile-now-playing fixed inset-0 z-30 overflow-y-auto text-fg",
+            "data-closing": closing.then_some("true"),
+            "aria-hidden": closing.then_some("true"),
             style: "{DARK_TOKENS}",
             role: "region",
             "aria-label": t("player.fullscreen"),

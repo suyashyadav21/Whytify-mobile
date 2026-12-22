@@ -205,8 +205,8 @@ pub fn MobileShell() -> Element {
                         class: "flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg text-fg",
                         "aria-label": t("nav.home"),
                         onclick: move |_| remember_mobile_navigation(home_link_source.clone(), home_link_destination.clone()),
-                        Emblem { height: 22, class: "flex-none text-accent-text" }
-                        span { class: "ow-display truncate text-[17px] font-bold leading-none tracking-tight", "Whytify" }
+                        Emblem { height: 16, class: "flex-none text-accent-text" }
+                        span { class: "ow-display truncate text-lg font-extrabold leading-none tracking-tight", "Whytify" }
                     }
                     Link {
                         to: settings_link_destination.clone(),
@@ -417,6 +417,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mini_gesture_requires_a_clear_direction_and_threshold() {
+        assert_eq!(mini_gesture(2.0, -3.0), MiniGesture::Tap);
+        assert_eq!(mini_gesture(-70.0, 5.0), MiniGesture::Next);
+        assert_eq!(mini_gesture(70.0, 5.0), MiniGesture::Previous);
+        assert_eq!(mini_gesture(3.0, -70.0), MiniGesture::Expand);
+        assert_eq!(mini_gesture(-30.0, 1.0), MiniGesture::Cancel);
+        assert_eq!(mini_gesture(-60.0, -58.0), MiniGesture::Cancel);
+        assert_eq!(mini_gesture(0.0, 70.0), MiniGesture::Cancel);
+        let mut active = Some((7, 100.0, 100.0));
+        assert_eq!(
+            finish_mini_gesture(&mut active, Some(true), true, 8, 20.0, 100.0),
+            None
+        );
+        assert_eq!(
+            finish_mini_gesture(&mut active, Some(true), true, 7, 20.0, 100.0),
+            Some(MiniGesture::Next)
+        );
+        assert_eq!(
+            finish_mini_gesture(&mut active, Some(true), true, 7, 20.0, 100.0),
+            None
+        );
+        let mut moved_back = Some((7, 100.0, 100.0));
+        assert_eq!(
+            finish_mini_gesture(&mut moved_back, Some(true), true, 7, 100.0, 100.0),
+            Some(MiniGesture::Cancel)
+        );
+    }
+
+    #[test]
     fn android_back_from_settings_returns_to_more() {
         let home = Route::Home {};
         let more = Route::More {};
@@ -512,8 +541,71 @@ mod tests {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MiniGesture {
+    Tap,
+    Cancel,
+    Previous,
+    Next,
+    Expand,
+}
+
+fn mini_gesture(dx: f64, dy: f64) -> MiniGesture {
+    if dx.abs() < 10.0 && dy.abs() < 10.0 {
+        MiniGesture::Tap
+    } else if dx.abs() >= 50.0 && dx.abs() > dy.abs() * 1.25 {
+        if dx < 0.0 {
+            MiniGesture::Next
+        } else {
+            MiniGesture::Previous
+        }
+    } else if dy <= -50.0 && dy.abs() > dx.abs() * 1.25 {
+        MiniGesture::Expand
+    } else {
+        MiniGesture::Cancel
+    }
+}
+
+fn finish_mini_gesture(
+    pointer: &mut Option<(i32, f64, f64)>,
+    axis: Option<bool>,
+    moved: bool,
+    id: i32,
+    x: f64,
+    y: f64,
+) -> Option<MiniGesture> {
+    let (active, start_x, start_y) = (*pointer)?;
+    if active != id {
+        return None;
+    }
+    *pointer = None;
+    let gesture = mini_gesture(x - start_x, y - start_y);
+    if (gesture == MiniGesture::Tap && moved)
+        || (axis == Some(true) && gesture == MiniGesture::Expand)
+        || (axis == Some(false) && matches!(gesture, MiniGesture::Next | MiniGesture::Previous))
+    {
+        Some(MiniGesture::Cancel)
+    } else {
+        Some(gesture)
+    }
+}
+
 #[component]
 fn MiniPlayer() -> Element {
+    let mini_id = use_hook(|| crate::ui::next_id("mini"));
+    let drop_id = mini_id.clone();
+    use_drop(move || {
+        crate::ui::dom::apply(crate::ui::dom::Update::MiniObserve {
+            id: &drop_id,
+            watch: false,
+        })
+    });
+    let mount_id = mini_id.clone();
+    let mut pointer = use_signal(|| None::<(i32, f64, f64)>);
+    let mut offset = use_signal(|| 0.0_f64);
+    let mut suppress_click = use_signal(|| None::<std::time::Instant>);
+    let mut axis = use_signal(|| None::<bool>); // true = horizontal, false = vertical
+    let mut moved = use_signal(|| false);
     let Some(track) = ctl::current_track() else {
         return rsx! {};
     };
@@ -543,9 +635,12 @@ fn MiniPlayer() -> Element {
     let title = track.title.to_string();
     let artist = track.artists_label();
     let cover = track.cover.as_ref().map(|cover| cover.url.to_string());
+    let drag_offset = offset();
     rsx! {
         section {
+            id: "{mini_id}",
             class: "ow-mobile-mini ow-glass fixed z-20 flex items-center gap-1 rounded-xl border border-line px-2",
+            onmounted: move |_| crate::ui::dom::apply(crate::ui::dom::Update::MiniObserve { id: &mount_id, watch: true }),
             role: "region",
             "aria-label": t("player.mini"),
             div { class: "absolute inset-x-2 bottom-0 h-[2px] overflow-hidden rounded-full bg-surface-2", "aria-hidden": "true",
@@ -553,13 +648,59 @@ fn MiniPlayer() -> Element {
             }
             button {
                 r#type: "button",
-                class: "ow-mini-open flex min-w-0 min-h-12 flex-1 items-center gap-2.5 rounded-lg px-1 text-left active:scale-[0.99] transition-transform duration-(--ow-dur-press)",
+                id: "ow-mobile-mini-gesture",
+                class: "ow-mini-open flex min-w-0 min-h-12 flex-1 items-center gap-2.5 rounded-lg px-1 text-left",
                 "aria-label": format!("{}: {} — {}", t("player.fullscreen"), title, artist),
-                onclick: move |_| *crate::features::player::state::FULLSCREEN.write() = true,
-                crate::ui::CoverThumb { src: cover, size: 42u32 }
-                span { class: "min-w-0 flex-1",
-                    span { class: "block truncate text-sm font-semibold leading-tight", "{title}" }
-                    span { class: "block truncate text-xs leading-tight text-muted", "{artist}" }
+                onpointerdown: move |e| {
+                    suppress_click.set(None);
+                    axis.set(None);
+                    moved.set(false);
+                    let p = e.client_coordinates();
+                    pointer.set(Some((e.pointer_id(), p.x, p.y)));
+                    crate::ui::dom::apply(crate::ui::dom::Update::Capture { id: "ow-mobile-mini-gesture", pointer: e.pointer_id() });
+                },
+                onpointermove: move |e| {
+                    if let Some((id, x, y)) = pointer() {
+                        if id == e.pointer_id() {
+                            let p = e.client_coordinates();
+                            let dx = p.x - x;
+                            let dy = p.y - y;
+                            if dx.abs() >= 10.0 || dy.abs() >= 10.0 { moved.set(true); }
+                            if axis().is_none() {
+                                if dx.abs() >= 10.0 && dx.abs() > dy.abs() * 1.25 { axis.set(Some(true)); }
+                                else if dy.abs() >= 10.0 && dy.abs() > dx.abs() * 1.25 { axis.set(Some(false)); }
+                            }
+                            offset.set(if axis() == Some(true) { dx.clamp(-100.0, 100.0) } else { 0.0 });
+                        }
+                    }
+                },
+                onpointerup: move |e| {
+                    let mut current = pointer();
+                    let p = e.client_coordinates();
+                    if let Some(gesture) = finish_mini_gesture(&mut current, axis(), moved(), e.pointer_id(), p.x, p.y) {
+                            pointer.set(current);
+                            offset.set(0.0);
+                            if gesture != MiniGesture::Tap { suppress_click.set(Some(std::time::Instant::now())); }
+                            match gesture {
+                                MiniGesture::Next => ctl::next(),
+                                MiniGesture::Previous => ctl::previous(),
+                                MiniGesture::Expand => *crate::features::player::state::FULLSCREEN.write() = true,
+                                MiniGesture::Tap | MiniGesture::Cancel => {}
+                            }
+                    }
+                },
+                onpointercancel: move |_| { pointer.set(None); offset.set(0.0); suppress_click.set(Some(std::time::Instant::now())); },
+                onclick: move |_| {
+                    let suppressed = suppress_click().is_some_and(|at| at.elapsed().as_millis() < 500);
+                    suppress_click.set(None);
+                    if !suppressed { *crate::features::player::state::FULLSCREEN.write() = true; }
+                },
+                span { key: "{track.id}", class: "ow-mini-content flex min-w-0 w-full items-center gap-2.5", "data-dragging": pointer().is_some().to_string(), style: "--ow-mini-x:{drag_offset}px",
+                    crate::ui::CoverThumb { src: cover, size: 42u32 }
+                    span { class: "min-w-0 flex-1",
+                        span { class: "block truncate text-sm font-semibold leading-tight", "{title}" }
+                        span { class: "block truncate text-xs leading-tight text-muted", "{artist}" }
+                    }
                 }
             }
             div { class: "ow-mini-controls flex flex-none items-center gap-0.5",
@@ -578,24 +719,10 @@ fn MiniPlayer() -> Element {
                 }
                 button {
                     r#type: "button",
-                    class: "ow-mini-btn ow-mini-prev flex h-10 w-10 flex-none items-center justify-center rounded-full text-fg hover:bg-hover active:scale-95 transition-[transform,colors] duration-(--ow-dur-press)",
-                    "aria-label": t("player.previous"),
-                    onclick: move |_| ctl::previous(),
-                    Icon { name: "skip-back", size: 18 }
-                }
-                button {
-                    r#type: "button",
                     class: "ow-mini-btn ow-mini-play flex h-10 w-10 flex-none items-center justify-center rounded-full bg-accent text-on-accent active:scale-95 transition-transform duration-(--ow-dur-press)",
                     "aria-label": if playing { t("player.pause") } else { t("player.play") },
                     onclick: move |_| ctl::toggle_pause(),
                     Icon { name: if playing { "pause" } else { "play" }, size: 18, filled: true }
-                }
-                button {
-                    r#type: "button",
-                    class: "ow-mini-btn flex h-10 w-10 flex-none items-center justify-center rounded-full text-fg hover:bg-hover active:scale-95 transition-[transform,colors] duration-(--ow-dur-press)",
-                    "aria-label": t("player.next"),
-                    onclick: move |_| ctl::next(),
-                    Icon { name: "skip-forward", size: 18 }
                 }
             }
         }

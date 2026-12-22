@@ -39,6 +39,14 @@ pub(crate) enum Update<'a> {
     MenuClose {
         id: &'a str,
     },
+    EqWatch {
+        id: &'a str,
+        watch: bool,
+    },
+    MiniObserve {
+        id: &'a str,
+        watch: bool,
+    },
 }
 
 pub(crate) fn apply(update: Update<'_>) {

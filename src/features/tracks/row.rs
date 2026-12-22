@@ -24,8 +24,17 @@ pub fn columns(show_album: bool, show_extra: bool) -> &'static str {
 /// Equalizer glyph of the playing row (three bars; still while paused).
 #[component]
 pub fn Equalizer(#[props(default)] paused: bool) -> Element {
+    let id = use_hook(|| crate::ui::next_id("eq"));
+    let drop_id = id.clone();
+    use_drop(move || {
+        crate::ui::dom::apply(crate::ui::dom::Update::EqWatch {
+            id: &drop_id,
+            watch: false,
+        })
+    });
     rsx! {
-        span { class: "ow-eq", "data-paused": paused.then_some("true"), "aria-hidden": "true",
+        span { id: "{id}", class: "ow-eq", "data-paused": paused.then_some("true"), "aria-hidden": "true",
+            onmounted: move |_| crate::ui::dom::apply(crate::ui::dom::Update::EqWatch { id: &id, watch: true }),
             i {}
             i {}
             i {}

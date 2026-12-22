@@ -48,5 +48,11 @@
     case 'menu_close':
         if (typeof d.id === 'string' && window.ow) window.ow.menuClose(d.id);
         break;
+    case 'eq_watch':
+        if (typeof d.id === 'string' && typeof d.watch === 'boolean' && window.ow) window.ow.eqWatch(d.id, d.watch);
+        break;
+    case 'mini_observe':
+        if (typeof d.id === 'string' && typeof d.watch === 'boolean' && window.ow) window.ow.miniObserve(d.id, d.watch);
+        break;
     }
 })
