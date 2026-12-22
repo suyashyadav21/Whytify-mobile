@@ -946,6 +946,8 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 .ow-mobile-header {
   background: color-mix(in srgb, var(--ow-bg) 90%, transparent);
 }
+/* body uses CSS zoom for the app's font scale; compensate viewport height for that zoom. */
+.ow-mobile-shell { height: calc(100dvh / var(--ow-ui-scale, 1)); }
 .ow-mobile-main .ow-page {
   width: 100%;
   max-width: 760px;

@@ -8,11 +8,13 @@ window.ow = (function () {
   var traps = {};
   var miniObserver = null;
   var miniId = null;
+  var miniElement = null;
   function miniMeasure() {
     var main = document.getElementById('ow-main'), mini = document.querySelector('.ow-mobile-mini');
     if (!main || !mini) return;
     var overlap = Math.max(0, main.getBoundingClientRect().bottom - mini.getBoundingClientRect().top);
-    main.style.setProperty('--ow-mini-clearance', Math.ceil(overlap + 24) + 'px');
+    var zoom = parseFloat(getComputedStyle(document.body).zoom) || 1;
+    main.style.setProperty('--ow-mini-clearance', Math.ceil(overlap / zoom + 24) + 'px');
   }
   var eqNodes = new Map();
   function eqUpdate(el, visible) {
@@ -49,11 +51,14 @@ window.ow = (function () {
       if (!watch && miniId !== id) return;
       if (watch && !document.getElementById(id)) return;
       if (miniObserver) { miniObserver.disconnect(); miniObserver = null; }
+      if (miniElement) { miniElement.removeEventListener('animationend', miniMeasure); miniElement = null; }
       window.removeEventListener('resize', miniMeasure);
       var main = document.getElementById('ow-main'), mini = document.querySelector('.ow-mobile-mini');
       if (!watch) { miniId = null; if (main) main.style.removeProperty('--ow-mini-clearance'); return; }
       miniId = id;
       if (!main || !mini) return;
+      miniElement = mini;
+      mini.addEventListener('animationend', miniMeasure);
       if (typeof ResizeObserver === 'function') {
         miniObserver = new ResizeObserver(miniMeasure);
         miniObserver.observe(main); miniObserver.observe(mini);
