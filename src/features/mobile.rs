@@ -206,7 +206,7 @@ pub fn MobileShell() -> Element {
                         "aria-label": t("nav.home"),
                         onclick: move |_| remember_mobile_navigation(home_link_source.clone(), home_link_destination.clone()),
                         Emblem { height: 16, class: "flex-none text-accent-text" }
-                        span { class: "ow-display truncate text-lg font-extrabold leading-none tracking-tight", "Whytify" }
+                        span { class: "ow-display truncate py-0.5 text-lg font-extrabold leading-[1.25] tracking-tight", "Whytify" }
                     }
                     Link {
                         to: settings_link_destination.clone(),
@@ -703,7 +703,14 @@ fn MiniPlayer() -> Element {
                     suppress_click.set(None);
                     if !suppressed { *crate::features::player::state::FULLSCREEN.write() = true; }
                 },
-                span { key: "{track.id}", class: "ow-mini-content flex min-w-0 w-full items-center gap-2.5", "data-dragging": pointer().is_some().to_string(), style: "--ow-mini-x:{drag_offset}px",
+                span {
+                    key: "{track.id}",
+                    class: "ow-mini-content flex min-w-0 w-full items-center gap-2.5",
+                    "data-dragging": pointer().is_some().to_string(),
+                    style: format!(
+                        "--ow-mini-x:{drag_offset}px;opacity:{:.2}",
+                        (1.0 - (drag_offset.abs() / 220.0)).clamp(0.55, 1.0)
+                    ),
                     crate::ui::CoverThumb { src: cover, size: 42u32 }
                     span { class: "min-w-0 flex-1",
                         span { class: "block truncate text-sm font-semibold leading-tight", "{title}" }

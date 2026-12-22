@@ -100,7 +100,7 @@ pub fn NowPlaying() -> Element {
                             class: "ow-cover-glow shadow-[0_16px_48px_rgba(0,0,0,.4)]",
                         }
                     }
-                    div { class: "w-full max-w-xl",
+                    div { class: "w-[min(76vw,360px)] sm:w-[min(58vw,400px)]",
                         div { class: "mb-5 flex min-w-0 items-center gap-3",
                             div { class: "min-w-0 flex-1",
                                 h1 { class: "ow-display line-clamp-2 text-xl font-extrabold sm:text-2xl", "{title}" }
@@ -124,6 +124,7 @@ pub fn NowPlaying() -> Element {
                                 label: like_label,
                                 size: IconButtonSize::Sm,
                                 pressed: Some(liked),
+                                filled: liked,
                                 onclick: move |_| toggle_like_current(),
                             }
                             IconButton {

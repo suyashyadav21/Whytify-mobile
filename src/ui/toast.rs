@@ -6,7 +6,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use dioxus::prelude::*;
@@ -192,6 +192,21 @@ fn should_advance_timer(
     (!window_visibility_supported || window_visible) && !paused
 }
 
+/// Computes elapsed time across normal ticks and device suspend.
+/// `CLOCK_MONOTONIC` (`Instant`) pauses during Android deep sleep, whereas `SystemTime` advances.
+/// Taking the maximum handles suspend safely while falling back to monotonic time if the wall
+/// clock jumps backwards.
+fn suspend_aware_elapsed(
+    last_mono: Instant,
+    now_mono: Instant,
+    last_wall: SystemTime,
+    now_wall: SystemTime,
+) -> Duration {
+    let mono = now_mono.saturating_duration_since(last_mono);
+    let wall = now_wall.duration_since(last_wall).unwrap_or(Duration::ZERO);
+    mono.max(wall)
+}
+
 impl ToastTimer {
     fn advance(&mut self, epoch: u64, lifetime: Duration, elapsed: Duration, should_count: bool) {
         if self.epoch != epoch {
@@ -227,12 +242,12 @@ fn ToastView(item: ToastItem) -> Element {
             onfocusin: move |_| set_paused(id, true),
             onfocusout: move |_| set_paused(id, false),
             class: if cfg!(target_os = "android") {
-                "ow-toast-in pointer-events-none ow-glass flex w-[360px] max-w-full items-start gap-3 rounded-lg py-3 pl-4 pr-2"
+                "ow-toast-in pointer-events-none ow-glass flex w-full max-w-[360px] items-start gap-2 overflow-hidden rounded-lg py-3 pl-4 pr-2"
             } else {
-                "ow-toast-in pointer-events-auto ow-glass flex w-[360px] max-w-full items-start gap-3 rounded-lg py-3 pl-4 pr-2"
+                "ow-toast-in pointer-events-auto ow-glass flex w-[360px] max-w-full items-start gap-3 overflow-hidden rounded-lg py-3 pl-4 pr-2"
             },
-            Icon { name: icon, size: 20, class: "mt-0.5 {tone}" }
-            p { class: "min-w-0 flex-1 py-0.5 text-sm text-fg", "{display}" }
+            Icon { name: icon, size: 20, class: "mt-0.5 flex-none {tone}" }
+            p { class: "min-w-0 flex-1 break-words [overflow-wrap:anywhere] py-0.5 text-sm text-fg", "{display}" }
             button {
                 r#type: "button",
                 "aria-label": crate::i18n::t("common.close"),
@@ -260,11 +275,14 @@ pub fn ToastHost() -> Element {
         async move {
             let mut timers = HashMap::<u64, ToastTimer>::new();
             let mut last_tick = Instant::now();
+            let mut last_wall = SystemTime::now();
             loop {
                 tokio::time::sleep(TICK).await;
                 let now = Instant::now();
-                let elapsed = now.saturating_duration_since(last_tick);
+                let now_wall = SystemTime::now();
+                let elapsed = suspend_aware_elapsed(last_tick, now, last_wall, now_wall);
                 last_tick = now;
+                last_wall = now_wall;
                 let items: Vec<_> = TOASTS
                     .peek()
                     .items
@@ -441,5 +459,28 @@ mod tests {
         assert!(should_advance_timer(false, false, false));
         assert!(!should_advance_timer(false, false, true));
         assert!(!should_advance_timer(true, true, false));
+    }
+
+    #[test]
+    fn suspend_aware_elapsed_advances_across_sleep_and_ignores_backwards_wall_clock() {
+        let t0 = Instant::now();
+        let w0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        // Simulate 1s monotonic advance while device spent 10s suspended (wall clock +10s).
+        let elapsed = suspend_aware_elapsed(
+            t0,
+            t0 + Duration::from_secs(1),
+            w0,
+            w0 + Duration::from_secs(10),
+        );
+        assert_eq!(elapsed, Duration::from_secs(10));
+
+        // Simulate wall clock stepping backwards (NTP adjustment); fall back to monotonic.
+        let elapsed_back = suspend_aware_elapsed(
+            t0,
+            t0 + Duration::from_secs(2),
+            w0,
+            w0 - Duration::from_secs(30),
+        );
+        assert_eq!(elapsed_back, Duration::from_secs(2));
     }
 }

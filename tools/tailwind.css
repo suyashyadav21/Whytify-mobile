@@ -944,7 +944,9 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   filter: blur(10px);
 }
 .ow-mobile-header {
-  background: color-mix(in srgb, var(--ow-bg) 90%, transparent);
+  background: color-mix(in srgb, var(--ow-bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
 }
 /* body uses CSS zoom for the app's font scale; compensate viewport height for that zoom. */
 .ow-mobile-shell { height: calc(100dvh / var(--ow-ui-scale, 1)); }
@@ -1127,7 +1129,7 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 .ow-mobile-mini .ow-mini-open { touch-action: none; }
 .ow-mobile-mini .ow-mini-content {
   transform: translateX(var(--ow-mini-x, 0px));
-  transition: transform 240ms var(--ow-ease);
+  transition: transform 240ms var(--ow-ease), opacity 240ms var(--ow-ease);
 }
 .ow-mobile-mini .ow-mini-content[data-dragging="true"] { transition: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -1233,7 +1235,7 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   }
 }
 @supports not (backdrop-filter: blur(1px)) {
-  .ow-mobile-nav-bottom, .ow-mobile-mini { background: var(--ow-glass-solid); }
+  .ow-mobile-header, .ow-mobile-nav-bottom, .ow-mobile-mini { background: var(--ow-glass-solid); }
 }
 @media (min-width: 840px) {
   .ow-mobile-nav-bottom { display: none; }
@@ -1274,10 +1276,14 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   right: max(12px, env(safe-area-inset-right, 0px));
   bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 64px + 20px);
   align-items: center;
+  max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
 }
 .ow-mobile-toast-host > * {
   width: min(360px, 100%);
   max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .ow-mobile-shell .ow-mobile-main[data-has-mini-player="true"] {
   padding-bottom: var(--ow-mini-clearance, calc(64px + env(safe-area-inset-bottom, 0px) + 64px + 24px)) !important;

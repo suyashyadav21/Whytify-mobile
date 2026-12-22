@@ -93,7 +93,9 @@ pub fn PlaylistCard(
     on_play: EventHandler<()>,
 ) -> Element {
     rsx! {
-        div { class: "ow-card group relative flex min-w-0 flex-col rounded-xl p-2.5",
+        div {
+            class: "ow-card group relative flex min-w-0 cursor-pointer flex-col rounded-xl p-2.5",
+            onclick: move |_| on_open.call(()),
             div { class: "relative rounded-xl transition-shadow duration-(--ow-dur-hover) ease-ow group-hover:shadow-[0_0_0_1px_var(--ow-border-strong)] group-focus-within:shadow-[0_0_0_1px_var(--ow-border-strong)]",
                 if liked {
                     div {
@@ -109,7 +111,10 @@ pub fn PlaylistCard(
                         r#type: "button",
                         "aria-label": "{play_label}",
                         class: "ow-accent-fill ow-accent-glow-sm absolute bottom-3 right-3 z-10 flex h-12 w-12 translate-y-2 items-center justify-center rounded-full opacity-0 transition-[opacity,transform,filter] duration-(--ow-dur-hover) ease-ow hover:brightness-110 focus-visible:translate-y-0 focus-visible:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 active:scale-95",
-                        onclick: move |_| on_play.call(()),
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            on_play.call(());
+                        },
                         Icon { name: "play", size: 22, filled: true }
                     }
                 }
@@ -119,7 +124,10 @@ pub fn PlaylistCard(
                     r#type: "button",
                     class: "ow-display block w-full truncate text-left text-base font-bold text-fg outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-accent-text",
                     title: "{title}",
-                    onclick: move |_| on_open.call(()),
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        on_open.call(());
+                    },
                     "{title}"
                 }
                 p { class: "truncate text-sm text-muted", "{subtitle}" }

@@ -61,8 +61,16 @@ pub fn BrandLogo(brand: Brand, #[props(default = 44)] size: u32) -> Element {
                 }
             }
         },
-        Brand::Local => rsx! {
-            Icon { name: "folder-open", size, class: "text-[#f5b93a]" }
-        },
+        Brand::Local => {
+            let icon_size = (size * 58 / 100).max(16);
+            rsx! {
+                span {
+                    class: "flex flex-none items-center justify-center rounded-[23%] bg-[#f5b93a]/20 ring-1 ring-[#f5b93a]/35",
+                    style: "width:{size}px;height:{size}px",
+                    "aria-hidden": "true",
+                    Icon { name: "folder-open", size: icon_size, class: "text-[#f5b93a]" }
+                }
+            }
+        }
     }
 }
