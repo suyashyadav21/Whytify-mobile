@@ -158,6 +158,9 @@ pub fn Playback(settings: Arc<Settings>, on_change: EventHandler<SettingsChange>
                     on_change: move |v: String| on_change.call(SettingsChange::AudioQuality(parse_quality(&v))),
                 }
             }
+            if cfg!(target_os = "android") {
+                AndroidBatteryOptimizationRow {}
+            }
             if !cfg!(target_os = "android") {
                 Row { label: t("settings.playback.ab_loop"), help: t("settings.playback.ab_loop.help"),
                     {
@@ -184,6 +187,66 @@ pub fn Playback(settings: Arc<Settings>, on_change: EventHandler<SettingsChange>
             }
         }
         EffectsCard { settings: settings.clone(), on_change }
+    }
+}
+
+#[component]
+fn AndroidBatteryOptimizationRow() -> Element {
+    #[cfg(target_os = "android")]
+    let (mut ignoring, mut can_open) = {
+        let initial_ignoring = crate::android::is_ignoring_battery_optimizations();
+        let initial_can_open = crate::android::can_open_battery_settings();
+        (
+            use_signal(move || initial_ignoring),
+            use_signal(move || initial_can_open),
+        )
+    };
+    #[cfg(not(target_os = "android"))]
+    let (ignoring, can_open) = (use_signal(|| false), use_signal(|| false));
+
+    let status_label = if ignoring() {
+        "Unrestricted"
+    } else {
+        "Restricted (default)"
+    };
+    rsx! {
+        Row {
+            label: "Background battery access",
+            help: "Android idle restrictions can pause online track transitions when the screen is off. Allowing unrestricted background use may increase battery consumption. Local and foreground playback work without this change.",
+            div { class: "flex flex-wrap items-center gap-2",
+                span { class: "text-sm font-medium text-fg", "{status_label}" }
+                if can_open() {
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        size: ButtonSize::Sm,
+                        icon: "external-link",
+                        onclick: move |_| {
+                            #[cfg(target_os = "android")]
+                            {
+                                let _ = crate::android::open_battery_settings();
+                            }
+                        },
+                        "Battery settings"
+                    }
+                    Button {
+                        variant: ButtonVariant::Ghost,
+                        size: ButtonSize::Sm,
+                        onclick: move |_| {
+                            #[cfg(target_os = "android")]
+                            {
+                                ignoring.set(crate::android::is_ignoring_battery_optimizations());
+                                can_open.set(crate::android::can_open_battery_settings());
+                            }
+                        },
+                        "Refresh"
+                    }
+                } else {
+                    span { class: "text-xs text-muted",
+                        "This device does not expose a compatible battery settings shortcut."
+                    }
+                }
+            }
+        }
     }
 }
 

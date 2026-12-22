@@ -736,7 +736,15 @@ impl PlaybackActor {
                 });
             }
             AndroidEvent::Error { gen, message, .. } => {
-                self.state.last_media_error = Some(message);
+                let friendly = policy::friendly_playback_error(&message);
+                self.state.last_media_error = Some(friendly);
+                if gen == self.state.core.generation {
+                    if let Some(track) = self.state.current_track() {
+                        let at = self.state.position;
+                        self.on_failure(gen, &track, at, message);
+                        return;
+                    }
+                }
                 self.handle_audio_event(AudioEvent::Error { g: gen, code: 1 });
             }
             AndroidEvent::SafPicked { uri, display_name } => {
@@ -1506,17 +1514,24 @@ impl PlaybackActor {
             self.spawn_load_task(generation, track.clone(), start, true, true);
             return;
         }
+        let transient_net = policy::is_transient_network_error(&detail);
+        let friendly = policy::friendly_playback_error(&detail);
+        self.state.last_media_error = Some(friendly.clone());
         self.state.core.fail_streak += 1;
-        let skipping = step == Failure::Skip
+        // Do not rapidly skip through the queue on a shared temporary connectivity issue;
+        // pause on the current track so the user's queue position stays intact.
+        let skipping = !transient_net
+            && step == Failure::Skip
             && (!self.state.queue.upcoming().is_empty()
                 || (self.state.queue.repeat() == Repeat::All && self.state.queue.len() > 1));
-        let mut msg = format!("\"{}\": {detail}", track.title);
+        let mut msg = format!("\"{}\": {friendly}", track.title);
         if skipping {
             msg = format!("{msg} {}", t("player.skipping"));
         }
         self.emit_effect(UiEffect::ToastError(msg));
         self.state.core.loaded = false;
-        if crate::backend::provider::is_radio_id(&track.id)
+        if !transient_net
+            && crate::backend::provider::is_radio_id(&track.id)
             && record_radio_failure(track.id.as_str(), &detail)
         {
             self.state.unavailable_radio.insert(track.id.to_string());

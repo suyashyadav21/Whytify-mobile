@@ -368,6 +368,57 @@ pub fn media3_clear_next_item() {
     });
 }
 
+pub fn is_ignoring_battery_optimizations() -> bool {
+    let mut ignoring = false;
+    with_bridge(|env, cls, ctx| {
+        if let Ok(v) = env.call_static_method(
+            cls,
+            "isIgnoringBatteryOptimizations",
+            "(Landroid/content/Context;)Z",
+            &[JValue::Object(ctx)],
+        ) {
+            if let Ok(b) = v.z() {
+                ignoring = b;
+            }
+        }
+    });
+    ignoring
+}
+
+pub fn can_open_battery_settings() -> bool {
+    let mut supported = false;
+    with_bridge(|env, cls, ctx| {
+        if let Ok(v) = env.call_static_method(
+            cls,
+            "canOpenBatterySettings",
+            "(Landroid/content/Context;)Z",
+            &[JValue::Object(ctx)],
+        ) {
+            if let Ok(b) = v.z() {
+                supported = b;
+            }
+        }
+    });
+    supported
+}
+
+pub fn open_battery_settings() -> bool {
+    let mut opened = false;
+    with_bridge(|env, cls, ctx| {
+        if let Ok(v) = env.call_static_method(
+            cls,
+            "openBatterySettings",
+            "(Landroid/content/Context;)Z",
+            &[JValue::Object(ctx)],
+        ) {
+            if let Ok(b) = v.z() {
+                opened = b;
+            }
+        }
+    });
+    opened
+}
+
 pub fn pick_saf_audio() {
     with_bridge(|env, cls, ctx| {
         let _ = env.call_static_method(

@@ -26,6 +26,7 @@ gradle_dependencies = [
 "android.permission.FOREGROUND_SERVICE" = { description = "Keep audio playing in the background" }
 "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = { description = "Media playback foreground service" }
 "android.permission.WAKE_LOCK" = { description = "Prevent CPU sleep during background audio playback" }
+"android.permission.ACCESS_NETWORK_STATE" = { description = "Detect when network access returns to recover paused streams" }
 "android.permission.POST_NOTIFICATIONS" = { description = "Show playback controls notification on Android 13+" }
 "android.permission.READ_MEDIA_AUDIO" = { description = "Browse audio files on this device" }
 

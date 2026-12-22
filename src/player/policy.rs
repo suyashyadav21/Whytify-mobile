@@ -75,6 +75,58 @@ pub fn snapshot_position_ms(position_secs: f64, duration_ms: u64) -> u64 {
     }
 }
 
+/// True when a playback error looks like a transient connectivity/DNS/network interruption
+/// rather than a missing, blocked, or unsupported track. Does not claim Doze as the cause.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn is_transient_network_error(raw: &str) -> bool {
+    let s = raw.to_ascii_lowercase();
+    s.contains("error_code_io_network_connection_failed")
+        || s.contains("error_code_io_network_connection_timeout")
+        || s.contains("unknownhostexception")
+        || s.contains("unable to resolve host")
+        || s.contains("failed to lookup address")
+        || s.contains("sockettimeoutexception")
+        || s.contains("connectexception")
+        || s.contains("network is unreachable")
+        || s.contains("connection reset")
+        || s.contains("connection refused")
+        || s.contains("timed out")
+        || s.contains("timeout")
+        || s.contains("no internet")
+        || s.contains("offline")
+        || s.contains("temporarily unreachable")
+}
+
+/// Translates raw Media3, HTTP, DNS, timeout, and codec error strings into concise,
+/// user-friendly messages. Raw identifiers stay in sanitized diagnostic logs only.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn friendly_playback_error(raw: &str) -> String {
+    let s = raw.to_ascii_lowercase();
+    if is_transient_network_error(raw) {
+        "Connection interrupted. Playback paused to keep your place in the queue.".to_owned()
+    } else if s.contains("error_code_io_bad_http_status") || s.contains("source error") {
+        "This track could not be loaded from the source right now.".to_owned()
+    } else if s.contains("error_code_io_file_not_found") || s.contains("file not found") {
+        "This local file could not be found.".to_owned()
+    } else if s.contains("error_code_io_no_permission") || s.contains("permission denied") {
+        "Whytify no longer has permission to open this file.".to_owned()
+    } else if s.contains("error_code_decoder")
+        || s.contains("error_code_parsing")
+        || s.contains("unsupported")
+    {
+        "This audio format isn't supported on this device.".to_owned()
+    } else if s.contains("error_code_") || s.contains("exception:") {
+        "Couldn't play this track right now.".to_owned()
+    } else {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            "Couldn't play this track right now.".to_owned()
+        } else {
+            trimmed.to_owned()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +169,24 @@ mod tests {
         assert_eq!(snapshot_position_ms(-1.0, 200_000), 0);
         assert_eq!(snapshot_position_ms(f64::NAN, 0), 0);
         assert_eq!(snapshot_position_ms(5.0, 0), 5_000);
+    }
+
+    #[test]
+    fn transient_network_errors_are_classified_and_translated_without_raw_codes() {
+        let dns = "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED: UnknownHostException";
+        assert!(is_transient_network_error(dns));
+        let friendly_dns = friendly_playback_error(dns);
+        assert!(!friendly_dns.contains("ERROR_CODE_"));
+        assert!(!friendly_dns.contains("UnknownHostException"));
+
+        let bad_http = "ERROR_CODE_IO_BAD_HTTP_STATUS: Source error";
+        assert!(!is_transient_network_error(bad_http));
+        let friendly_http = friendly_playback_error(bad_http);
+        assert!(!friendly_http.contains("ERROR_CODE_"));
+        assert!(friendly_http.contains("source"));
+
+        let unsupported = "ERROR_CODE_DECODER_INIT_FAILED: codec unavailable";
+        assert!(!is_transient_network_error(unsupported));
+        assert!(friendly_playback_error(unsupported).contains("format"));
     }
 }

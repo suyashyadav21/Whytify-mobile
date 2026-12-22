@@ -237,8 +237,29 @@ class WhytifyMediaService : MediaSessionService() {
         }
     }
 
+    private var currentWakeMode: Int = C.WAKE_MODE_LOCAL
+
+    @OptIn(UnstableApi::class)
+    fun updateWakeMode(useNetwork: Boolean, keepAwake: Boolean = true) {
+        val target = when {
+            !keepAwake -> C.WAKE_MODE_NONE
+            useNetwork -> C.WAKE_MODE_NETWORK
+            else -> C.WAKE_MODE_LOCAL
+        }
+        if (currentWakeMode == target) return
+        currentWakeMode = target
+        try {
+            exoPlayer?.setWakeMode(target)
+        } catch (e: Exception) {
+            Log.w("WhytifyService", "setWakeMode failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    @OptIn(UnstableApi::class)
     override fun onDestroy() {
         if (BuildConfig.DEBUG) android.util.Log.i("WhytifyService", "destroyed instance=${System.identityHashCode(this)}")
+        currentWakeMode = C.WAKE_MODE_NONE
+        try { exoPlayer?.setWakeMode(C.WAKE_MODE_NONE) } catch (_: Exception) {}
         releaseEffects()
         WhytifyAudioBridge.registerService(null)
         mediaSession?.run {

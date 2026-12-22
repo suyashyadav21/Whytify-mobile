@@ -16,8 +16,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import android.view.View
+import java.io.File
+import java.security.MessageDigest
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -253,6 +257,17 @@ object WhytifyAudioBridge {
     }
 
     private val playerListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val id = mediaItem?.mediaId ?: return
+            if (nextGen > 0L && id == "whytify:$nextGen") {
+                currentGen = nextGen
+                nextGen = 0L
+                val isNet = isNetworkUri(mediaItem.localConfiguration?.uri?.toString() ?: "")
+                serviceRef.get()?.updateWakeMode(isNet, controller?.playWhenReady == true)
+                emitState()
+            }
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY && controller?.playWhenReady == true) {
                 startTicker()
@@ -265,6 +280,8 @@ object WhytifyAudioBridge {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // R7DIAG_PLAY_WHEN_READY
             android.util.Log.d("WhytifyBridge", "onPlayWhenReadyChanged gen=$currentGen pwr=$playWhenReady reason=$reason")
+            val isNet = isNetworkUri(controller?.currentMediaItem?.localConfiguration?.uri?.toString() ?: "")
+            serviceRef.get()?.updateWakeMode(isNet, playWhenReady)
             if (playWhenReady) startTicker() else stopTicker()
             emitState()
         }
@@ -278,6 +295,7 @@ object WhytifyAudioBridge {
             val c = controller ?: return
             if (c.currentMediaItem?.mediaId != "whytify:$currentGen" || c.playerError !== error) return
             stopTicker()
+            serviceRef.get()?.updateWakeMode(false, false)
             nativeOnError(currentGen, nextSequence(), error.errorCodeName + ": " + (error.message ?: "Playback error"))
         }
     }
@@ -357,23 +375,48 @@ object WhytifyAudioBridge {
         }, ContextCompat.getMainExecutor(appCtx))
     }
 
+    private fun isNetworkUri(uri: String): Boolean {
+        if (uri.isEmpty()) return false
+        val scheme = Uri.parse(uri).scheme?.lowercase() ?: return false
+        return scheme == "http" || scheme == "https"
+    }
+
+    private fun artworkCacheDir(context: Context): File {
+        return File(context.cacheDir, "whytify-art").apply { if (!exists()) mkdirs() }
+    }
+
+    private fun artworkCacheKey(url: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+        return digest.take(16).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun resolveArtworkUri(context: Context?, artworkUri: String): Uri? {
+        if (artworkUri.isEmpty()) return null
+        val parsed = Uri.parse(artworkUri)
+        val scheme = parsed.scheme ?: return null
+        if (scheme !in listOf("https", "http", "content", "android.resource")) return null
+        if (context != null && (scheme == "https" || scheme == "http")) {
+            val cached = File(artworkCacheDir(context), artworkCacheKey(artworkUri))
+            if (cached.isFile && cached.length() > 0L) {
+                return Uri.fromFile(cached)
+            }
+        }
+        return parsed
+    }
+
     private fun applyLoad(c: MediaController, load: PendingLoad) {
         if (load.gen < currentGen) return
         currentGen = load.gen
         nextGen = 0L
         recoveryLoad = load
+        serviceRef.get()?.updateWakeMode(isNetworkUri(load.uri), load.playWhenReady)
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(load.title)
             .setArtist(load.artist)
         if (load.album.isNotEmpty()) {
             metaBuilder.setAlbumTitle(load.album)
         }
-        if (load.artworkUri.isNotEmpty()) {
-            val art = Uri.parse(load.artworkUri)
-            if (art.scheme in listOf("https", "http", "content", "android.resource")) {
-                metaBuilder.setArtworkUri(art)
-            }
-        }
+        resolveArtworkUri(appContext, load.artworkUri)?.let { metaBuilder.setArtworkUri(it) }
         val metadata = metaBuilder.build()
         val item = MediaItem.Builder()
             .setMediaId("whytify:${load.gen}")
@@ -455,6 +498,7 @@ object WhytifyAudioBridge {
         mainHandler.post {
             pendingLoad = pendingLoad?.copy(playWhenReady = false)
             if (controller == null) pendingPlay = false
+            serviceRef.get()?.updateWakeMode(false, false)
             controller?.pause()
         }
     }
@@ -477,6 +521,7 @@ object WhytifyAudioBridge {
             pendingLoad = null
             recoveryLoad = null
             pendingPlay = null
+            serviceRef.get()?.updateWakeMode(false, false)
             val c = controller
             controller = null // Ignore the intentional release's disconnection callback.
             val future = controllerFuture
@@ -701,6 +746,50 @@ object WhytifyAudioBridge {
                 chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(chooser)
             }
+        }
+    }
+
+    @JvmStatic
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return try {
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun resolveBatterySettingsIntent(context: Context): Intent? {
+        val pm = context.packageManager
+        val candidates = listOf(
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ),
+        )
+        return candidates.firstOrNull { it.resolveActivity(pm) != null }
+    }
+
+    @JvmStatic
+    fun canOpenBatterySettings(context: Context): Boolean {
+        return resolveBatterySettingsIntent(context) != null
+    }
+
+    @JvmStatic
+    fun openBatterySettings(context: Context): Boolean {
+        val intent = resolveBatterySettingsIntent(context) ?: return false
+        val host = activityRef.get()
+        return try {
+            if (host != null && !host.isFinishing && !host.isDestroyed) {
+                host.startActivity(intent)
+            } else {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            }
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
