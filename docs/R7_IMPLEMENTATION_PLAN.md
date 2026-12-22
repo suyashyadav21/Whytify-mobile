@@ -148,3 +148,7 @@ One consolidated physical session on the production-signed APK (no fixed time ca
 4. **JDK / Lint Fix:** Confirm whether JDK 17 or 21 is available locally (or approve installing one) to resolve `:app:lintVitalAnalyzeRelease`.
 5. **R4/R5 Deferred Items:** Confirm keeping R4 AAC/WAV waived, R6.3 gapless deferred, and Audius/Archive/Jamendo optional during R7.6.
 6. **API 26–29 Coverage:** Confirm testing API 26–29 via Android Emulator (or mark API 26–29 runtime unverified if no emulator/device is available).
+
+## R7.3C device-driven follow-up
+
+The user accepted the installed transitional APK's data preservation and identified remaining UI defects. The implementation and root causes, local commits, host and synthetic geometry results, and outstanding Android checks are recorded in `PROJECT_STATUS.md`. Review the source before authorizing a new APK; no R7.3C APK or device test has been performed. In particular, verify real menu placement and Back dismissal, swipe dispatch and cancellation, large-font clearance, artwork/indicator motion, and background/screen-off behavior on the device. Preserve the R7.5A transaction and PlaybackActor safeguards.
