@@ -21,7 +21,12 @@ import android.provider.Settings
 import android.util.Log
 import android.view.View
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -390,16 +395,83 @@ object WhytifyAudioBridge {
         return digest.take(16).joinToString("") { "%02x".format(it) }
     }
 
+    private val artworkExecutor = ThreadPoolExecutor(
+        1, 1, 10L, TimeUnit.SECONDS,
+        ArrayBlockingQueue<Runnable>(8),
+        ThreadPoolExecutor.DiscardOldestPolicy(),
+    ).apply { allowCoreThreadTimeOut(true) }
+
+    private fun pruneArtworkCache(dir: File, maxFiles: Int = 48) {
+        val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
+        if (files.size <= maxFiles) return
+        files.sortedBy { it.lastModified() }.take(files.size - maxFiles).forEach { it.delete() }
+    }
+
+    private fun prefetchArtwork(context: Context, artworkUri: String) {
+        val parsed = Uri.parse(artworkUri)
+        if (parsed.scheme?.lowercase() != "https") return
+        val dir = artworkCacheDir(context)
+        val target = File(dir, artworkCacheKey(artworkUri))
+        if (target.isFile && target.length() > 0L) {
+            target.setLastModified(System.currentTimeMillis())
+            return
+        }
+        artworkExecutor.execute {
+            val tmp = File(dir, "${target.name}.tmp")
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(artworkUri).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    instanceFollowRedirects = true
+                    useCaches = true
+                }
+                val code = conn.responseCode
+                val contentType = conn.contentType?.lowercase() ?: ""
+                if (code !in 200..299 || !contentType.startsWith("image/")) return@execute
+                val maxBytes = 512 * 1024
+                var total = 0
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            total += n
+                            if (total > maxBytes) {
+                                tmp.delete()
+                                return@execute
+                            }
+                            out.write(buf, 0, n)
+                        }
+                    }
+                }
+                if (total > 0) {
+                    tmp.renameTo(target)
+                    pruneArtworkCache(dir)
+                } else {
+                    tmp.delete()
+                }
+            } catch (_: Exception) {
+                tmp.delete()
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
+            }
+        }
+    }
+
     private fun resolveArtworkUri(context: Context?, artworkUri: String): Uri? {
         if (artworkUri.isEmpty()) return null
         val parsed = Uri.parse(artworkUri)
         val scheme = parsed.scheme ?: return null
         if (scheme !in listOf("https", "http", "content", "android.resource")) return null
-        if (context != null && (scheme == "https" || scheme == "http")) {
+        if (context != null && scheme.lowercase() == "https") {
             val cached = File(artworkCacheDir(context), artworkCacheKey(artworkUri))
             if (cached.isFile && cached.length() > 0L) {
+                cached.setLastModified(System.currentTimeMillis())
                 return Uri.fromFile(cached)
             }
+            prefetchArtwork(context, artworkUri)
         }
         return parsed
     }
