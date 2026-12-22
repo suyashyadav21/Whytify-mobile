@@ -85,6 +85,7 @@ fn SelectionBar(
     count: usize,
     total: usize,
     removable: bool,
+    #[props(default)] leading: Option<Element>,
     on_toggle: EventHandler<()>,
     on_all: EventHandler<()>,
     on_queue: EventHandler<()>,
@@ -95,6 +96,7 @@ fn SelectionBar(
     if !selecting {
         return rsx! {
             div { class: "mb-2 flex justify-end",
+                {leading}
                 Button { variant: ButtonVariant::Ghost, size: ButtonSize::Sm, icon: "check", onclick: move |_| on_toggle.call(()), {t("bulk.select")} }
             }
         };
@@ -107,6 +109,7 @@ fn SelectionBar(
     };
     rsx! {
         div { class: "ow-panel sticky top-2 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2", role: "toolbar", "aria-label": t("bulk.toolbar"),
+            {leading}
             span { class: "mr-1 text-sm font-semibold text-fg", role: "status", {t_count("bulk.count", count)} }
             Button { variant: ButtonVariant::Ghost, size: ButtonSize::Sm, onclick: move |_| on_all.call(()), "{all_label}" }
             div { class: "ml-auto flex flex-wrap items-center gap-2",
@@ -146,6 +149,8 @@ pub fn TrackList(
     /// Offer a sort menu above the list (display only; dragging to reorder pauses while sorted).
     #[props(default)]
     sortable: bool,
+    #[props(default)] toolbar_leading: Option<Element>,
+    #[props(default)] selection_leading: Option<Element>,
     /// Show source pills for every provider (including YouTube Music, used in search results).
     #[props(default)]
     show_all_sources: bool,
@@ -290,8 +295,11 @@ pub fn TrackList(
         .collect();
     let (queue_set, playlist_set, download_set) = (picked.clone(), picked.clone(), picked.clone());
     rsx! {
-        if sortable && len > 1 {
-            div { class: "mb-2 flex justify-end",
+        if toolbar_leading.is_some() || (sortable && len > 1) {
+            div { class: "mb-2 flex flex-wrap items-center gap-2",
+                {toolbar_leading}
+                if sortable && len > 1 {
+                div { class: "ml-auto",
                 SortControl {
                     value: sort(),
                     on_change: move |s| {
@@ -299,6 +307,8 @@ pub fn TrackList(
                         selected.write().clear();
                         sort.set(s);
                     },
+                }
+                }
                 }
             }
         }
@@ -308,6 +318,7 @@ pub fn TrackList(
                 count: picked.len(),
                 total: len,
                 removable,
+                leading: selection_leading,
                 on_toggle: move |_| {
                     let on = !selecting();
                     selecting.set(on);

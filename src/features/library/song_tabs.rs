@@ -90,6 +90,24 @@ pub fn LocalTab() -> Element {
         local_groups(&lib, &files, view().as_str())
     };
     let android = cfg!(target_os = "android");
+    let songs_toolbar = if android && view() == "songs" && !files.is_empty() {
+        let a = files.clone();
+        let b = files.clone();
+        Some(rsx! {
+            GradientPlayButton { size: PlaySize::Md, label: t("common.play"), onclick: move |_| play_all(&a) }
+            Button { size: ButtonSize::Sm, variant: ButtonVariant::Secondary, icon: "shuffle", onclick: move |_| shuffle_all(&b), {t("common.shuffle")} }
+        })
+    } else {
+        None
+    };
+    let songs_refresh = if android && view() == "songs" && files.len() > 1 {
+        let refresh = files.clone();
+        Some(rsx! {
+            crate::ui::IconButton { icon: "refresh-cw", label: t("library.local.refresh"), size: crate::ui::IconButtonSize::Sm, class: "ow-row-icon-btn", disabled: scanning, onclick: move |_| refresh_local_tags(refresh.clone()) }
+        })
+    } else {
+        None
+    };
     rsx! {
         div { class: "mb-3 flex flex-nowrap items-center gap-1 overflow-x-auto rounded-lg border border-line bg-surface p-1", role: "toolbar", "aria-label": crate::features::library::local_tab_label(),
             for (key , label) in [
@@ -108,7 +126,7 @@ pub fn LocalTab() -> Element {
             }
         }
         if android {
-            if !files.is_empty() {
+            if !files.is_empty() && (view() != "songs" || files.len() == 1) {
                 div { class: "mb-3 flex items-center gap-2", role: "toolbar", "aria-label": crate::features::library::local_tab_label(),
                     GradientPlayButton { size: PlaySize::Md, label: t("common.play"), onclick: move |_| play_all(&play_files) }
                     Button {
@@ -171,6 +189,8 @@ pub fn LocalTab() -> Element {
         if view() == "songs" {
             TrackList {
                 sortable: true,
+                toolbar_leading: if files.len() > 1 { songs_toolbar } else { None },
+                selection_leading: songs_refresh,
                 tracks: shown_tracks.unwrap_or_default(),
                 show_album: false,
                 label: crate::features::library::local_tab_label(),
