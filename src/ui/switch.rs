@@ -20,11 +20,7 @@ pub fn Switch(
     } else {
         "bg-press"
     };
-    let thumb = if checked {
-        "translate-x-5 bg-[#fff]"
-    } else {
-        "translate-x-0.5 bg-fg"
-    };
+    let thumb = if checked { "bg-[#fff]" } else { "bg-fg" };
     rsx! {
         button {
             id,

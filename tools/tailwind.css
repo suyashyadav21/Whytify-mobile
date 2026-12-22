@@ -1032,6 +1032,10 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   min-width: 48px;
   min-height: 48px;
 }
+/* A single transform moves the thumb: combining it with Tailwind's translate property
+   would apply both translations in modern WebViews. */
+.ow-switch[aria-checked="false"] .ow-switch-thumb { transform: translateX(3px); }
+.ow-switch[aria-checked="true"] .ow-switch-thumb { transform: translateX(23px); }
 /* Shared mobile toggle switch: elongated pill track + circular thumb + invisible 48dp hit area. */
 .ow-mobile-shell .ow-switch {
   width: 46px;
@@ -1098,6 +1102,9 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 .ow-mobile-shell .ow-mobile-settings .ow-card-glass > .flex > div:first-child {
   min-width: 0;
   flex: 1 1 160px;
+}
+.ow-mobile-shell .ow-mobile-settings .ow-card-glass > .flex.flex-col > div:first-child {
+  flex: 0 1 auto;
 }
 .ow-mobile-shell .ow-mobile-settings .ow-card-glass > .flex > div:last-child {
   max-width: 100%;
