@@ -103,9 +103,9 @@ pub fn PlayerRoot() -> Element {
                         snap.diagnostic_revision;
                 }
             }
-            while {
+            loop {
                 let foreground = SNAPSHOT_FOREGROUND.load(std::sync::atomic::Ordering::Acquire);
-                if !foreground {
+                let should_apply = if !foreground {
                     match rx.changed().await {
                         Ok(()) => true,
                         Err(_) => {
@@ -157,12 +157,14 @@ pub fn PlayerRoot() -> Element {
                                 }
                                 #[cfg(not(feature = "lifecycle-diagnostics"))]
                                 controller::apply_snapshot(&latest);
-                                continue;
+                                false
                             }
                         }
                     }
+                };
+                if !should_apply {
+                    continue;
                 }
-            } {
                 let snap = rx.borrow_and_update().clone();
                 #[cfg(feature = "lifecycle-diagnostics")]
                 let diagnostic_changed = snap.diagnostic_revision != diagnostic_last;
@@ -178,8 +180,6 @@ pub fn PlayerRoot() -> Element {
                     *crate::lifecycle_diagnostics::RENDER_REVISION.write() = diagnostic_last;
                 }
             }
-            #[cfg(feature = "lifecycle-diagnostics")]
-            crate::lifecycle_diagnostics::event("consumer_channel_closed", 0, 0);
         });
         use_future(|| async {
             let effects_rx = crate::player::runtime::android_runtime().effects_rx();
