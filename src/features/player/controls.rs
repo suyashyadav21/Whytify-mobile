@@ -114,7 +114,7 @@ pub fn SeekRow(#[props(default)] class: String) -> Element {
     };
     rsx! {
         div { class: "flex w-full items-center gap-3 {class}",
-            span { class: "w-10 flex-none text-right text-xs tabular-nums text-muted", "{elapsed}" }
+            span { class: "min-w-[2.5rem] flex-none text-left text-xs tabular-nums text-muted", "{elapsed}" }
             Slider {
                 value: shown,
                 max,
@@ -126,7 +126,7 @@ pub fn SeekRow(#[props(default)] class: String) -> Element {
                 class: "h-7!",
                 on_commit: ctl::seek_to,
             }
-            span { class: "w-10 flex-none text-xs tabular-nums text-muted", "{total}" }
+            span { class: "min-w-[2.5rem] flex-none text-right text-xs tabular-nums text-muted", "{total}" }
         }
     }
 }

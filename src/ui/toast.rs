@@ -53,17 +53,34 @@ pub struct ToastQueue {
     next_epoch: u64,
 }
 
+/// Normalizes a toast message for deduplication so `"\"Track\": <error>"` and `"<error>"`
+/// collapse into a single notification category instead of stacking duplicates.
+fn notice_dedup_key(text: &str) -> &str {
+    let trimmed = text.trim();
+    if trimmed.starts_with('"') {
+        if let Some(idx) = trimmed.find("\": ") {
+            let body = trimmed[idx + 3..].trim();
+            if !body.is_empty() {
+                return body;
+            }
+        }
+    }
+    trimmed
+}
+
 impl ToastQueue {
     pub fn push(&mut self, kind: ToastKind, text: impl Into<String>) {
         let text = text.into();
+        let key = notice_dedup_key(&text);
         self.next_epoch = self.next_epoch.wrapping_add(1).max(1);
         let epoch = self.next_epoch;
         let ttl_ms = lifetime(kind).map(|d| d.as_millis() as u64);
         if let Some(existing) = self
             .items
             .iter_mut()
-            .find(|item| item.kind == kind && item.text == text)
+            .find(|item| item.kind == kind && notice_dedup_key(&item.text) == key)
         {
+            existing.text = text;
             existing.count += 1;
             existing.epoch = epoch;
             existing.remaining_ms = ttl_ms;
@@ -459,6 +476,19 @@ mod tests {
         assert!(should_advance_timer(false, false, false));
         assert!(!should_advance_timer(false, false, true));
         assert!(!should_advance_timer(true, true, false));
+    }
+
+    #[test]
+    fn duplicate_notice_merges_track_prefixed_and_plain_error_categories() {
+        let mut queue = ToastQueue::default();
+        queue.push(
+            ToastKind::Error,
+            "\"National Treasures\": Could not reach the internet.",
+        );
+        queue.push(ToastKind::Error, "Could not reach the internet.");
+        assert_eq!(queue.items.len(), 1);
+        assert_eq!(queue.items[0].count, 2);
+        assert_eq!(queue.items[0].remaining_ms, Some(6_000));
     }
 
     #[test]

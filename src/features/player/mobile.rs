@@ -9,7 +9,7 @@ use super::state::{
 use crate::i18n::t;
 use crate::player::controller as ctl;
 use crate::player::state::Status;
-use crate::ui::{Banner, BannerKind, Cover, CoverShape, IconButton, IconButtonSize};
+use crate::ui::{Cover, CoverShape, IconButton, IconButtonSize};
 
 const DARK_TOKENS: &str = "--ow-text:#f2f2f2;--ow-muted:#d0d0d0;--ow-bg:#121212;--ow-surface:#1c1c1e;--ow-surface-2:rgba(255,255,255,.12);--ow-border:rgba(255,255,255,.18);--ow-hover:rgba(255,255,255,.12);--ow-press:rgba(255,255,255,.18);--ow-accent-text:var(--ow-at-d);--ow-glass:rgba(26,24,36,.86);color-scheme:dark";
 
@@ -49,10 +49,6 @@ pub fn NowPlaying() -> Element {
     let cover = track.cover.as_ref().map(|cover| cover.url.to_string());
     let hi_res_cover = cover.as_deref().map(crate::backend::high_res_cover_url);
     let status = *ctl::STATUS.read();
-    #[cfg(target_os = "android")]
-    let error = crate::player::engine::LAST_MEDIA_ERROR.read().clone();
-    #[cfg(not(target_os = "android"))]
-    let error: Option<String> = None;
     let queue_open = DRAWER.read().is_some_and(|tab| tab == DrawerTab::Queue);
 
     rsx! {
@@ -148,9 +144,6 @@ pub fn NowPlaying() -> Element {
                         }
                         if status == Status::Loading || status == Status::Buffering {
                             p { class: "mt-2 text-center text-sm text-muted", "Loading audio…" }
-                        }
-                        if let Some(err) = error {
-                            div { class: "mt-3", Banner { kind: BannerKind::Error, "{err}" } }
                         }
                     }
                 }

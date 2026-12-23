@@ -1284,6 +1284,23 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   box-sizing: border-box;
   overflow: hidden;
   overflow-wrap: anywhere;
+  background: var(--ow-glass-solid);
+  border: 1px solid var(--ow-border-strong);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .28);
+}
+:root:has(.ow-mobile-now-playing) .ow-mobile-toast-host {
+  bottom: max(18px, env(safe-area-inset-bottom, 0px));
+}
+:root:has(.ow-mobile-now-playing) .ow-mobile-toast-host > * {
+  background: rgba(24, 24, 28, 0.96);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f2f2f2;
+}
+:root:has(.ow-mobile-now-playing) .ow-mobile-toast-host > * p {
+  color: #f2f2f2;
+}
+:root:has(.ow-mobile-now-playing) .ow-mobile-toast-host > * button {
+  color: #d4d4d8;
 }
 .ow-mobile-shell .ow-mobile-main[data-has-mini-player="true"] {
   padding-bottom: var(--ow-mini-clearance, calc(64px + env(safe-area-inset-bottom, 0px) + 64px + 24px)) !important;
