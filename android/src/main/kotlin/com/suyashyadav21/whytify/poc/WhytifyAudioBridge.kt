@@ -6,9 +6,11 @@ import android.os.Bundle
 import java.lang.ref.WeakReference
 import org.json.JSONObject
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -61,6 +63,7 @@ object WhytifyAudioBridge {
     private var activityRef = WeakReference<Activity>(null)
     private var lifecycleRegistered = false
     private var networkCallbackRegistered = false
+    private var idleReceiverRegistered = false
     @Volatile private var pendingOpenNowPlaying = false
     @Volatile private var bridgeConnected = false
     private var recoveryLoad: PendingLoad? = null
@@ -107,19 +110,46 @@ object WhytifyAudioBridge {
     }
 
     private fun registerNetworkCallback(context: Context) {
-        if (networkCallbackRegistered) return
-        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        try {
-            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    mainHandler.post {
-                        if (bridgeConnected) nativeOnTransport(6)
+        val appCtx = context.applicationContext
+        if (!networkCallbackRegistered) {
+            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm != null) {
+                try {
+                    cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            mainHandler.post {
+                                if (bridgeConnected) nativeOnTransport(6)
+                            }
+                        }
+                    })
+                    networkCallbackRegistered = true
+                } catch (_: Exception) {
+                    // Best-effort event-driven recovery hook; never crashes or polls.
+                }
+            }
+        }
+        if (!idleReceiverRegistered) {
+            try {
+                val filter = IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context?, intent: Intent?) {
+                        val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+                        if (!pm.isDeviceIdleMode) {
+                            mainHandler.post {
+                                if (bridgeConnected) nativeOnTransport(6)
+                            }
+                        }
                     }
                 }
-            })
-            networkCallbackRegistered = true
-        } catch (_: Exception) {
-            // Best-effort event-driven recovery hook; never crashes or polls.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    appCtx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    appCtx.registerReceiver(receiver, filter)
+                }
+                idleReceiverRegistered = true
+            } catch (_: Exception) {
+                // Best-effort Doze-exit listener; Activity resume remains as fallback.
+            }
         }
     }
 
@@ -144,6 +174,7 @@ object WhytifyAudioBridge {
                 appearance.values.toList().forEach { payload -> applyDom(activity, payload) }
                 ensureController(app)
                 emitState()
+                if (bridgeConnected) nativeOnTransport(6)
             }
             override fun onActivityDestroyed(activity: Activity) {
                 // R7DIAG_DESTROY
