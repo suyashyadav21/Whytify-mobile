@@ -751,6 +751,12 @@ impl PlaybackActor {
                                 gen,
                                 next_track.id.as_str(),
                             ) {
+                                #[cfg(feature = "lifecycle-diagnostics")]
+                                crate::lifecycle_diagnostics::event(
+                                    "native_transition_consumed",
+                                    self.snapshot_tx.borrow().diagnostic_revision,
+                                    gen,
+                                );
                                 self.mark_current_podcast_ended();
                                 self.emit_effect(UiEffect::NotifyEndpointSynced);
                                 self.prepare_next_in_flight_for = None;
@@ -861,6 +867,12 @@ impl PlaybackActor {
                             && self.state.status == Status::Paused
                             && self.state.current_track().is_some_and(|t| t.id == track.id)
                         {
+                            #[cfg(feature = "lifecycle-diagnostics")]
+                            crate::lifecycle_diagnostics::event(
+                                "network_recovery_attempt",
+                                self.snapshot_tx.borrow().diagnostic_revision,
+                                gen,
+                            );
                             self.state.core.retried = true;
                             self.spawn_load_task(gen, track, at, true, true);
                         }
@@ -2957,6 +2969,74 @@ mod tests {
     }
 
     #[test]
+    fn consecutive_prepared_transitions_never_reload_or_double_advance() {
+        let (dir, stores) = temp_stores("lookahead_consecutive");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![
+                test_track("c1", 30_000),
+                test_track("c2", 30_000),
+                test_track("c3", 30_000),
+                test_track("c4", 30_000),
+            ],
+            start: 0,
+        });
+        wait_for_loads(&backend, 1);
+
+        let mut seq = 0u64;
+        let mut active_gen = 1u64;
+        for expected_idx in 1usize..=3 {
+            seq += 1;
+            channel.emit(AndroidEvent::State {
+                gen: active_gen,
+                sequence: seq,
+                state: 2,
+                duration_ms: 30_000,
+            });
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while backend.next_items.lock().unwrap().len() < expected_idx
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let staged = backend.next_items.lock().unwrap().clone();
+            assert_eq!(staged.len(), expected_idx);
+            let next_gen = staged[expected_idx - 1].1;
+            assert!(next_gen > active_gen);
+            assert!(staged[expected_idx - 1]
+                .2
+                .contains(&format!("c{}", expected_idx + 1)));
+
+            seq += 1;
+            channel.emit(AndroidEvent::State {
+                gen: next_gen,
+                sequence: seq,
+                state: 2,
+                duration_ms: 30_000,
+            });
+            let deadline2 = std::time::Instant::now() + Duration::from_secs(2);
+            let mut snap = sync_snapshot(&handle);
+            while snap.queue.current_index() != Some(expected_idx)
+                && std::time::Instant::now() < deadline2
+            {
+                std::thread::sleep(Duration::from_millis(10));
+                snap = sync_snapshot(&handle);
+            }
+            assert_eq!(snap.queue.current_index(), Some(expected_idx));
+            assert_eq!(backend.loads().len(), 1);
+            active_gen = next_gen;
+        }
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn transient_network_pause_recovers_once_and_explicit_pause_cancels_recovery() {
         let (dir, stores) = temp_stores("net_recovery");
         let backend = Arc::new(MockBackend::default());
@@ -2984,7 +3064,12 @@ mod tests {
             sequence: 2,
             message: "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED: UnknownHostException".into(),
         });
-        let snap = sync_snapshot(&handle);
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut snap = sync_snapshot(&handle);
+        while snap.status != Status::Paused && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            snap = sync_snapshot(&handle);
+        }
         assert_eq!(snap.status, Status::Paused);
         assert_eq!(snap.queue.current_index(), Some(0));
 

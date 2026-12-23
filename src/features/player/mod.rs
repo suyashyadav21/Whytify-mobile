@@ -79,7 +79,53 @@ pub fn PlayerRoot() -> Element {
                         snap.diagnostic_revision;
                 }
             }
-            while rx.changed().await.is_ok() {
+            while {
+                match tokio::time::timeout(std::time::Duration::from_millis(1000), rx.changed())
+                    .await
+                {
+                    Ok(Ok(())) => true,
+                    Ok(Err(_)) => {
+                        #[cfg(feature = "lifecycle-diagnostics")]
+                        crate::lifecycle_diagnostics::event("snapshot_consumer_rearmed", 0, 0);
+                        rx = crate::player::runtime::android_runtime().subscribe_snapshots();
+                        true
+                    }
+                    Err(_) => {
+                        // Guard against lost EventLoopProxy wakeups on Android across background/resume.
+                        if rx.has_changed().unwrap_or(false) {
+                            #[cfg(feature = "lifecycle-diagnostics")]
+                            crate::lifecycle_diagnostics::event(
+                                "snapshot_reconcile",
+                                rx.borrow().diagnostic_revision,
+                                0,
+                            );
+                            true
+                        } else {
+                            let latest = crate::player::runtime::android_runtime().snapshot();
+                            #[cfg(feature = "lifecycle-diagnostics")]
+                            if latest.diagnostic_revision != diagnostic_last {
+                                crate::lifecycle_diagnostics::event(
+                                    "snapshot_reconcile",
+                                    latest.diagnostic_revision,
+                                    0,
+                                );
+                                diagnostic_last = latest.diagnostic_revision;
+                                controller::apply_snapshot(&latest);
+                                crate::lifecycle_diagnostics::event(
+                                    "signals_applied",
+                                    diagnostic_last,
+                                    0,
+                                );
+                                *crate::lifecycle_diagnostics::RENDER_REVISION.write() =
+                                    diagnostic_last;
+                            }
+                            #[cfg(not(feature = "lifecycle-diagnostics"))]
+                            controller::apply_snapshot(&latest);
+                            continue;
+                        }
+                    }
+                }
+            } {
                 let snap = rx.borrow_and_update().clone();
                 #[cfg(feature = "lifecycle-diagnostics")]
                 let diagnostic_changed = snap.diagnostic_revision != diagnostic_last;
