@@ -195,6 +195,7 @@ pub enum UiEffect {
     Toast(String),
     ToastError(String),
     OpenNowPlaying,
+    ReconcileSnapshot,
     RestoreTransientPreset,
     ApplyTransientPreset(PlaylistFxPreset),
     ApplyTransientSpeed(f64),

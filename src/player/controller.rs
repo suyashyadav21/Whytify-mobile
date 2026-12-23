@@ -195,6 +195,10 @@ pub async fn apply_ui_effect(effect: UiEffect) {
                 *crate::features::player::state::FULLSCREEN.write() = true;
             }
         }
+        UiEffect::ReconcileSnapshot => {
+            crate::features::player::set_snapshot_foreground(true);
+            crate::features::player::reconcile_latest_snapshot();
+        }
         UiEffect::RestoreTransientPreset => super::effects::restore_transient_preset(),
         UiEffect::ApplyTransientPreset(p) => super::effects::apply_transient_preset(&p),
         UiEffect::ApplyTransientSpeed(sp) => super::effects::apply_transient_speed(sp),

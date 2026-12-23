@@ -857,11 +857,16 @@ impl PlaybackActor {
                     self.paused_for_network_recovery = None;
                     self.toggle_pause_from(PauseSource::Ui);
                 }
-                4 => self.save_before_exit(),
+                4 => {
+                    #[cfg(target_os = "android")]
+                    crate::features::player::set_snapshot_foreground(false);
+                    self.save_before_exit();
+                }
                 5 if self.state.current_track().is_some() => {
                     self.emit_effect(UiEffect::OpenNowPlaying);
                 }
                 6 => {
+                    self.emit_effect(UiEffect::ReconcileSnapshot);
                     if let Some((gen, track, at)) = self.paused_for_network_recovery.take() {
                         if gen == self.state.core.generation
                             && self.state.status == Status::Paused

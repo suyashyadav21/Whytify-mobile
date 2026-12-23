@@ -32,6 +32,30 @@ use crate::player::{controller, engine, media_keys, session};
 
 /// Starts the audio bridge, restores the last session, connects media keys and renders every
 /// player surface.
+#[cfg(target_os = "android")]
+static SNAPSHOT_FOREGROUND: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+/// Independently reconcile the latest authoritative actor snapshot on the Dioxus UI thread,
+/// without depending on the `watch::Receiver::changed()` future waking up.
+#[cfg(target_os = "android")]
+pub fn reconcile_latest_snapshot() {
+    let snap = crate::player::runtime::android_runtime().snapshot();
+    #[cfg(feature = "lifecycle-diagnostics")]
+    crate::lifecycle_diagnostics::event("snapshot_reconcile", snap.diagnostic_revision, 0);
+    controller::apply_snapshot(&snap);
+    #[cfg(feature = "lifecycle-diagnostics")]
+    {
+        crate::lifecycle_diagnostics::event("signals_applied", snap.diagnostic_revision, 0);
+        *crate::lifecycle_diagnostics::RENDER_REVISION.write() = snap.diagnostic_revision;
+    }
+}
+
+#[cfg(target_os = "android")]
+pub fn set_snapshot_foreground(foreground: bool) {
+    SNAPSHOT_FOREGROUND.store(foreground, std::sync::atomic::Ordering::Release);
+}
+
 #[component]
 pub fn PlayerRoot() -> Element {
     #[cfg(not(target_os = "android"))]
@@ -80,48 +104,61 @@ pub fn PlayerRoot() -> Element {
                 }
             }
             while {
-                match tokio::time::timeout(std::time::Duration::from_millis(1000), rx.changed())
-                    .await
-                {
-                    Ok(Ok(())) => true,
-                    Ok(Err(_)) => {
-                        #[cfg(feature = "lifecycle-diagnostics")]
-                        crate::lifecycle_diagnostics::event("snapshot_consumer_rearmed", 0, 0);
-                        rx = crate::player::runtime::android_runtime().subscribe_snapshots();
-                        true
-                    }
-                    Err(_) => {
-                        // Guard against lost EventLoopProxy wakeups on Android across background/resume.
-                        if rx.has_changed().unwrap_or(false) {
+                let foreground = SNAPSHOT_FOREGROUND.load(std::sync::atomic::Ordering::Acquire);
+                if !foreground {
+                    match rx.changed().await {
+                        Ok(()) => true,
+                        Err(_) => {
                             #[cfg(feature = "lifecycle-diagnostics")]
-                            crate::lifecycle_diagnostics::event(
-                                "snapshot_reconcile",
-                                rx.borrow().diagnostic_revision,
-                                0,
-                            );
+                            crate::lifecycle_diagnostics::event("snapshot_consumer_rearmed", 0, 0);
+                            rx = crate::player::runtime::android_runtime().subscribe_snapshots();
                             true
-                        } else {
-                            let latest = crate::player::runtime::android_runtime().snapshot();
+                        }
+                    }
+                } else {
+                    match tokio::time::timeout(std::time::Duration::from_millis(1000), rx.changed())
+                        .await
+                    {
+                        Ok(Ok(())) => true,
+                        Ok(Err(_)) => {
                             #[cfg(feature = "lifecycle-diagnostics")]
-                            if latest.diagnostic_revision != diagnostic_last {
+                            crate::lifecycle_diagnostics::event("snapshot_consumer_rearmed", 0, 0);
+                            rx = crate::player::runtime::android_runtime().subscribe_snapshots();
+                            true
+                        }
+                        Err(_) => {
+                            // Guard against lost EventLoopProxy wakeups while foregrounded.
+                            if rx.has_changed().unwrap_or(false) {
+                                #[cfg(feature = "lifecycle-diagnostics")]
                                 crate::lifecycle_diagnostics::event(
                                     "snapshot_reconcile",
-                                    latest.diagnostic_revision,
+                                    rx.borrow().diagnostic_revision,
                                     0,
                                 );
-                                diagnostic_last = latest.diagnostic_revision;
+                                true
+                            } else {
+                                let latest = crate::player::runtime::android_runtime().snapshot();
+                                #[cfg(feature = "lifecycle-diagnostics")]
+                                if latest.diagnostic_revision != diagnostic_last {
+                                    crate::lifecycle_diagnostics::event(
+                                        "snapshot_reconcile",
+                                        latest.diagnostic_revision,
+                                        0,
+                                    );
+                                    diagnostic_last = latest.diagnostic_revision;
+                                    controller::apply_snapshot(&latest);
+                                    crate::lifecycle_diagnostics::event(
+                                        "signals_applied",
+                                        diagnostic_last,
+                                        0,
+                                    );
+                                    *crate::lifecycle_diagnostics::RENDER_REVISION.write() =
+                                        diagnostic_last;
+                                }
+                                #[cfg(not(feature = "lifecycle-diagnostics"))]
                                 controller::apply_snapshot(&latest);
-                                crate::lifecycle_diagnostics::event(
-                                    "signals_applied",
-                                    diagnostic_last,
-                                    0,
-                                );
-                                *crate::lifecycle_diagnostics::RENDER_REVISION.write() =
-                                    diagnostic_last;
+                                continue;
                             }
-                            #[cfg(not(feature = "lifecycle-diagnostics"))]
-                            controller::apply_snapshot(&latest);
-                            continue;
                         }
                     }
                 }

@@ -686,6 +686,8 @@ fn MiniPlayer() -> Element {
                                     #[cfg(feature = "lifecycle-diagnostics")]
                                     crate::lifecycle_diagnostics::event("ui_mini_next", *crate::lifecycle_diagnostics::RENDER_REVISION.peek(), 0);
                                     ctl::next();
+                                    #[cfg(target_os = "android")]
+                                    crate::features::player::reconcile_latest_snapshot();
                                 }
                                 MiniGesture::Previous => {
                                     #[cfg(feature = "lifecycle-diagnostics")]
@@ -740,6 +742,8 @@ fn MiniPlayer() -> Element {
                         #[cfg(feature = "lifecycle-diagnostics")]
                         crate::lifecycle_diagnostics::event("ui_mini_toggle", *crate::lifecycle_diagnostics::RENDER_REVISION.peek(), 0);
                         ctl::toggle_pause();
+                        #[cfg(target_os = "android")]
+                        crate::features::player::reconcile_latest_snapshot();
                     },
                     Icon { name: if playing { "pause" } else { "play" }, size: 18, filled: true }
                 }
