@@ -573,6 +573,8 @@ impl WebviewInstance {
     }
 
     pub fn poll_vdom(&mut self) {
+        #[cfg(target_os = "android")]
+        crate::edits::host_diag("poll_enter", 0, 0);
         let mut cx = std::task::Context::from_waker(&self.waker);
 
         // Continuously poll the virtualdom until it's pending

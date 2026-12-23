@@ -46,27 +46,398 @@ extern "C" {
     ) -> std::ffi::c_int;
 }
 
-#[cfg(target_os = "android")]
-pub(crate) fn host_diag(event: &str, a: u64, b: u64) {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    const LIMIT: u64 = 512;
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let n = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
-    if n > LIMIT {
-        return;
-    }
-    let gen = tao::platform::android::prelude::activity_generation();
-    let msg = format!("seq={n} gen={gen} kind={event} a={a} b={b}");
-    if let Ok(cmsg) = std::ffi::CString::new(msg) {
-        unsafe {
-            __android_log_write(4, c"R7DiagHost".as_ptr(), cmsg.as_ptr());
+const DIAG_RING_CAPACITY: usize = 128;
+const DIAG_STUCK_ACK_MS: u64 = 5_000;
+const DIAG_HEALTHY_RATE_MASK: u64 = 63; // Log every 64th repetitive healthy event.
+
+#[derive(Clone, Copy, Debug)]
+struct DiagEntry {
+    seq: u64,
+    mono_ms: u64,
+    gen: u64,
+    kind: &'static str,
+    a: u64,
+    b: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct DiagSticky {
+    doc_seq: u64,
+    pending_edit_seq: Option<u64>,
+    pending_edit_since_ms: u64,
+    pending_edit_bytes: u64,
+    pending_edit_doc_seq: u64,
+    last_ack_seq: u64,
+    last_ack_ms: u64,
+    last_ack_age_ms: u64,
+    last_poll_enter_ms: u64,
+    last_poll_blocked_seq: u64,
+    last_poll_block_reason: u8, // 0=none, 1=doc_not_ready, 2=edits_pending
+    ws_state: u8,               // 0=none, 1=connected, 2=closed, 3=err_closed
+    foreground: bool,
+    watchdog_alerted_seq: u64,
+    next_edit_seq: u64,
+}
+
+struct DiagInner {
+    next_seq: u64,
+    healthy_counts: [u64; 3], // 0=event_rx, 1=poll_enter, 2=ws_ack
+    ring: VecDeque<DiagEntry>,
+    sticky: DiagSticky,
+}
+
+struct DiagStore {
+    inner: Mutex<DiagInner>,
+    condvar: std::sync::Condvar,
+    start: std::time::Instant,
+}
+
+impl DiagStore {
+    fn new() -> Self {
+        Self {
+            inner: Mutex::new(DiagInner {
+                next_seq: 0,
+                healthy_counts: [0; 3],
+                ring: VecDeque::with_capacity(DIAG_RING_CAPACITY),
+                sticky: DiagSticky {
+                    foreground: true,
+                    ..DiagSticky::default()
+                },
+            }),
+            condvar: std::sync::Condvar::new(),
+            start: std::time::Instant::now(),
         }
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+
+    fn current_gen() -> u64 {
+        #[cfg(target_os = "android")]
+        {
+            tao::platform::android::prelude::activity_generation()
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            0
+        }
+    }
+
+    fn write_log(line: &str) {
+        #[cfg(target_os = "android")]
+        if let Ok(cmsg) = std::ffi::CString::new(line) {
+            unsafe {
+                __android_log_write(4, c"R7DiagHost".as_ptr(), cmsg.as_ptr());
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = line;
+    }
+
+    fn push_entry(inner: &mut DiagInner, mono_ms: u64, kind: &'static str, a: u64, b: u64) -> DiagEntry {
+        inner.next_seq = inner.next_seq.saturating_add(1);
+        let entry = DiagEntry {
+            seq: inner.next_seq,
+            mono_ms,
+            gen: Self::current_gen(),
+            kind,
+            a,
+            b,
+        };
+        if inner.ring.len() == DIAG_RING_CAPACITY {
+            inner.ring.pop_front();
+        }
+        inner.ring.push_back(entry);
+        entry
+    }
+
+    fn format_summary(inner: &DiagInner, now_ms: u64, reason: &str) -> String {
+        let s = &inner.sticky;
+        let pending_seq = s.pending_edit_seq.unwrap_or(0);
+        let pending_age = s
+            .pending_edit_seq
+            .map(|_| now_ms.saturating_sub(s.pending_edit_since_ms))
+            .unwrap_or(0);
+        format!(
+            "kind=diag_summary reason={reason} now_ms={now_ms} doc_seq={doc} ws={ws} fg={fg} pend_seq={pseq} pend_doc={pdoc} pend_age_ms={page} pend_bytes={pbytes} last_ack={lack} last_ack_age_ms={laage} poll_enter_ms={pe} poll_blk_seq={pbs} poll_blk_reason={pbr}",
+            doc = s.doc_seq,
+            ws = s.ws_state,
+            fg = u8::from(s.foreground),
+            pseq = pending_seq,
+            pdoc = s.pending_edit_doc_seq,
+            page = pending_age,
+            pbytes = s.pending_edit_bytes,
+            lack = s.last_ack_seq,
+            laage = s.last_ack_age_ms,
+            pe = s.last_poll_enter_ms,
+            pbs = s.last_poll_blocked_seq,
+            pbr = s.last_poll_block_reason,
+        )
+    }
+
+    fn record_event(&self, kind: &'static str, a: u64, b: u64, emit_always: bool, rate_bucket: Option<usize>) {
+        let now_ms = self.now_ms();
+        let line = {
+            let Ok(mut inner) = self.inner.lock() else {
+                return;
+            };
+            let should_emit = if emit_always {
+                true
+            } else if let Some(bucket) = rate_bucket {
+                let c = inner.healthy_counts[bucket];
+                inner.healthy_counts[bucket] = c.saturating_add(1);
+                c & DIAG_HEALTHY_RATE_MASK == 0
+            } else {
+                true
+            };
+            if should_emit {
+                let entry = Self::push_entry(&mut inner, now_ms, kind, a, b);
+                Some(format!(
+                    "seq={} ms={} gen={} kind={} a={} b={} doc={}",
+                    entry.seq, entry.mono_ms, entry.gen, entry.kind, entry.a, entry.b, inner.sticky.doc_seq
+                ))
+            } else {
+                None
+            }
+        };
+        if let Some(l) = line {
+            Self::write_log(&l);
+        }
+    }
+
+    fn mark_edit_sent(&self, webview_id: u32, bytes: u64) -> u64 {
+        let now_ms = self.now_ms();
+        let (edit_seq, doc_seq, line) = {
+            let Ok(mut inner) = self.inner.lock() else {
+                return 0;
+            };
+            inner.sticky.next_edit_seq = inner.sticky.next_edit_seq.saturating_add(1);
+            let seq = inner.sticky.next_edit_seq;
+            inner.sticky.pending_edit_seq = Some(seq);
+            inner.sticky.pending_edit_since_ms = now_ms;
+            inner.sticky.pending_edit_bytes = bytes;
+            inner.sticky.pending_edit_doc_seq = inner.sticky.doc_seq;
+            let entry = Self::push_entry(&mut inner, now_ms, "edits_send", seq, bytes);
+            let msg = format!(
+                "seq={} ms={} gen={} kind=edits_send wv={} edit_seq={} bytes={} doc={}",
+                entry.seq, entry.mono_ms, entry.gen, webview_id, seq, bytes, inner.sticky.doc_seq
+            );
+            (seq, inner.sticky.doc_seq, msg)
+        };
+        self.condvar.notify_all();
+        Self::write_log(&line);
+        let _ = doc_seq;
+        edit_seq
+    }
+
+    fn mark_edit_ack(&self, webview_id: u32) {
+        let now_ms = self.now_ms();
+        let line = {
+            let Ok(mut inner) = self.inner.lock() else {
+                return;
+            };
+            let ack_seq = inner.sticky.pending_edit_seq.unwrap_or(inner.sticky.last_ack_seq);
+            let age_ms = inner
+                .sticky
+                .pending_edit_seq
+                .map(|_| now_ms.saturating_sub(inner.sticky.pending_edit_since_ms))
+                .unwrap_or(0);
+            inner.sticky.pending_edit_seq = None;
+            inner.sticky.last_ack_seq = ack_seq;
+            inner.sticky.last_ack_ms = now_ms;
+            inner.sticky.last_ack_age_ms = age_ms;
+            let c = inner.healthy_counts[2];
+            inner.healthy_counts[2] = c.saturating_add(1);
+            if c & DIAG_HEALTHY_RATE_MASK == 0 || age_ms >= 500 {
+                let entry = Self::push_entry(&mut inner, now_ms, "ws_ack", ack_seq, age_ms);
+                Some(format!(
+                    "seq={} ms={} gen={} kind=ws_ack wv={} edit_seq={} age_ms={} doc={}",
+                    entry.seq, entry.mono_ms, entry.gen, webview_id, ack_seq, age_ms, inner.sticky.doc_seq
+                ))
+            } else {
+                None
+            }
+        };
+        self.condvar.notify_all();
+        if let Some(l) = line {
+            Self::write_log(&l);
+        }
+    }
+
+    fn mark_edit_dropped(&self, webview_id: u32, reason: &'static str) {
+        let now_ms = self.now_ms();
+        let (line, summary) = {
+            let Ok(mut inner) = self.inner.lock() else {
+                return;
+            };
+            let summary = Self::format_summary(&inner, now_ms, reason);
+            inner.sticky.pending_edit_seq = None;
+            inner.sticky.ws_state = if reason == "ws_err_close" { 3 } else { 2 };
+            let entry = Self::push_entry(&mut inner, now_ms, reason, u64::from(webview_id), 0);
+            let line = format!(
+                "seq={} ms={} gen={} kind={} wv={} doc={}",
+                entry.seq, entry.mono_ms, entry.gen, reason, webview_id, inner.sticky.doc_seq
+            );
+            (line, summary)
+        };
+        self.condvar.notify_all();
+        Self::write_log(&line);
+        Self::write_log(&summary);
+    }
+
+    fn mark_poll_blocked(&self, reason: u8) {
+        let now_ms = self.now_ms();
+        let line = {
+            let Ok(mut inner) = self.inner.lock() else {
+                return;
+            };
+            let pseq = inner.sticky.pending_edit_seq.unwrap_or(0);
+            let changed = inner.sticky.last_poll_block_reason != reason
+                || inner.sticky.last_poll_blocked_seq != pseq;
+            inner.sticky.last_poll_block_reason = reason;
+            inner.sticky.last_poll_blocked_seq = pseq;
+            if changed {
+                let kind = if reason == 1 {
+                    "poll_blocked_doc"
+                } else {
+                    "poll_blocked_pending"
+                };
+                let age_ms = inner
+                    .sticky
+                    .pending_edit_seq
+                    .map(|_| now_ms.saturating_sub(inner.sticky.pending_edit_since_ms))
+                    .unwrap_or(0);
+                let entry = Self::push_entry(&mut inner, now_ms, kind, pseq, age_ms);
+                Some(format!(
+                    "seq={} ms={} gen={} kind={} edit_seq={} age_ms={} doc={}",
+                    entry.seq, entry.mono_ms, entry.gen, kind, pseq, age_ms, inner.sticky.doc_seq
+                ))
+            } else {
+                None
+            }
+        };
+        if let Some(l) = line {
+            Self::write_log(&l);
+        }
+    }
+
+    fn mark_poll_enter(&self) {
+        let now_ms = self.now_ms();
+        let line = {
+            let Ok(mut inner) = self.inner.lock() else {
+                return;
+            };
+            inner.sticky.last_poll_enter_ms = now_ms;
+            inner.sticky.last_poll_block_reason = 0;
+            let c = inner.healthy_counts[1];
+            inner.healthy_counts[1] = c.saturating_add(1);
+            if c & DIAG_HEALTHY_RATE_MASK == 0 {
+                let doc_seq = inner.sticky.doc_seq;
+                let entry = Self::push_entry(&mut inner, now_ms, "poll_enter", doc_seq, 0);
+                Some(format!(
+                    "seq={} ms={} gen={} kind=poll_enter doc={}",
+                    entry.seq, entry.mono_ms, entry.gen, entry.a
+                ))
+            } else {
+                None
+            }
+        };
+        if let Some(l) = line {
+            Self::write_log(&l);
+        }
+    }
+
+    fn check_stuck_ack(&self, threshold_ms: u64) -> Option<String> {
+        let now_ms = self.now_ms();
+        let Ok(mut inner) = self.inner.lock() else {
+            return None;
+        };
+        let pseq = inner.sticky.pending_edit_seq?;
+        if !inner.sticky.foreground || inner.sticky.watchdog_alerted_seq == pseq {
+            return None;
+        }
+        let age_ms = now_ms.saturating_sub(inner.sticky.pending_edit_since_ms);
+        if age_ms < threshold_ms {
+            return None;
+        }
+        inner.sticky.watchdog_alerted_seq = pseq;
+        let _ = Self::push_entry(&mut inner, now_ms, "stuck_ack_watchdog", pseq, age_ms);
+        Some(Self::format_summary(&inner, now_ms, "stuck_ack_watchdog"))
     }
 }
 
-#[cfg(not(target_os = "android"))]
-#[allow(dead_code)]
-pub(crate) fn host_diag(_event: &str, _a: u64, _b: u64) {}
+fn diag_store() -> &'static Arc<DiagStore> {
+    static STORE: std::sync::OnceLock<Arc<DiagStore>> = std::sync::OnceLock::new();
+    STORE.get_or_init(|| {
+        let store = Arc::new(DiagStore::new());
+        #[cfg(target_os = "android")]
+        {
+            let wd = store.clone();
+            let _ = std::thread::Builder::new()
+                .name("dx-ack-watchdog".into())
+                .spawn(move || {
+                    let timeout = std::time::Duration::from_millis(DIAG_STUCK_ACK_MS);
+                    loop {
+                        let guard = match wd.inner.lock() {
+                            Ok(g) => g,
+                            Err(_) => return,
+                        };
+                        if guard.sticky.pending_edit_seq.is_none() {
+                            let _ = wd.condvar.wait(guard);
+                            continue;
+                        }
+                        let _ = wd.condvar.wait_timeout(guard, timeout);
+                        if let Some(summary) = wd.check_stuck_ack(DIAG_STUCK_ACK_MS) {
+                            DiagStore::write_log(&summary);
+                        }
+                    }
+                });
+        }
+        store
+    })
+}
+
+pub(crate) fn host_diag(event: &str, a: u64, b: u64) {
+    match event {
+        "event_rx" => diag_store().record_event("event_rx", a, b, false, Some(0)),
+        "poll_enter" => diag_store().mark_poll_enter(),
+        "poll_blocked_pending" => diag_store().mark_poll_blocked(2),
+        "poll_blocked_doc" => diag_store().mark_poll_blocked(1),
+        "ws_ack" => diag_store().mark_edit_ack(a as u32),
+        "ws_connected" => {
+            if let Ok(mut inner) = diag_store().inner.lock() {
+                inner.sticky.ws_state = 1;
+            }
+            diag_store().record_event("ws_connected", a, b, true, None);
+        }
+        "ws_close" => diag_store().mark_edit_dropped(a as u32, "ws_close"),
+        "ws_err_close" => diag_store().mark_edit_dropped(a as u32, "ws_err_close"),
+        "ws_drop_unacked" => diag_store().mark_edit_dropped(a as u32, "ws_drop_unacked"),
+        "doc_reset" => {
+            if let Ok(mut inner) = diag_store().inner.lock() {
+                inner.sticky.doc_seq = b;
+                inner.sticky.pending_edit_seq = None;
+            }
+            diag_store().condvar.notify_all();
+            diag_store().record_event("doc_reset", a, b, true, None);
+        }
+        "doc_begin" => {
+            if let Ok(mut inner) = diag_store().inner.lock() {
+                inner.sticky.doc_seq = b;
+            }
+            diag_store().record_event("doc_begin", a, b, true, None);
+        }
+        "edits_send" => {
+            let _ = diag_store().mark_edit_sent(a as u32, b);
+        }
+        "ipc_drop_stale" => diag_store().record_event("ipc_drop_stale", a, b, true, None),
+        "event_drop_stale" => diag_store().record_event("event_drop_stale", a, b, true, None),
+        "init_remount" => diag_store().record_event("init_remount", a, b, true, None),
+        "ipc_rx" => diag_store().record_event("ipc_rx", a, b, true, None),
+        _ => diag_store().record_event("other", a, b, true, None),
+    }
+}
 
 /// This handles communication between the requests that the webview makes and the interpreter.
 #[derive(Clone)]
@@ -132,6 +503,7 @@ impl WryQueue {
         let mut self_mut = self.inner.borrow_mut();
         #[cfg(target_os = "android")]
         if !self_mut.document_ready {
+            host_diag("poll_blocked_doc", 0, 0);
             return std::task::Poll::Pending;
         }
         if let Some(receiver) = self_mut.edits_in_progress.as_mut() {
@@ -597,4 +969,94 @@ fn owned_notify_future(notify: Arc<Notify>) -> Pin<Box<dyn Future<Output = ()>>>
     // Start tracking notify before the output future is polled
     _ = (&mut notify_owned).now_or_never();
     notify_owned
+}
+
+#[cfg(test)]
+mod diag_tests {
+    use super::*;
+
+    #[test]
+    fn ring_buffer_is_bounded_and_preserves_sticky_pending_state() {
+        let store = DiagStore::new();
+        let edit_seq = store.mark_edit_sent(1, 4096);
+        assert_eq!(edit_seq, 1);
+
+        // Push far more healthy events than DIAG_RING_CAPACITY.
+        for i in 0..(DIAG_RING_CAPACITY * 10) as u64 {
+            store.record_event("event_rx", i, 0, true, None);
+        }
+
+        let inner = store.inner.lock().unwrap();
+        assert_eq!(inner.ring.len(), DIAG_RING_CAPACITY);
+        assert_eq!(inner.sticky.pending_edit_seq, Some(1));
+        assert_eq!(inner.sticky.pending_edit_bytes, 4096);
+    }
+
+    #[test]
+    fn connected_socket_without_ack_triggers_one_shot_watchdog_when_foreground() {
+        let store = DiagStore::new();
+        let _ = store.mark_edit_sent(1, 128);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        let alert = store.check_stuck_ack(10);
+        assert!(alert.is_some());
+        let text = alert.unwrap();
+        assert!(text.contains("reason=stuck_ack_watchdog"));
+        assert!(text.contains("pend_seq=1"));
+
+        // Second check for the same pending edit must not spam (one-shot).
+        assert!(store.check_stuck_ack(10).is_none());
+    }
+
+    #[test]
+    fn background_mode_suppresses_stuck_ack_alert_and_resume_resolves_cleanly() {
+        let store = DiagStore::new();
+        {
+            let mut inner = store.inner.lock().unwrap();
+            inner.sticky.foreground = false;
+        }
+        let _ = store.mark_edit_sent(1, 256);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        // Expected suspension during background must not raise a stuck-ack alert.
+        assert!(store.check_stuck_ack(10).is_none());
+
+        // Resume + delayed ack clears sticky state cleanly.
+        {
+            let mut inner = store.inner.lock().unwrap();
+            inner.sticky.foreground = true;
+        }
+        store.mark_edit_ack(1);
+        let inner = store.inner.lock().unwrap();
+        assert_eq!(inner.sticky.pending_edit_seq, None);
+        assert_eq!(inner.sticky.last_ack_seq, 1);
+        assert!(inner.sticky.last_ack_age_ms >= 10);
+    }
+
+    #[test]
+    fn disconnect_clears_pending_edit_and_records_ws_state() {
+        let store = DiagStore::new();
+        let _ = store.mark_edit_sent(2, 512);
+        store.mark_edit_dropped(2, "ws_err_close");
+
+        let inner = store.inner.lock().unwrap();
+        assert_eq!(inner.sticky.pending_edit_seq, None);
+        assert_eq!(inner.sticky.ws_state, 3);
+    }
+
+    #[test]
+    fn unacked_oneshot_keeps_poll_pending_until_ack_or_sender_drop() {
+        use std::task::{Context, Poll};
+        let (tx, mut rx) = oneshot::channel::<()>();
+        let waker = futures_util::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+
+        // Live WebSocket with no JS ack (e.g. run_from_bytes threw before markEditsFinished):
+        // pending future stays Pending indefinitely.
+        assert_eq!(rx.poll_unpin(&mut cx).map(|_| ()), Poll::Pending);
+
+        // Once sender is dropped (disconnect / error close), wait unblocks to Ready(()).
+        drop(tx);
+        assert_eq!(rx.poll_unpin(&mut cx).map(|_| ()), Poll::Ready(()));
+    }
 }
