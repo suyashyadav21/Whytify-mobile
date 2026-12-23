@@ -859,7 +859,10 @@ impl PlaybackActor {
                 }
                 4 => {
                     #[cfg(target_os = "android")]
-                    crate::features::player::set_snapshot_foreground(false);
+                    {
+                        crate::features::player::set_snapshot_foreground(false);
+                        crate::android::set_host_foreground(false);
+                    }
                     self.save_before_exit();
                 }
                 5 if self.state.current_track().is_some() => {
@@ -869,7 +872,10 @@ impl PlaybackActor {
                     // Restore foreground ownership synchronously on native resume so the
                     // timeout fallback cannot stay disabled if a Dioxus task is stalled.
                     #[cfg(target_os = "android")]
-                    crate::features::player::set_snapshot_foreground(true);
+                    {
+                        crate::features::player::set_snapshot_foreground(true);
+                        crate::android::set_host_foreground(true);
+                    }
                     self.emit_effect(UiEffect::ReconcileSnapshot);
                     if let Some((gen, track, at)) = self.paused_for_network_recovery.take() {
                         if gen == self.state.core.generation

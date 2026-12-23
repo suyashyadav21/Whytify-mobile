@@ -284,6 +284,17 @@ class WhytifyMediaService : MediaSessionService() {
         }
     }
 
+    override fun dump(
+        fd: java.io.FileDescriptor?,
+        writer: java.io.PrintWriter?,
+        args: Array<out String>?
+    ) {
+        if (writer != null) {
+            writer.print(WhytifyAudioBridge.dumpDiagnostics())
+            writer.flush()
+        }
+    }
+
     @OptIn(UnstableApi::class)
     override fun onDestroy() {
         if (BuildConfig.DEBUG) android.util.Log.i("WhytifyService", "destroyed instance=${System.identityHashCode(this)}")

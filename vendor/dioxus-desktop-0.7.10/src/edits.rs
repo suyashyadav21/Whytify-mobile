@@ -47,6 +47,7 @@ extern "C" {
 }
 
 const DIAG_RING_CAPACITY: usize = 128;
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 const DIAG_STUCK_ACK_MS: u64 = 5_000;
 const DIAG_HEALTHY_RATE_MASK: u64 = 63; // Log every 64th repetitive healthy event.
 
@@ -75,6 +76,7 @@ struct DiagSticky {
     last_poll_block_reason: u8, // 0=none, 1=doc_not_ready, 2=edits_pending
     ws_state: u8,               // 0=none, 1=connected, 2=closed, 3=err_closed
     foreground: bool,
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     watchdog_alerted_seq: u64,
     next_edit_seq: u64,
 }
@@ -348,6 +350,7 @@ impl DiagStore {
         }
     }
 
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     fn check_stuck_ack(&self, threshold_ms: u64) -> Option<String> {
         let now_ms = self.now_ms();
         let Ok(mut inner) = self.inner.lock() else {
@@ -435,8 +438,54 @@ pub(crate) fn host_diag(event: &str, a: u64, b: u64) {
         "event_drop_stale" => diag_store().record_event("event_drop_stale", a, b, true, None),
         "init_remount" => diag_store().record_event("init_remount", a, b, true, None),
         "ipc_rx" => diag_store().record_event("ipc_rx", a, b, true, None),
+        "poll_req" => diag_store().record_event("poll_req", a, b, false, Some(0)),
+        "poll_proxy_err" => diag_store().record_event("poll_proxy_err", a, b, true, None),
+        "poll_dispatch" => diag_store().record_event("poll_dispatch", a, b, false, Some(1)),
+        "poll_obsolete_window" => {
+            diag_store().record_event("poll_obsolete_window", a, b, true, None)
+        }
+        "poll_wait_pending" => diag_store().record_event("poll_wait_pending", a, b, false, Some(1)),
+        "poll_render_done" => diag_store().record_event("poll_render_done", a, b, false, Some(1)),
         _ => diag_store().record_event("other", a, b, true, None),
     }
+}
+
+#[no_mangle]
+pub extern "C" fn dioxus_desktop_set_host_foreground(fg: u8) {
+    let store = diag_store();
+    if let Ok(mut inner) = store.inner.lock() {
+        inner.sticky.foreground = fg != 0;
+    }
+    store.condvar.notify_all();
+}
+
+#[no_mangle]
+pub extern "C" fn dioxus_desktop_dump_host_diag(buf: *mut u8, cap: usize) -> usize {
+    if buf.is_null() || cap == 0 {
+        return 0;
+    }
+    let store = diag_store();
+    let now_ms = store.now_ms();
+    let text = {
+        let Ok(inner) = store.inner.lock() else {
+            return 0;
+        };
+        let mut out = DiagStore::format_summary(&inner, now_ms, "dumpsys");
+        out.push('\n');
+        for e in &inner.ring {
+            out.push_str(&format!(
+                "seq={} ms={} gen={} kind={} a={} b={}\n",
+                e.seq, e.mono_ms, e.gen, e.kind, e.a, e.b
+            ));
+        }
+        out
+    };
+    let bytes = text.as_bytes();
+    let n = bytes.len().min(cap);
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf, n);
+    }
+    n
 }
 
 /// This handles communication between the requests that the webview makes and the interpreter.

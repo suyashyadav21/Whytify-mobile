@@ -713,3 +713,29 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     }
     emit_event(AndroidEvent::Transport { action });
 }
+
+extern "C" {
+    fn dioxus_desktop_set_host_foreground(fg: u8);
+    fn dioxus_desktop_dump_host_diag(buf: *mut u8, cap: usize) -> usize;
+}
+
+pub fn set_host_foreground(foreground: bool) {
+    unsafe {
+        dioxus_desktop_set_host_foreground(u8::from(foreground));
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeDumpHostDiagnostics<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _cls: JClass<'local>,
+) -> jni::sys::jstring {
+    let mut buf = vec![0u8; 16 * 1024];
+    let n = unsafe { dioxus_desktop_dump_host_diag(buf.as_mut_ptr(), buf.len()) };
+    let text = String::from_utf8_lossy(&buf[..n]);
+    env.new_string(text.as_ref())
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}

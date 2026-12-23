@@ -435,6 +435,7 @@ impl App {
     /// All IO is done on the tokio runtime we started earlier
     pub fn poll_vdom(&mut self, id: WindowId) {
         let Some(view) = self.webviews.get_mut(&id) else {
+            crate::edits::host_diag("poll_obsolete_window", 0, 0);
             return;
         };
 

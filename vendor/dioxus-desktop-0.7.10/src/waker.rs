@@ -22,9 +22,13 @@ pub fn tao_waker(proxy: EventLoopProxy<UserWindowEvent>, id: WindowId) -> std::t
 
     impl ArcWake for DomHandle {
         fn wake_by_ref(arc_self: &Arc<Self>) {
-            _ = arc_self
+            match arc_self
                 .proxy
-                .send_event(UserWindowEvent::Poll(arc_self.id));
+                .send_event(UserWindowEvent::Poll(arc_self.id))
+            {
+                Ok(()) => crate::edits::host_diag("poll_req", 0, 0),
+                Err(_) => crate::edits::host_diag("poll_proxy_err", 0, 0),
+            }
         }
     }
 

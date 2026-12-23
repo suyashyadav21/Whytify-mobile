@@ -308,6 +308,35 @@ object WhytifyAudioBridge {
     external fun nativeOnTransport(action: Int)
 
     @JvmStatic
+    external fun nativeDumpHostDiagnostics(): String
+
+    private val webDiagRing = ArrayDeque<String>(64)
+
+    fun recordWebDiag(message: String) {
+        synchronized(webDiagRing) {
+            if (webDiagRing.size >= 64) webDiagRing.removeFirst()
+            webDiagRing.addLast(message)
+        }
+    }
+
+    fun dumpDiagnostics(): String {
+        val sb = StringBuilder()
+        sb.append("=== Whytify Host Diagnostics ===\n")
+        try {
+            sb.append(nativeDumpHostDiagnostics())
+        } catch (t: Throwable) {
+            sb.append("nativeDumpHostDiagnostics error: ${t.javaClass.simpleName}\n")
+        }
+        sb.append("=== Web/Ack Ring (last 64) ===\n")
+        synchronized(webDiagRing) {
+            for (line in webDiagRing) {
+                sb.append(line).append('\n')
+            }
+        }
+        return sb.toString()
+    }
+
+    @JvmStatic
     external fun nativeOnBackupResult(requestId: Long, action: String, path: String, error: String)
 
     private val positionTicker = object : Runnable {

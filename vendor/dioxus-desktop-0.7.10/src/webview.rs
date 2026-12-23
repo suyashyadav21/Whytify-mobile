@@ -618,7 +618,11 @@ impl WebviewInstance {
 
                 match fut.poll_unpin(&mut cx) {
                     std::task::Poll::Ready(_) => {}
-                    std::task::Poll::Pending => return,
+                    std::task::Poll::Pending => {
+                        #[cfg(target_os = "android")]
+                        crate::edits::host_diag("poll_wait_pending", 0, 0);
+                        return;
+                    }
                 }
             }
 
@@ -630,6 +634,8 @@ impl WebviewInstance {
                 .wry_queue
                 .with_mutation_state_mut(|f| self.dom.render_immediate(f));
             self.edits.wry_queue.send_edits();
+            #[cfg(target_os = "android")]
+            crate::edits::host_diag("poll_render_done", 0, 0);
         }
     }
 

@@ -63,6 +63,7 @@ private var diagnosticCount = 0
         java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
     ).apply { allowCoreThreadTimeOut(true) }
     fun diagnosticWeb(message: String) {
+        recordWebDiag(message)
         diagnosticExecutor.execute { Log.i("R7DiagWeb", message) }
     }
     private fun diagnostic(kind: String, generation: Long = 0, reason: Int = 0) {
@@ -95,7 +96,8 @@ private var diagnosticCount = 0
     $chromeHook = @'
 override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
     val diagnosticMessage = consoleMessage.message() ?: ""
-    if (diagnosticMessage.matches(Regex("R7DIAG_JS seq=[0-9]+ kind=(visible|hidden|dom_frame|ui_click|ui_pointerup) rev=[0-9]+ mono_ms=[0-9]+"))) {
+    if (diagnosticMessage.matches(Regex("R7DIAG_JS seq=[0-9]+ kind=(visible|hidden|dom_frame|ui_click|ui_pointerup) rev=[0-9]+ mono_ms=[0-9]+")) ||
+        diagnosticMessage.matches(Regex("R7DIAG_ACK seq=[0-9]+ kind=(ws_auth|ws_auth_fail|ws_close|ws_err|blob_rx|raf_sched|flush_start|flush_done|run_err|ack_send|ack_ok|ack_fail|vis_chg) rs=[0-9]+ mono_ms=[0-9]+"))) {
       com.suyashyadav21.whytify.poc.WhytifyAudioBridge.diagnosticWeb(diagnosticMessage)
       return true
     }

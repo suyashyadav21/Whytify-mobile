@@ -217,6 +217,82 @@ fn module_loader(root_id: &str, headless: bool, edit_state: &WebviewEdits) -> St
     // The native interpreter extends the sledgehammer interpreter with a few extra methods that we use for IPC
     window.interpreter = new NativeInterpreter("{BASE_URI}", {headless});
 
+    // Diagnostic-only acknowledgement tracing (bounded, numeric-only, never swallows errors or alters scheduling).
+    (function(interp) {{
+        var _dSeq = 0;
+        var _dStart = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        var _dMax = 2048;
+        function dNow() {{ return Math.floor(((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()) - _dStart); }}
+        function dLog(kind, rs, force) {{
+            if (_dSeq >= _dMax && !force) return;
+            _dSeq++;
+            if (!force && ((_dSeq & 31) !== 1)) return;
+            try {{ console.log("R7DIAG_ACK seq=" + _dSeq + " kind=" + kind + " rs=" + (typeof rs === "number" ? rs : 0) + " mono_ms=" + dNow()); }} catch (_) {{}}
+        }}
+        function wsRs() {{ return (interp.edits && typeof interp.edits.readyState === "number") ? interp.edits.readyState : 9; }}
+        try {{
+            document.addEventListener("visibilitychange", function() {{
+                dLog("vis_chg", document.hidden ? 1 : 0, true);
+            }});
+        }} catch (_) {{}}
+        var origWait = interp.waitForRequest.bind(interp);
+        interp.waitForRequest = function(path, key) {{
+            var res = origWait(path, key);
+            try {{
+                var ws = interp.edits;
+                if (ws) {{
+                    var origOnClose = ws.onclose;
+                    ws.onclose = function(ev) {{
+                        dLog("ws_close", ws.readyState, true);
+                        if (origOnClose) return origOnClose.call(ws, ev);
+                    }};
+                    ws.addEventListener("error", function() {{ dLog("ws_err", ws.readyState, true); }});
+                    var origOnMsg = ws.onmessage;
+                    ws.onmessage = function(ev) {{
+                        if (typeof ev.data === "string") {{
+                            if (ev.data === key) dLog("ws_auth", ws.readyState, true);
+                            else dLog("ws_auth_fail", ws.readyState, true);
+                        }} else if (ev.data instanceof Blob) {{
+                            dLog("blob_rx", ws.readyState, false);
+                        }}
+                        if (origOnMsg) return origOnMsg.call(ws, ev);
+                    }};
+                }}
+            }} catch (_) {{}}
+            return res;
+        }};
+        var origRaf = interp.rafEdits.bind(interp);
+        interp.rafEdits = function(bytes) {{
+            dLog("raf_sched", wsRs(), false);
+            return origRaf(bytes);
+        }};
+        var origFlush = interp.flushQueuedBytes.bind(interp);
+        interp.flushQueuedBytes = function() {{
+            dLog("flush_start", wsRs(), false);
+            try {{
+                var out = origFlush();
+                dLog("flush_done", wsRs(), false);
+                return out;
+            }} catch (e) {{
+                dLog("run_err", wsRs(), true);
+                throw e;
+            }}
+        }};
+        var origMark = interp.markEditsFinished.bind(interp);
+        interp.markEditsFinished = function() {{
+            var rs = wsRs();
+            dLog("ack_send", rs, false);
+            try {{
+                var out = origMark();
+                dLog("ack_ok", wsRs(), false);
+                return out;
+            }} catch (e) {{
+                dLog("ack_fail", wsRs(), true);
+                throw e;
+            }}
+        }};
+    }})(window.interpreter);
+
     // Wait for the page to load before sending the initialize message
     window.onload = function() {{
         let root_element = window.document.getElementById("{root_id}");
