@@ -12,6 +12,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -39,6 +41,8 @@ import com.google.common.util.concurrent.ListenableFuture
 
 object WhytifyAudioBridge {
     // R7DIAG_DECL
+    const val ACTION_OPEN_NOW_PLAYING = "com.suyashyadav21.whytify.poc.OPEN_NOW_PLAYING"
+
     private const val STATE_IDLE = 0
     private const val STATE_LOADING = 1
     private const val STATE_PLAYING = 2
@@ -56,6 +60,9 @@ object WhytifyAudioBridge {
     private var appContext: Context? = null
     private var activityRef = WeakReference<Activity>(null)
     private var lifecycleRegistered = false
+    private var networkCallbackRegistered = false
+    @Volatile private var pendingOpenNowPlaying = false
+    @Volatile private var bridgeConnected = false
     private var recoveryLoad: PendingLoad? = null
     private var pendingPlay: Boolean? = null
     private var reconnectAttempts = 0
@@ -85,6 +92,35 @@ object WhytifyAudioBridge {
 
     private fun onTransportPersist() {
         mainHandler.post { nativeOnTransport(4) }
+    }
+
+    @JvmStatic
+    fun requestOpenNowPlaying() {
+        mainHandler.post {
+            if (bridgeConnected) {
+                pendingOpenNowPlaying = false
+                nativeOnTransport(5)
+            } else {
+                pendingOpenNowPlaying = true
+            }
+        }
+    }
+
+    private fun registerNetworkCallback(context: Context) {
+        if (networkCallbackRegistered) return
+        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        try {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    mainHandler.post {
+                        if (bridgeConnected) nativeOnTransport(6)
+                    }
+                }
+            })
+            networkCallbackRegistered = true
+        } catch (_: Exception) {
+            // Best-effort event-driven recovery hook; never crashes or polls.
+        }
     }
 
     private fun nextSequence(): Long {
@@ -197,9 +233,15 @@ object WhytifyAudioBridge {
     fun connect(context: Context) {
         mainHandler.post {
             registerLifecycle(context)
+            registerNetworkCallback(context)
+            bridgeConnected = true
             reconnectAttempts = 0
             ensureController(context)
             emitState()
+            if (pendingOpenNowPlaying) {
+                pendingOpenNowPlaying = false
+                nativeOnTransport(5)
+            }
         }
     }
 

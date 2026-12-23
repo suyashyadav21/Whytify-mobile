@@ -398,6 +398,8 @@ struct PlaybackActor {
     last_dur_secs: Option<f64>,
     radio_ahead: Option<(String, Vec<Track>)>,
     radio_ahead_for: Option<String>,
+    paused_for_network_recovery: Option<(u64, Track, f64)>,
+    lookahead: super::state::LookaheadGuard,
     local_scan_accumulators: HashMap<u64, LocalScanAccumulator>,
     local_scan_workers: HashMap<u64, mpsc::UnboundedSender<String>>,
     backend: Arc<dyn PlaybackBackend>,
@@ -436,6 +438,8 @@ impl PlaybackActor {
             last_dur_secs: None,
             radio_ahead: None,
             radio_ahead_for: None,
+            paused_for_network_recovery: None,
+            lookahead: super::state::LookaheadGuard::default(),
             local_scan_accumulators: HashMap::new(),
             local_scan_workers: HashMap::new(),
             backend,
@@ -771,14 +775,33 @@ impl PlaybackActor {
             }
             AndroidEvent::Transport { action } => match action {
                 1 => {
+                    self.paused_for_network_recovery = None;
                     self.record_skip_if_early(self.state.position);
                     self.advance(false);
                 }
-                2 => self.previous(),
+                2 => {
+                    self.paused_for_network_recovery = None;
+                    self.previous();
+                }
                 3 if !self.state.status.is_active() => {
+                    self.paused_for_network_recovery = None;
                     self.toggle_pause_from(PauseSource::Ui);
                 }
                 4 => self.save_before_exit(),
+                5 if self.state.current_track().is_some() => {
+                    self.emit_effect(UiEffect::OpenNowPlaying);
+                }
+                6 => {
+                    if let Some((gen, track, at)) = self.paused_for_network_recovery.take() {
+                        if gen == self.state.core.generation
+                            && self.state.status == Status::Paused
+                            && self.state.current_track().is_some_and(|t| t.id == track.id)
+                        {
+                            self.state.core.retried = true;
+                            self.spawn_load_task(gen, track, at, true, true);
+                        }
+                    }
+                }
                 _ => {}
             },
         }
@@ -992,6 +1015,8 @@ impl PlaybackActor {
         let active = self.state.status.is_active();
         match state {
             AudioState::Playing => {
+                self.paused_for_network_recovery = None;
+                self.state.last_media_error = None;
                 self.set_status(Status::Playing);
                 self.set_playing(true);
                 self.emit_effect(UiEffect::NotifyPlaybackStarted);
@@ -1040,7 +1065,9 @@ impl PlaybackActor {
         );
         self.state.queue = next;
         self.backend.set_capabilities(can_next, can_prev);
+        self.lookahead.invalidate();
         if changed_track {
+            self.paused_for_network_recovery = None;
             self.clear_ab_loop();
         }
         self.schedule_persist();
@@ -1168,6 +1195,7 @@ impl PlaybackActor {
     }
 
     fn pause_from(&mut self, source: PauseSource) {
+        self.paused_for_network_recovery = None;
         if self.state.status.is_active() {
             if source != PauseSource::DeviceWatcher {
                 self.emit_effect(UiEffect::NotifyPaused(source));
@@ -1539,6 +1567,9 @@ impl PlaybackActor {
         if skipping {
             self.advance(false);
         } else {
+            if transient_net {
+                self.paused_for_network_recovery = Some((generation, track.clone(), start));
+            }
             self.set_status(Status::Paused);
         }
     }

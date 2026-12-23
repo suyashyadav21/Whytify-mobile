@@ -40,6 +40,9 @@ class MainActivity : WryActivity() {
                 }
             }
         })
+        if (intent?.action == WhytifyAudioBridge.ACTION_OPEN_NOW_PLAYING) {
+            WhytifyAudioBridge.requestOpenNowPlaying()
+        }
         if (BuildConfig.DEBUG) {
             activities.add(WeakReference(this))
             Log.i("WhytifyHost", "created generation=$hostGeneration")
@@ -62,6 +65,10 @@ class MainActivity : WryActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == WhytifyAudioBridge.ACTION_OPEN_NOW_PLAYING) {
+            WhytifyAudioBridge.requestOpenNowPlaying()
+            return
+        }
         if (!BuildConfig.DEBUG) return
         when (intent.action) {
             "$packageName.TEST_RECREATE" -> recreate()

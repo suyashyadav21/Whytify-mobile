@@ -190,6 +190,11 @@ pub async fn apply_ui_effect(effect: UiEffect) {
     match effect {
         UiEffect::Toast(msg) => crate::ui::toast(msg),
         UiEffect::ToastError(msg) => crate::ui::toast_error(msg),
+        UiEffect::OpenNowPlaying => {
+            if current_track().is_some() {
+                *crate::features::player::state::FULLSCREEN.write() = true;
+            }
+        }
         UiEffect::RestoreTransientPreset => super::effects::restore_transient_preset(),
         UiEffect::ApplyTransientPreset(p) => super::effects::apply_transient_preset(&p),
         UiEffect::ApplyTransientSpeed(sp) => super::effects::apply_transient_speed(sp),

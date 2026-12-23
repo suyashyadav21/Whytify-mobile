@@ -697,7 +697,7 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     _cls: JClass,
     action: jint,
 ) {
-    if !(1..=4).contains(&action) {
+    if !(1..=6).contains(&action) {
         return;
     }
     emit_event(AndroidEvent::Transport { action });

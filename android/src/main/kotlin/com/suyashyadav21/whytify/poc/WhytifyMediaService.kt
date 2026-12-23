@@ -149,6 +149,7 @@ class WhytifyMediaService : MediaSessionService() {
 
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
             ?: Intent().setClassName(packageName, "dev.dioxus.main.MainActivity")
+        launchIntent.action = WhytifyAudioBridge.ACTION_OPEN_NOW_PLAYING
         launchIntent.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
 
         val sessionActivityPendingIntent = PendingIntent.getActivity(

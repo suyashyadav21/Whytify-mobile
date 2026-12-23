@@ -194,6 +194,7 @@ impl Default for PlaybackSnapshot {
 pub enum UiEffect {
     Toast(String),
     ToastError(String),
+    OpenNowPlaying,
     RestoreTransientPreset,
     ApplyTransientPreset(PlaylistFxPreset),
     ApplyTransientSpeed(f64),
