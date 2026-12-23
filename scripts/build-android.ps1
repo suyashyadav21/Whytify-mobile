@@ -81,6 +81,9 @@ private var diagnosticCount = 0
         '// R7DIAG_PAUSE' = 'diagnostic("activity_pause", currentGen)'
         '// R7DIAG_STOP' = 'diagnostic("activity_stop", currentGen)'
         '// R7DIAG_PLAY_WHEN_READY' = 'diagnostic(if (playWhenReady) "native_play" else "native_pause", currentGen, reason)'
+        '// R7DIAG_COMPLETED_PRUNED' = 'diagnostic("completed_items_pruned", currentGen, activeIdx)'
+        '// R7DIAG_NEXT_STAGED' = 'diagnostic("next_item_staged", gen, c.currentMediaItemIndex)'
+        '// R7DIAG_NEXT_CLEARED' = 'diagnostic("next_item_cleared", currentGen, c.currentMediaItemIndex)'
     }
     foreach ($entry in $diagReplacements.GetEnumerator()) {
         if (([regex]::Matches($diagText, [regex]::Escape($entry.Key))).Count -ne 1) { throw "Diagnostic bridge marker missing or repeated: $($entry.Key)" }

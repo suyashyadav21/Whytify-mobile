@@ -340,6 +340,7 @@ object WhytifyAudioBridge {
             if (nextGen > 0L && id == "whytify:$nextGen") {
                 currentGen = nextGen
                 nextGen = 0L
+                controller?.let { c -> pruneCompletedItems(c) }
                 val isNet = isNetworkUri(mediaItem.localConfiguration?.uri?.toString() ?: "")
                 serviceRef.get()?.updateWakeMode(isNet, controller?.playWhenReady == true)
                 emitState()
@@ -818,6 +819,27 @@ object WhytifyAudioBridge {
         mainHandler.post { serviceRef.get()?.applyEqualizer(copy) }
     }
 
+    private fun pruneCompletedItems(c: MediaController): Int {
+        val count = c.mediaItemCount
+        if (count <= 1) return 0
+        val activeIdx = c.currentMediaItemIndex
+        if (activeIdx <= 0 || activeIdx >= count) return 0
+        c.removeMediaItems(0, activeIdx)
+        // R7DIAG_COMPLETED_PRUNED
+        return activeIdx
+    }
+
+    private fun removeFutureItems(c: MediaController) {
+        val count = c.mediaItemCount
+        if (count <= 0) return
+        val activeIdx = c.currentMediaItemIndex
+        if (activeIdx < 0 || activeIdx >= count) return
+        val firstFuture = activeIdx + 1
+        if (firstFuture < count) {
+            c.removeMediaItems(firstFuture, count)
+        }
+    }
+
     @JvmStatic
     fun setNextItem(
         context: Context,
@@ -833,19 +855,19 @@ object WhytifyAudioBridge {
             if (expectedCurrentGen != currentGen || gen <= currentGen) return@post
             if (Uri.parse(uri).scheme !in listOf("content", "android.resource", "http", "https")) return@post
             val c = controller ?: return@post
-            while (c.mediaItemCount > 1) {
-                c.removeMediaItem(c.mediaItemCount - 1)
-            }
+            val count = c.mediaItemCount
+            val activeIdx = c.currentMediaItemIndex
+            if (count <= 0 || activeIdx < 0 || activeIdx >= count) return@post
+            if (c.currentMediaItem?.mediaId != "whytify:$currentGen") return@post
+            // Always preserve the currently playing item: prune only completed items before it
+            // and stale future items after it.
+            removeFutureItems(c)
+            pruneCompletedItems(c)
             val metaBuilder = MediaMetadata.Builder()
                 .setTitle(title)
                 .setArtist(artist)
             if (album.isNotEmpty()) metaBuilder.setAlbumTitle(album)
-            if (artworkUri.isNotEmpty()) {
-                val art = Uri.parse(artworkUri)
-                if (art.scheme in listOf("https", "http", "content", "android.resource")) {
-                    metaBuilder.setArtworkUri(art)
-                }
-            }
+            resolveArtworkUri(context.applicationContext, artworkUri)?.let { metaBuilder.setArtworkUri(it) }
             val item = MediaItem.Builder()
                 .setMediaId("whytify:$gen")
                 .setUri(Uri.parse(uri))
@@ -853,6 +875,7 @@ object WhytifyAudioBridge {
                 .build()
             c.addMediaItem(item)
             nextGen = gen
+            // R7DIAG_NEXT_STAGED
         }
     }
 
@@ -861,9 +884,10 @@ object WhytifyAudioBridge {
         mainHandler.post {
             nextGen = 0L
             val c = controller ?: return@post
-            while (c.mediaItemCount > 1) {
-                c.removeMediaItem(c.mediaItemCount - 1)
-            }
+            // Never remove the active item; clear only queued future items.
+            removeFutureItems(c)
+            pruneCompletedItems(c)
+            // R7DIAG_NEXT_CLEARED
         }
     }
 
