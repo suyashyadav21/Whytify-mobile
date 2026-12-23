@@ -74,6 +74,9 @@ pub fn PlayerRoot() -> Element {
         use_hook(|| {
             let _ = crate::player::runtime::android_runtime();
             crate::android::media3_connect();
+            crate::android::media3_set_stop_on_task_removed(
+                crate::store::settings().get().stop_on_task_removed,
+            );
             crate::player::effects::push_current();
         });
         #[cfg(feature = "lifecycle-diagnostics")]

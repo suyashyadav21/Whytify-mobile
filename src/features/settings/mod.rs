@@ -147,6 +147,14 @@ fn MobileSectionList() -> Element {
                 Link {
                     key: "mobile-{section.slug()}",
                     to: Route::Settings { section: section.slug().to_string() },
+                    onclick: move |_| {
+                        #[cfg(feature = "lifecycle-diagnostics")]
+                        crate::lifecycle_diagnostics::event(
+                            "ui_settings_nav",
+                            *crate::lifecycle_diagnostics::RENDER_REVISION.peek(),
+                            0,
+                        );
+                    },
                     class: "flex min-h-16 items-center gap-4 rounded-xl border border-line bg-surface px-4 text-fg transition-colors hover:bg-hover",
                     Icon { name: section.icon(), size: 21, class: "text-accent-text" }
                     span { class: "min-w-0 flex-1 truncate text-base font-semibold", {section.mobile_label()} }

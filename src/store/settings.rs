@@ -354,6 +354,8 @@ pub struct Settings {
     pub resume_queue: bool,
     #[serde(deserialize_with = "lenient_true")]
     pub pause_on_device_change: bool,
+    #[serde(deserialize_with = "lenient_true")]
+    pub stop_on_task_removed: bool,
     /// Selected audio output device id (`""` = system default).
     #[serde(default, deserialize_with = "lenient")]
     pub output_device: String,
@@ -498,6 +500,7 @@ impl Default for Settings {
             double_click: DoubleClickAction::PlayNow,
             resume_queue: yes(),
             pause_on_device_change: yes(),
+            stop_on_task_removed: yes(),
             output_device: String::new(),
             audio_quality: AudioQuality::High,
             cache_limit_mb: default_cache(),
@@ -558,6 +561,7 @@ pub enum SettingsChange {
     DoubleClick(DoubleClickAction),
     ResumeQueue(bool),
     PauseOnDeviceChange(bool),
+    StopOnTaskRemoved(bool),
     OutputDevice(String),
     AudioQuality(AudioQuality),
     LyricsEnabled(bool),
@@ -617,6 +621,7 @@ impl Settings {
             SettingsChange::DoubleClick(v) => next.double_click = v,
             SettingsChange::ResumeQueue(v) => next.resume_queue = v,
             SettingsChange::PauseOnDeviceChange(v) => next.pause_on_device_change = v,
+            SettingsChange::StopOnTaskRemoved(v) => next.stop_on_task_removed = v,
             SettingsChange::OutputDevice(v) => {
                 next.output_device = v.trim().chars().take(256).collect();
             }
@@ -886,7 +891,12 @@ mod tests {
             (s.language, s.theme),
             (LanguagePref::System, ThemePref::Dark)
         );
-        assert!(s.autoplay_similar && s.resume_queue && s.pause_on_device_change);
+        assert!(
+            s.autoplay_similar
+                && s.resume_queue
+                && s.pause_on_device_change
+                && s.stop_on_task_removed
+        );
         assert!(!s.lyrics_enabled, "lyrics are opt-in");
         assert!(!s.onboarding_done && !s.low_power);
         assert!(!s.discord_enabled && s.discord_app_id.is_empty());

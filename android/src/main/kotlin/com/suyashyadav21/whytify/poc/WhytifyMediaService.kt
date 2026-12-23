@@ -233,6 +233,34 @@ class WhytifyMediaService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
+        if (WhytifyAudioBridge.shouldStopOnTaskRemoved(this)) {
+            val capturedPosMs = try {
+                player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            } catch (_: Exception) {
+                0L
+            }
+            // Capture position and notify Rust before stopping ExoPlayer so delayed STOPPED
+            // callbacks cannot overwrite the saved position with zero.
+            WhytifyAudioBridge.handleTaskRemovedFromService(capturedPosMs)
+            currentWakeMode = C.WAKE_MODE_NONE
+            try {
+                exoPlayer?.setWakeMode(C.WAKE_MODE_NONE)
+            } catch (_: Exception) {
+            }
+            releaseEffects()
+            try {
+                exoPlayer?.playWhenReady = false
+                exoPlayer?.stop()
+                exoPlayer?.clearMediaItems()
+            } catch (_: Exception) {
+            }
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (_: Exception) {
+            }
+            stopSelf()
+            return
+        }
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
         }

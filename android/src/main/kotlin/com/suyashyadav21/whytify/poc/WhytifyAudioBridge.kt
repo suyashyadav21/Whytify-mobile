@@ -44,6 +44,8 @@ import com.google.common.util.concurrent.ListenableFuture
 object WhytifyAudioBridge {
     // R7DIAG_DECL
     const val ACTION_OPEN_NOW_PLAYING = "com.suyashyadav21.whytify.poc.OPEN_NOW_PLAYING"
+    private const val PREFS_NAME = "whytify_playback_prefs"
+    private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
 
     private const val STATE_IDLE = 0
     private const val STATE_LOADING = 1
@@ -657,6 +659,49 @@ object WhytifyAudioBridge {
             controller?.let {
                 nativeOnPosition(currentGen, nextSequence(), it.currentPosition.coerceAtLeast(0L))
             }
+        }
+    }
+
+    @JvmStatic
+    fun setStopOnTaskRemoved(context: Context, enabled: Boolean) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_STOP_ON_TASK_REMOVED, enabled)
+            .apply()
+    }
+
+    @JvmStatic
+    fun shouldStopOnTaskRemoved(context: Context): Boolean {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_STOP_ON_TASK_REMOVED, true)
+    }
+
+    fun handleTaskRemovedFromService(posMs: Long) {
+        val run = {
+            stopTicker()
+            pendingLoad = null
+            recoveryLoad = null
+            pendingPlay = null
+            val safePos = posMs.coerceAtLeast(0L)
+            if (bridgeConnected) {
+                try {
+                    if (currentGen > 0L) {
+                        nativeOnPosition(currentGen, nextSequence(), safePos)
+                    }
+                } catch (_: Throwable) {
+                }
+                try {
+                    nativeOnTransport(7)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            run()
+        } else {
+            mainHandler.post(run)
         }
     }
 

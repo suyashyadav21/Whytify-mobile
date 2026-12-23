@@ -257,6 +257,17 @@ pub fn media3_stop() {
     });
 }
 
+pub fn media3_set_stop_on_task_removed(enabled: bool) {
+    with_bridge(|env, cls, ctx| {
+        let _ = env.call_static_method(
+            cls,
+            "setStopOnTaskRemoved",
+            "(Landroid/content/Context;Z)V",
+            &[JValue::Object(ctx), JValue::Bool(u8::from(enabled))],
+        );
+    });
+}
+
 pub fn media3_set_playback_params(speed: f32, pitch: f32) {
     let s = if speed.is_finite() {
         speed.clamp(0.5, 2.0)
@@ -697,7 +708,7 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     _cls: JClass,
     action: jint,
 ) {
-    if !(1..=6).contains(&action) {
+    if !(1..=7).contains(&action) {
         return;
     }
     emit_event(AndroidEvent::Transport { action });

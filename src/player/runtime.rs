@@ -866,6 +866,10 @@ impl PlaybackActor {
                     self.emit_effect(UiEffect::OpenNowPlaying);
                 }
                 6 => {
+                    // Restore foreground ownership synchronously on native resume so the
+                    // timeout fallback cannot stay disabled if a Dioxus task is stalled.
+                    #[cfg(target_os = "android")]
+                    crate::features::player::set_snapshot_foreground(true);
                     self.emit_effect(UiEffect::ReconcileSnapshot);
                     if let Some((gen, track, at)) = self.paused_for_network_recovery.take() {
                         if gen == self.state.core.generation
@@ -882,6 +886,23 @@ impl PlaybackActor {
                             self.spawn_load_task(gen, track, at, true, true);
                         }
                     }
+                }
+                7 => {
+                    // Explicit task removal from Android Recents (when setting is enabled):
+                    // preserve the current track/queue/position, cancel lookahead and pending
+                    // network recovery, invalidate delayed callbacks by advancing generation,
+                    // and persist the session without restarting playback.
+                    self.paused_for_network_recovery = None;
+                    self.invalidate_lookahead();
+                    self.state.core.generation = self.state.core.generation.saturating_add(1);
+                    self.state.core.play_request = self.state.core.play_request.saturating_add(1);
+                    self.state.core.loaded = false;
+                    if self.state.status.is_active() || self.state.status == Status::Loading {
+                        self.state.status = Status::Paused;
+                        self.emit_effect(UiEffect::NotifyEnginePaused);
+                    }
+                    self.publish_snapshot();
+                    self.save_before_exit();
                 }
                 _ => {}
             },
@@ -3143,6 +3164,100 @@ mod tests {
             .into_iter()
             .any(|e| e == UiEffect::OpenNowPlaying));
         assert_eq!(backend.loads().len(), 1);
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn task_removal_pauses_preserves_position_and_blocks_stale_callbacks() {
+        let (dir, stores) = temp_stores("task_removed");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![test_track("t1", 60_000), test_track("t2", 60_000)],
+            start: 0,
+        });
+        wait_for_loads(&backend, 1);
+
+        // Simulate active playback at 18.5 s.
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 1,
+            state: 2,
+            duration_ms: 60_000,
+        });
+        channel.emit(AndroidEvent::Position {
+            gen: 1,
+            sequence: 2,
+            pos_ms: 18_500,
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut snap_before = sync_snapshot(&handle);
+        while (snap_before.status != Status::Playing || (snap_before.position - 18.5).abs() >= 0.01)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(10));
+            snap_before = sync_snapshot(&handle);
+        }
+        assert_eq!(snap_before.status, Status::Playing);
+        assert!((snap_before.position - 18.5).abs() < 0.01);
+
+        // Swipe away from Recents: native captures position and emits action=7.
+        channel.emit(AndroidEvent::Transport { action: 7 });
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut snap_after = sync_snapshot(&handle);
+        while snap_after.status != Status::Paused && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            snap_after = sync_snapshot(&handle);
+        }
+        assert_eq!(snap_after.status, Status::Paused);
+        assert!((snap_after.position - 18.5).abs() < 0.01);
+        assert_eq!(snap_after.queue.current_index(), Some(0));
+
+        // Delayed STOPPED / position=0 callbacks for the old generation must not overwrite it.
+        channel.emit(AndroidEvent::Position {
+            gen: 1,
+            sequence: 3,
+            pos_ms: 0,
+        });
+        channel.emit(AndroidEvent::State {
+            gen: 1,
+            sequence: 4,
+            state: 4,
+            duration_ms: 60_000,
+        });
+        let snap_final = sync_snapshot(&handle);
+        assert_eq!(snap_final.status, Status::Paused);
+        assert_eq!(snap_final.queue.current_index(), Some(0));
+        assert!((snap_final.position - 18.5).abs() < 0.01);
+
+        // Ordinary pause/stop lifecycle (action=4) does not stop active playback.
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![test_track("t3", 60_000)],
+            start: 0,
+        });
+        wait_for_loads(&backend, 2);
+        let t3_gen = backend.loads().last().unwrap().0;
+        channel.emit(AndroidEvent::State {
+            gen: t3_gen,
+            sequence: 5,
+            state: 2,
+            duration_ms: 60_000,
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut snap_bg = sync_snapshot(&handle);
+        while snap_bg.status != Status::Playing && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            snap_bg = sync_snapshot(&handle);
+        }
+        channel.emit(AndroidEvent::Transport { action: 4 });
+        let snap_bg_after = sync_snapshot(&handle);
+        assert_eq!(snap_bg_after.status, Status::Playing);
 
         drop(handle);
         let _ = std::fs::remove_dir_all(dir);
