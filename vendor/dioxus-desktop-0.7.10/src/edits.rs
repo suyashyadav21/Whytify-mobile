@@ -387,10 +387,10 @@ fn diag_store() -> &'static Arc<DiagStore> {
                             Err(_) => return,
                         };
                         if guard.sticky.pending_edit_seq.is_none() {
-                            let _ = wd.condvar.wait(guard);
+                            drop(wd.condvar.wait(guard));
                             continue;
                         }
-                        let _ = wd.condvar.wait_timeout(guard, timeout);
+                        drop(wd.condvar.wait_timeout(guard, timeout));
                         if let Some(summary) = wd.check_stuck_ack(DIAG_STUCK_ACK_MS) {
                             DiagStore::write_log(&summary);
                         }
