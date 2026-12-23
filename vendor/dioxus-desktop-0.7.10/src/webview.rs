@@ -81,14 +81,19 @@ impl WebviewEdits {
                 #[cfg(target_os = "android")]
                 let _lock = crate::android_sync_lock::android_runtime_lock();
                 #[cfg(target_os = "android")]
-                if request
-                    .headers()
-                    .get("wry-attachment")
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse::<u64>().ok())
-                    != Some(tao::platform::android::prelude::activity_generation())
                 {
-                    return serde_json::to_vec(&SynchronousEventResponse::new(false));
+                    let req_gen = request
+                        .headers()
+                        .get("wry-attachment")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .unwrap_or(0);
+                    let current = tao::platform::android::prelude::activity_generation();
+                    if req_gen != current {
+                        crate::edits::host_diag("event_drop_stale", req_gen, current);
+                        return serde_json::to_vec(&SynchronousEventResponse::new(false));
+                    }
+                    crate::edits::host_diag("event_rx", req_gen, 0);
                 }
                 self.handle_html_event(event)
             }
@@ -597,6 +602,8 @@ impl WebviewInstance {
                 _ = self.desktop_context.webview.evaluate_script(&script);
             }
             if edits_flushed_poll.is_pending() {
+                #[cfg(target_os = "android")]
+                crate::edits::host_diag("poll_blocked_pending", 0, 0);
                 return;
             }
 

@@ -91,10 +91,20 @@ pub fn launch_virtual_dom_blocking(virtual_dom: VirtualDom, mut desktop_config: 
 
                 UserWindowEvent::Ipc { id, msg } => {
                     #[cfg(target_os = "android")]
-                    if msg.generation == 0
-                        || msg.generation != tao::platform::android::prelude::activity_generation()
                     {
-                        return;
+                        let current = tao::platform::android::prelude::activity_generation();
+                        if msg.generation == 0 || msg.generation != current {
+                            crate::edits::host_diag("ipc_drop_stale", msg.generation, current);
+                            return;
+                        }
+                        let method_id = match msg.method() {
+                            IpcMethod::Initialize => 1,
+                            IpcMethod::UserEvent => 2,
+                            IpcMethod::Query => 3,
+                            IpcMethod::BrowserOpen => 4,
+                            IpcMethod::Other(_) => 5,
+                        };
+                        crate::edits::host_diag("ipc_rx", msg.generation, method_id);
                     }
                     match msg.method() {
                         IpcMethod::Initialize => app.handle_initialize_msg(id),

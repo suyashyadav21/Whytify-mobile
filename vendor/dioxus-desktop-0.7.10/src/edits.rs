@@ -36,6 +36,38 @@ use std::{
 };
 use tokio::sync::Notify;
 
+#[cfg(target_os = "android")]
+#[link(name = "log")]
+extern "C" {
+    fn __android_log_write(
+        priority: std::ffi::c_int,
+        tag: *const std::ffi::c_char,
+        text: *const std::ffi::c_char,
+    ) -> std::ffi::c_int;
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn host_diag(event: &str, a: u64, b: u64) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    const LIMIT: u64 = 512;
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+    if n > LIMIT {
+        return;
+    }
+    let gen = tao::platform::android::prelude::activity_generation();
+    let msg = format!("seq={n} gen={gen} kind={event} a={a} b={b}");
+    if let Ok(cmsg) = std::ffi::CString::new(msg) {
+        unsafe {
+            __android_log_write(4, c"R7DiagHost".as_ptr(), cmsg.as_ptr());
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+#[allow(dead_code)]
+pub(crate) fn host_diag(_event: &str, _a: u64, _b: u64) {}
+
 /// This handles communication between the requests that the webview makes and the interpreter.
 #[derive(Clone)]
 pub(crate) struct WryQueue {
@@ -54,10 +86,13 @@ impl WryQueue {
     #[cfg(target_os = "android")]
     pub(crate) fn reset_for_document(&self) {
         let mut inner = self.inner.borrow_mut();
+        inner.document_seq = inner.document_seq.saturating_add(1);
+        let doc_seq = inner.document_seq;
         inner.edits_in_progress = None;
         inner.mutation_state = MutationState::default();
         inner.document_ready = false;
         let id = inner.location.webview_id;
+        host_diag("doc_reset", u64::from(id), doc_seq);
         let retired = inner.websocket.connections.write().unwrap().remove(&id);
         drop(inner);
         if let Some(WebviewConnectionState::Connected { shutdown, .. }) = retired {
@@ -67,7 +102,12 @@ impl WryQueue {
 
     #[cfg(target_os = "android")]
     pub(crate) fn begin_document(&self) {
-        self.inner.borrow_mut().document_ready = true;
+        let mut inner = self.inner.borrow_mut();
+        inner.document_seq = inner.document_seq.saturating_add(1);
+        inner.document_ready = true;
+        let id = inner.location.webview_id;
+        let doc_seq = inner.document_seq;
+        host_diag("doc_begin", u64::from(id), doc_seq);
     }
 
     /// Send a list of mutations to the webview
@@ -75,7 +115,12 @@ impl WryQueue {
         let mut myself = self.inner.borrow_mut();
         let webview_id = myself.location.webview_id;
         let serialized_edits = myself.mutation_state.export_memory();
+        let len = serialized_edits.len() as u64;
         let receiver = myself.websocket.send_edits(webview_id, serialized_edits);
+        #[cfg(target_os = "android")]
+        host_diag("edits_send", u64::from(webview_id), len);
+        #[cfg(not(target_os = "android"))]
+        let _ = len;
         myself.edits_in_progress = Some(receiver);
     }
 
@@ -145,6 +190,8 @@ pub(crate) struct WryQueueInner {
     mutation_state: MutationState,
     #[cfg(target_os = "android")]
     document_ready: bool,
+    #[cfg(target_os = "android")]
+    document_seq: u64,
 }
 
 /// The location of a webview websocket connection. This is used to identify the webview and the port it is connected to.
@@ -343,17 +390,25 @@ impl EditWebsocket {
                 }
 
                 // Wait for the webview to apply the edits
-                while let Ok(ws_msg) = websocket.read() {
-                    match ws_msg {
+                loop {
+                    match websocket.read() {
                         // We expect the webview to send a binary message when it has applied the edits
                         // This is a signal that we can continue processing
-                        tungstenite::Message::Binary(_) => break,
-                        // If the websocket closes, switch back to the pending state and
-                        // re-queue the edits that haven't been acknowledged yet
-                        tungstenite::Message::Close(_) => {
+                        Ok(tungstenite::Message::Binary(_)) => {
+                            host_diag("ws_ack", u64::from(location.webview_id), 0);
+                            break;
+                        }
+                        // If the websocket closes or errors, never emit a fake ack or keep a dead
+                        // reader thread alive waiting on a destroyed renderer.
+                        Ok(tungstenite::Message::Close(_)) => {
+                            host_diag("ws_close", u64::from(location.webview_id), 0);
                             break 'connection;
                         }
-                        _ => {}
+                        Ok(_) => {}
+                        Err(_) => {
+                            host_diag("ws_err_close", u64::from(location.webview_id), 0);
+                            break 'connection;
+                        }
                     }
                 }
 
@@ -366,6 +421,14 @@ impl EditWebsocket {
             }
             tracing::trace!("Webview {} closed the connection", location.webview_id);
             let mut connection = WebviewConnectionState::default();
+            #[cfg(target_os = "android")]
+            if queued_message.is_some() {
+                // Do not re-queue an unacked message into Pending on Android: if the renderer
+                // died, holding its oneshot sender alive blocks poll_vdom() permanently.
+                host_diag("ws_drop_unacked", u64::from(location.webview_id), 0);
+                drop(queued_message);
+            }
+            #[cfg(not(target_os = "android"))]
             if let Some(msg) = queued_message {
                 connection.add_message_pair(msg);
             }
@@ -376,6 +439,7 @@ impl EditWebsocket {
             }
         });
 
+        host_diag("ws_connected", u64::from(location.webview_id), 0);
         let mut connections = connections.write().unwrap();
         match connections.remove(&location.webview_id) {
             // If there are pending edits, send them to the new connection
@@ -420,6 +484,8 @@ impl EditWebsocket {
                 mutation_state: MutationState::default(),
                 #[cfg(target_os = "android")]
                 document_ready: false,
+                #[cfg(target_os = "android")]
+                document_seq: 0,
             })),
         }
     }

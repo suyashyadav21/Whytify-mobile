@@ -301,6 +301,8 @@ impl App {
         let _lock = crate::android_sync_lock::android_runtime_lock();
         #[cfg(target_os = "android")]
         view.edits.wry_queue.begin_document();
+        #[cfg(target_os = "android")]
+        crate::edits::host_diag("init_remount", tao::platform::android::prelude::activity_generation(), 0);
 
         view.edits.wry_queue.with_mutation_state_mut(|f| {
             #[cfg(target_os = "android")]
