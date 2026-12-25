@@ -254,6 +254,7 @@ pub enum PlaybackCommand {
         loudness: Option<TrackLoudness>,
     },
     NextPrepared {
+        attempt: u64,
         expected_current_gen: u64,
         next_gen: u64,
         track: Track,
@@ -419,7 +420,9 @@ struct PlaybackActor {
     radio_ahead_for: Option<String>,
     paused_for_network_recovery: Option<(u64, Track, f64)>,
     lookahead: super::state::LookaheadGuard,
-    prepare_next_in_flight_for: Option<u64>,
+    prepare_next_in_flight: Option<(u64, u64)>,
+    lookahead_next_attempt: u64,
+    lookahead_failed_for: Option<(u64, String)>,
     high_water_gen: u64,
     local_scan_accumulators: HashMap<u64, LocalScanAccumulator>,
     local_scan_workers: HashMap<u64, mpsc::UnboundedSender<String>>,
@@ -461,7 +464,9 @@ impl PlaybackActor {
             radio_ahead_for: None,
             paused_for_network_recovery: None,
             lookahead: super::state::LookaheadGuard::default(),
-            prepare_next_in_flight_for: None,
+            prepare_next_in_flight: None,
+            lookahead_next_attempt: 0,
+            lookahead_failed_for: None,
             high_water_gen: 0,
             local_scan_accumulators: HashMap::new(),
             local_scan_workers: HashMap::new(),
@@ -705,11 +710,12 @@ impl PlaybackActor {
                 loudness,
             } => self.on_load_resolved(generation, track, start, autoplay, resolved, loudness),
             PlaybackCommand::NextPrepared {
+                attempt,
                 expected_current_gen,
                 next_gen,
                 track,
                 resolved,
-            } => self.on_next_prepared(expected_current_gen, next_gen, track, resolved),
+            } => self.on_next_prepared(attempt, expected_current_gen, next_gen, track, resolved),
             PlaybackCommand::PersistDebounced(token) => {
                 if self.state.core.persist_token == token {
                     self.persist_now();
@@ -784,7 +790,9 @@ impl PlaybackActor {
                                 );
                                 self.mark_current_podcast_ended();
                                 self.emit_effect(UiEffect::NotifyEndpointSynced);
-                                self.prepare_next_in_flight_for = None;
+                                self.emit_effect(UiEffect::RestoreTransientPreset);
+                                self.prepare_next_in_flight = None;
+                                self.lookahead_failed_for = None;
                                 self.high_water_gen = self.high_water_gen.max(gen);
                                 self.state.core.generation = gen;
                                 self.state.core.loaded = true;
@@ -800,6 +808,7 @@ impl PlaybackActor {
                                 self.state.last_media_error = None;
                                 self.paused_for_network_recovery = None;
                                 self.state.position = 0.0;
+                                self.state.duration = next_track.duration_ms as f64 / 1000.0;
                                 self.last_dur_secs = None;
                                 self.commit_queue_without_clearing_next(step.queue);
                             }
@@ -1238,7 +1247,8 @@ impl PlaybackActor {
     }
 
     fn invalidate_lookahead(&mut self) {
-        self.prepare_next_in_flight_for = None;
+        self.prepare_next_in_flight = None;
+        self.lookahead_failed_for = None;
         if self.lookahead.staged_gen().is_some() {
             self.lookahead.invalidate();
             self.backend.clear_next_item();
@@ -1252,7 +1262,9 @@ impl PlaybackActor {
         let current_gen = self.state.core.generation;
         if current_gen == 0
             || self.lookahead.staged_gen().is_some()
-            || self.prepare_next_in_flight_for == Some(current_gen)
+            || self
+                .prepare_next_in_flight
+                .is_some_and(|(g, _)| g == current_gen)
         {
             return;
         }
@@ -1266,17 +1278,35 @@ impl PlaybackActor {
         let Some(next_track) = step.queue.current().map(|e| e.track.clone()) else {
             return;
         };
-        if crate::backend::provider::is_radio_id(&next_track.id) {
+        // Skip speculative lookahead where explicit load semantics differ (live radio,
+        // podcasts with custom speed/resume, missing local files) or where this exact
+        // `(current_gen, track_id)` pair already failed lookahead once.
+        if crate::backend::provider::is_radio_id(&next_track.id)
+            || crate::backend::provider::is_podcast_id(&next_track.id)
+            || (next_track.is_local()
+                && self
+                    .stores
+                    .library()
+                    .get()
+                    .is_missing_local(next_track.id.as_str()))
+            || self
+                .lookahead_failed_for
+                .as_ref()
+                .is_some_and(|(g, id)| *g == current_gen && id == next_track.id.as_str())
+        {
             return;
         }
         let next_gen = self.high_water_gen.max(current_gen) + 1;
-        self.prepare_next_in_flight_for = Some(current_gen);
+        self.lookahead_next_attempt = self.lookahead_next_attempt.saturating_add(1);
+        let attempt = self.lookahead_next_attempt;
+        self.prepare_next_in_flight = Some((current_gen, attempt));
         let quality = self.stores.settings().get().quality();
         let resolver = self.resolver.clone();
         let cmd_tx = self.cmd_tx.clone();
         tokio::spawn(async move {
             let resolved = resolver.resolve(next_track.clone(), false, quality).await;
             let _ = cmd_tx.send(PlaybackCommand::NextPrepared {
+                attempt,
                 expected_current_gen: current_gen,
                 next_gen,
                 track: next_track,
@@ -1287,14 +1317,16 @@ impl PlaybackActor {
 
     fn on_next_prepared(
         &mut self,
+        attempt: u64,
         expected_current_gen: u64,
         next_gen: u64,
         track: Track,
         resolved: ResolvedStream,
     ) {
-        if self.prepare_next_in_flight_for == Some(expected_current_gen) {
-            self.prepare_next_in_flight_for = None;
+        if self.prepare_next_in_flight != Some((expected_current_gen, attempt)) {
+            return;
         }
+        self.prepare_next_in_flight = None;
         if expected_current_gen != self.state.core.generation
             || self.state.status != Status::Playing
             || self.state.queue.repeat() == Repeat::One
@@ -1309,7 +1341,10 @@ impl PlaybackActor {
         }
         let url = match resolved {
             ResolvedStream::DirectUri { url } | ResolvedStream::Url { url, .. } => url,
-            ResolvedStream::MissingLocal | ResolvedStream::Error { .. } => return,
+            ResolvedStream::MissingLocal | ResolvedStream::Error { .. } => {
+                self.lookahead_failed_for = Some((expected_current_gen, track.id.to_string()));
+                return;
+            }
         };
         if self
             .lookahead
@@ -1643,7 +1678,8 @@ impl PlaybackActor {
         self.high_water_gen = self.high_water_gen.max(self.state.core.generation) + 1;
         self.state.core.generation = self.high_water_gen;
         let generation = self.state.core.generation;
-        self.prepare_next_in_flight_for = None;
+        self.prepare_next_in_flight = None;
+        self.lookahead_failed_for = None;
         self.lookahead.on_explicit_load(generation);
         self.backend.clear_next_item();
         self.state.core.loaded = false;
@@ -1977,7 +2013,8 @@ impl PlaybackActor {
 
     fn stop_engine(&mut self) {
         self.paused_for_network_recovery = None;
-        self.prepare_next_in_flight_for = None;
+        self.prepare_next_in_flight = None;
+        self.lookahead_failed_for = None;
         self.high_water_gen = self.high_water_gen.max(self.state.core.generation) + 1;
         self.state.core.generation = self.high_water_gen;
         self.lookahead.on_explicit_load(self.state.core.generation);
@@ -2570,7 +2607,9 @@ mod tests {
         });
 
         let loads = wait_for_loads(&backend, 2);
-        assert_eq!(loads[1].0, 2);
+        // `maybe_prepare_next()` may reserve `gen = 2` on `Playing` before `Ended` arrives,
+        // so the explicit fallback advance is strictly greater than the prior generation.
+        assert!(loads[1].0 > loads[0].0);
         assert_eq!(loads[1].1, "mock://t2");
 
         let snap = sync_snapshot(&handle);

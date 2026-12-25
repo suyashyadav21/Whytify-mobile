@@ -58,6 +58,7 @@ object WhytifyAudioBridge {
     private var controller: MediaController? = null
     private var currentGen: Long = 0L
     private var nextGen: Long = 0L
+    private var nextRecoveryLoad: PendingLoad? = null
     private var pendingLoad: PendingLoad? = null
     private var polling = false
     private var sequence = 0L
@@ -362,6 +363,8 @@ object WhytifyAudioBridge {
             if (nextGen > 0L && id == "whytify:$nextGen") {
                 currentGen = nextGen
                 nextGen = 0L
+                recoveryLoad = nextRecoveryLoad
+                nextRecoveryLoad = null
                 controller?.let { c -> pruneCompletedItems(c) }
                 val isNet = isNetworkUri(mediaItem.localConfiguration?.uri?.toString() ?: "")
                 serviceRef.get()?.updateWakeMode(isNet, controller?.playWhenReady == true)
@@ -576,6 +579,7 @@ object WhytifyAudioBridge {
         if (load.gen < currentGen) return
         currentGen = load.gen
         nextGen = 0L
+        nextRecoveryLoad = null
         recoveryLoad = load
         serviceRef.get()?.updateWakeMode(isNetworkUri(load.uri), load.playWhenReady)
         val metaBuilder = MediaMetadata.Builder()
@@ -940,6 +944,16 @@ object WhytifyAudioBridge {
                 .build()
             c.addMediaItem(item)
             nextGen = gen
+            nextRecoveryLoad = PendingLoad(
+                gen = gen,
+                uri = uri,
+                playWhenReady = true,
+                startMs = 0L,
+                title = title,
+                artist = artist,
+                album = album,
+                artworkUri = artworkUri,
+            )
             // R7DIAG_NEXT_STAGED
         }
     }
@@ -948,6 +962,7 @@ object WhytifyAudioBridge {
     fun clearNextItem() {
         mainHandler.post {
             nextGen = 0L
+            nextRecoveryLoad = null
             val c = controller ?: return@post
             // Never remove the active item; clear only queued future items.
             removeFutureItems(c)
