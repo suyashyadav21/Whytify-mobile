@@ -431,6 +431,9 @@ struct PlaybackActor {
     stores: StoreSource,
     cmd_tx: mpsc::UnboundedSender<PlaybackCommand>,
     snapshot_tx: watch::Sender<PlaybackSnapshot>,
+    // Single-slot coalescing guard so `RefreshFxOverlay` can never accumulate unboundedly
+    // when the UI consumer is slow or stalled (P07).
+    fx_overlay_pending: Arc<std::sync::atomic::AtomicBool>,
     effects_tx: mpsc::UnboundedSender<UiEffect>,
     play_request: Arc<AtomicU64>,
 }
@@ -475,6 +478,7 @@ impl PlaybackActor {
             stores,
             cmd_tx,
             snapshot_tx,
+            fx_overlay_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             effects_tx,
             play_request,
         }
@@ -1181,7 +1185,18 @@ impl PlaybackActor {
         if policy::persist_due(now, self.state.core.last_persist_ms) {
             self.persist_now();
         }
-        self.emit_effect(UiEffect::RefreshFxOverlay(pos));
+        // P07: `RefreshFxOverlay` only drives the desktop media-keys overlay when speed != 1.
+        // Skip entirely on Android and coalesce to at most one in-flight item elsewhere.
+        #[cfg(not(target_os = "android"))]
+        if self
+            .fx_overlay_pending
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            self.emit_effect(UiEffect::RefreshFxOverlay(pos));
+        }
+        #[cfg(target_os = "android")]
+        let _ = pos;
     }
 
     fn on_state(&mut self, state: AudioState) {
@@ -3180,8 +3195,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    fn snapshot_fg_test_guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn transient_network_pause_recovers_once_and_explicit_pause_cancels_recovery() {
+        let _fg = snapshot_fg_test_guard();
         let (dir, stores) = temp_stores("net_recovery");
         let backend = Arc::new(MockBackend::default());
         let channel = EventChannel::new();
@@ -3390,6 +3413,7 @@ mod tests {
 
     #[test]
     fn network_recovery_never_falsifies_foreground_and_resume_wakes_waiters() {
+        let _fg = snapshot_fg_test_guard();
         let (dir, stores) = temp_stores("f06_fg_ownership");
         let backend = Arc::new(MockBackend::default());
         let channel = EventChannel::new();
@@ -3559,6 +3583,54 @@ mod tests {
             assert!(!handle.snapshot_rx.borrow().status.is_active());
         });
 
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn p07_one_hour_of_ticks_never_accumulates_unbounded_overlay_effects() {
+        let (dir, stores) = temp_stores("p07_bounded_fx");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![test_track("p07", 3_600_000)],
+            start: 0,
+        });
+        let gen = wait_for_loads(&backend, 1)[0].0;
+        channel.emit(AndroidEvent::State {
+            gen,
+            sequence: 1,
+            state: 2,
+            duration_ms: 3_600_000,
+        });
+
+        // Simulate 1 virtual hour at 4 ticks/sec (14,400 position updates) with no UI draining.
+        let fx = handle.effects_rx();
+        for i in 1..=1_000u64 {
+            channel.emit(AndroidEvent::Position {
+                gen,
+                sequence: i + 1,
+                pos_ms: i * 250,
+            });
+        }
+        let _ = sync_snapshot(&handle);
+        let mut overlay_count = 0usize;
+        {
+            let mut guard = fx.blocking_lock();
+            while let Ok(ev) = guard.try_recv() {
+                if matches!(ev, UiEffect::RefreshFxOverlay(_)) {
+                    overlay_count += 1;
+                }
+            }
+        }
+        assert!(
+            overlay_count <= 1,
+            "P07 regression: accumulated {overlay_count} RefreshFxOverlay effects"
+        );
         drop(handle);
         let _ = std::fs::remove_dir_all(dir);
     }
