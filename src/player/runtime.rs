@@ -909,14 +909,16 @@ impl PlaybackActor {
                             && self.state.status == Status::Paused
                             && self.state.current_track().is_some_and(|t| t.id == track.id)
                         {
+                            let recovery_gen = self.bump_generation();
                             #[cfg(feature = "lifecycle-diagnostics")]
                             crate::lifecycle_diagnostics::event(
                                 "network_recovery_attempt",
                                 self.snapshot_tx.borrow().diagnostic_revision,
-                                gen,
+                                recovery_gen,
                             );
                             self.state.core.retried = true;
-                            self.spawn_load_task(gen, track, at, true, true);
+                            self.set_status(Status::Loading);
+                            self.spawn_load_task(recovery_gen, track, at, true, true);
                         }
                     }
                 }
@@ -928,28 +930,33 @@ impl PlaybackActor {
                             && self.state.status == Status::Paused
                             && self.state.current_track().is_some_and(|t| t.id == track.id)
                         {
+                            let recovery_gen = self.bump_generation();
                             #[cfg(feature = "lifecycle-diagnostics")]
                             crate::lifecycle_diagnostics::event(
                                 "network_recovery_attempt",
                                 self.snapshot_tx.borrow().diagnostic_revision,
-                                gen,
+                                recovery_gen,
                             );
                             self.state.core.retried = true;
-                            self.spawn_load_task(gen, track, at, true, true);
+                            self.set_status(Status::Loading);
+                            self.spawn_load_task(recovery_gen, track, at, true, true);
                         }
                     }
                 }
                 7 => {
                     // Explicit task removal from Android Recents (when setting is enabled):
                     // preserve the current track/queue/position, cancel lookahead and pending
-                    // network recovery, invalidate delayed callbacks by advancing generation,
-                    // and persist the session without restarting playback.
+                    // network recovery, invalidate delayed callbacks by advancing generation
+                    // above high_water_gen, sync the shared play_request ticket, and persist
+                    // the session without restarting playback.
                     self.paused_for_network_recovery = None;
                     self.invalidate_lookahead();
-                    self.state.core.generation = self.state.core.generation.saturating_add(1);
-                    self.state.core.play_request = self.state.core.play_request.saturating_add(1);
+                    self.bump_generation();
+                    self.bump_play_request();
                     self.state.core.loaded = false;
-                    if self.state.status.is_active() || self.state.status == Status::Loading {
+                    if self.state.status.is_active()
+                        || matches!(self.state.status, Status::Loading | Status::FindingSimilar)
+                    {
                         self.state.status = Status::Paused;
                         self.emit_effect(UiEffect::NotifyEnginePaused);
                     }
@@ -1346,11 +1353,21 @@ impl PlaybackActor {
         self.play_now(&[tr], 0);
     }
 
+    fn bump_generation(&mut self) -> u64 {
+        self.high_water_gen = self.high_water_gen.max(self.state.core.generation) + 1;
+        self.state.core.generation = self.high_water_gen;
+        self.high_water_gen
+    }
+
+    fn bump_play_request(&mut self) -> u64 {
+        let next = self.play_request.fetch_add(1, Ordering::AcqRel) + 1;
+        self.state.core.play_request = next;
+        next
+    }
+
     fn play_now(&mut self, tracks: &[Track], start: usize) {
         self.emit_effect(UiEffect::RestoreTransientPreset);
-        self.state.core.play_request = self.state.core.play_request.saturating_add(1);
-        self.play_request
-            .store(self.state.core.play_request, Ordering::Release);
+        self.bump_play_request();
         let next = self.state.queue.play_now(tracks, start, fresh_seed());
         let empty = next.is_empty();
         self.commit_queue(next);
@@ -1363,9 +1380,7 @@ impl PlaybackActor {
 
     fn play_now_at(&mut self, tracks: &[Track], secs: f64, autoplay: bool) {
         self.emit_effect(UiEffect::RestoreTransientPreset);
-        self.state.core.play_request = self.state.core.play_request.saturating_add(1);
-        self.play_request
-            .store(self.state.core.play_request, Ordering::Release);
+        self.bump_play_request();
         let next = self.state.queue.play_now(tracks, 0, fresh_seed());
         let empty = next.is_empty();
         self.commit_queue(next);
@@ -1436,13 +1451,25 @@ impl PlaybackActor {
                     }
                 }
             }
-            Status::Loading | Status::FindingSimilar => {}
+            Status::Loading | Status::FindingSimilar => self.pause_from(source),
         }
     }
 
     fn pause_from(&mut self, source: PauseSource) {
         self.paused_for_network_recovery = None;
         if self.state.status.is_active() {
+            if source != PauseSource::DeviceWatcher {
+                self.emit_effect(UiEffect::NotifyPaused(source));
+            }
+            self.backend.pause();
+            self.set_status(Status::Paused);
+            self.persist_now();
+        } else if matches!(self.state.status, Status::Loading | Status::FindingSimilar) {
+            // Cancel in-flight autoplay resolution or end-of-queue lookup cleanly.
+            self.invalidate_lookahead();
+            self.bump_generation();
+            self.bump_play_request();
+            self.state.core.loaded = false;
             if source != PauseSource::DeviceWatcher {
                 self.emit_effect(UiEffect::NotifyPaused(source));
             }
@@ -3211,10 +3238,17 @@ mod tests {
         wait_for_loads(&backend, 1);
         let _ = drain_fx();
         channel.emit(AndroidEvent::Transport { action: 5 });
-        let _ = sync_snapshot(&handle);
-        assert!(drain_fx()
-            .into_iter()
-            .any(|e| e == UiEffect::OpenNowPlaying));
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut saw_open = false;
+        while !saw_open && std::time::Instant::now() < deadline {
+            saw_open = drain_fx()
+                .into_iter()
+                .any(|e| e == UiEffect::OpenNowPlaying);
+            if !saw_open {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        assert!(saw_open, "expected OpenNowPlaying after notification tap");
         assert_eq!(backend.loads().len(), 1);
 
         drop(handle);

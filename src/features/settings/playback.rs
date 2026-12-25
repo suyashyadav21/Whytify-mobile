@@ -164,8 +164,6 @@ pub fn Playback(settings: Arc<Settings>, on_change: EventHandler<SettingsChange>
                     help: "Stop music when Whytify is removed from recent apps.",
                     checked: settings.stop_on_task_removed,
                     on_change: move |v| {
-                        #[cfg(target_os = "android")]
-                        crate::android::media3_set_stop_on_task_removed(v);
                         on_change.call(SettingsChange::StopOnTaskRemoved(v));
                     },
                 }

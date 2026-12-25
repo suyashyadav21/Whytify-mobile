@@ -88,6 +88,8 @@ pub fn apply_extras(s: &Settings) {
     if *CUSTOM.peek() != s.custom {
         *CUSTOM.write() = s.custom.clone();
     }
+    #[cfg(target_os = "android")]
+    crate::android::media3_set_stop_on_task_removed(s.stop_on_task_removed);
 }
 
 fn set_if_changed<T: PartialEq + Copy + 'static>(signal: &'static GlobalSignal<T>, value: T) {
