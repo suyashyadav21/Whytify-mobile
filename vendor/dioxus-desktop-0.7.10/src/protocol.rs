@@ -147,22 +147,28 @@ fn index_request(
         return None;
     }
 
-    #[cfg(target_os = "android")]
+    #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
     let _lock = crate::android_sync_lock::android_runtime_lock();
+    #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+    let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+        crate::android_sync_lock::diag::TAG_INDEX,
+    );
     #[cfg(target_os = "android")]
-    if request
-        .headers()
-        .get("wry-attachment")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-        != Some(tao::platform::android::prelude::activity_generation())
     {
-        return Some(
-            Response::builder()
-                .status(StatusCode::GONE)
-                .body(Vec::new())
-                .unwrap(),
-        );
+        let req_gen = request
+            .headers()
+            .get("wry-attachment")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        if req_gen == 0 || req_gen != tao::platform::android::prelude::activity_generation() {
+            return Some(
+                Response::builder()
+                    .status(StatusCode::GONE)
+                    .body(Vec::new())
+                    .unwrap(),
+            );
+        }
     }
 
     #[cfg(target_os = "android")]
@@ -204,6 +210,109 @@ fn index_request(
 fn module_loader(root_id: &str, headless: bool, edit_state: &WebviewEdits) -> String {
     let edits_path = edit_state.wry_queue.edits_path();
     let expected_key = edit_state.wry_queue.required_server_key();
+    #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+    let diag_script = r#"
+    // Diagnostic-only acknowledgement tracing (bounded, numeric-only, never swallows errors or alters scheduling).
+    (function(interp) {
+        var _dSeq = 0;
+        var _dSockSeq = 0;
+        var _dKindCount = Object.create(null);
+        var _dStart = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        function dNow() { return Math.floor(((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()) - _dStart); }
+        function dLog(kind, rs, sock, force) {
+            var k = (_dKindCount[kind] || 0) + 1;
+            _dKindCount[kind] = k;
+            if (!force && ((k & 63) !== 1)) return;
+            _dSeq++;
+            var s = (typeof sock === "number" && sock >= 0) ? sock : 0;
+            var r = (typeof rs === "number" && rs >= 0) ? rs : 9;
+            try { console.log("R7DIAG_ACK seq=" + _dSeq + " kind=" + kind + " rs=" + r + " sock=" + s + " mono_ms=" + dNow()); } catch (_) {}
+        }
+        function wsRs() { return (interp.edits && typeof interp.edits.readyState === "number") ? interp.edits.readyState : 9; }
+        var _activeSock = 0;
+        try {
+            document.addEventListener("visibilitychange", function() {
+                dLog("vis_chg", document.hidden ? 1 : 0, _activeSock, true);
+            });
+        } catch (_) {}
+        var origWait = interp.waitForRequest.bind(interp);
+        interp.waitForRequest = function(path, key) {
+            var sockId = ++_dSockSeq;
+            _activeSock = sockId;
+            var authSeen = false;
+            var res = origWait(path, key);
+            try {
+                var ws = interp.edits;
+                if (ws) {
+                    dLog("ws_open", ws.readyState, sockId, true);
+                    var origOnClose = ws.onclose;
+                    ws.onclose = function(ev) {
+                        dLog("ws_close", ws.readyState, sockId, true);
+                        if (origOnClose) return origOnClose.call(ws, ev);
+                    };
+                    ws.addEventListener("error", function() { dLog("ws_err", ws.readyState, sockId, true); });
+                    var origOnMsg = ws.onmessage;
+                    ws.onmessage = function(ev) {
+                        if (typeof ev.data === "string") {
+                            if (ev.data === key) { authSeen = true; dLog("ws_auth", ws.readyState, sockId, true); }
+                            else dLog("ws_auth_fail", ws.readyState, sockId, true);
+                        } else if (ev.data instanceof Blob) {
+                            dLog("blob_rx", ws.readyState, sockId, false);
+                            if (authSeen && typeof ev.data.arrayBuffer === "function") {
+                                var origAb = ev.data.arrayBuffer.bind(ev.data);
+                                ev.data.arrayBuffer = function() {
+                                    dLog("conv_start", ws.readyState, sockId, false);
+                                    return origAb().then(
+                                        function(buf) { dLog("conv_done", ws.readyState, sockId, false); return buf; },
+                                        function(err) { dLog("conv_err", ws.readyState, sockId, true); throw err; }
+                                    );
+                                };
+                            }
+                        }
+                        if (origOnMsg) return origOnMsg.call(ws, ev);
+                    };
+                }
+            } catch (_) {}
+            return res;
+        };
+        var origRaf = interp.rafEdits.bind(interp);
+        interp.rafEdits = function(bytes) {
+            dLog("raf_sched", wsRs(), _activeSock, false);
+            return origRaf(bytes);
+        };
+        var origFlush = interp.flushQueuedBytes.bind(interp);
+        interp.flushQueuedBytes = function() {
+            dLog("flush_start", wsRs(), _activeSock, false);
+            try {
+                var out = origFlush();
+                dLog("flush_done", wsRs(), _activeSock, false);
+                return out;
+            } catch (e) {
+                dLog("run_err", wsRs(), _activeSock, true);
+                throw e;
+            }
+        };
+        var origMark = interp.markEditsFinished.bind(interp);
+        interp.markEditsFinished = function() {
+            var rs = wsRs();
+            if (rs !== 1) {
+                dLog("ack_closed", rs, _activeSock, true);
+                return origMark();
+            }
+            dLog("ack_send", rs, _activeSock, false);
+            try {
+                var out = origMark();
+                dLog("ack_ok", wsRs(), _activeSock, false);
+                return out;
+            } catch (e) {
+                dLog("ack_fail", wsRs(), _activeSock, true);
+                throw e;
+            }
+        };
+    })(window.interpreter);
+"#;
+    #[cfg(not(all(target_os = "android", feature = "lifecycle-diagnostics")))]
+    let diag_script = "";
 
     format!(
         r#"
@@ -216,83 +325,7 @@ fn module_loader(root_id: &str, headless: bool, edit_state: &WebviewEdits) -> St
 
     // The native interpreter extends the sledgehammer interpreter with a few extra methods that we use for IPC
     window.interpreter = new NativeInterpreter("{BASE_URI}", {headless});
-
-    // Diagnostic-only acknowledgement tracing (bounded, numeric-only, never swallows errors or alters scheduling).
-    (function(interp) {{
-        var _dSeq = 0;
-        var _dStart = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
-        var _dMax = 2048;
-        function dNow() {{ return Math.floor(((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()) - _dStart); }}
-        function dLog(kind, rs, force) {{
-            if (_dSeq >= _dMax && !force) return;
-            _dSeq++;
-            if (!force && ((_dSeq & 31) !== 1)) return;
-            try {{ console.log("R7DIAG_ACK seq=" + _dSeq + " kind=" + kind + " rs=" + (typeof rs === "number" ? rs : 0) + " mono_ms=" + dNow()); }} catch (_) {{}}
-        }}
-        function wsRs() {{ return (interp.edits && typeof interp.edits.readyState === "number") ? interp.edits.readyState : 9; }}
-        try {{
-            document.addEventListener("visibilitychange", function() {{
-                dLog("vis_chg", document.hidden ? 1 : 0, true);
-            }});
-        }} catch (_) {{}}
-        var origWait = interp.waitForRequest.bind(interp);
-        interp.waitForRequest = function(path, key) {{
-            var res = origWait(path, key);
-            try {{
-                var ws = interp.edits;
-                if (ws) {{
-                    var origOnClose = ws.onclose;
-                    ws.onclose = function(ev) {{
-                        dLog("ws_close", ws.readyState, true);
-                        if (origOnClose) return origOnClose.call(ws, ev);
-                    }};
-                    ws.addEventListener("error", function() {{ dLog("ws_err", ws.readyState, true); }});
-                    var origOnMsg = ws.onmessage;
-                    ws.onmessage = function(ev) {{
-                        if (typeof ev.data === "string") {{
-                            if (ev.data === key) dLog("ws_auth", ws.readyState, true);
-                            else dLog("ws_auth_fail", ws.readyState, true);
-                        }} else if (ev.data instanceof Blob) {{
-                            dLog("blob_rx", ws.readyState, false);
-                        }}
-                        if (origOnMsg) return origOnMsg.call(ws, ev);
-                    }};
-                }}
-            }} catch (_) {{}}
-            return res;
-        }};
-        var origRaf = interp.rafEdits.bind(interp);
-        interp.rafEdits = function(bytes) {{
-            dLog("raf_sched", wsRs(), false);
-            return origRaf(bytes);
-        }};
-        var origFlush = interp.flushQueuedBytes.bind(interp);
-        interp.flushQueuedBytes = function() {{
-            dLog("flush_start", wsRs(), false);
-            try {{
-                var out = origFlush();
-                dLog("flush_done", wsRs(), false);
-                return out;
-            }} catch (e) {{
-                dLog("run_err", wsRs(), true);
-                throw e;
-            }}
-        }};
-        var origMark = interp.markEditsFinished.bind(interp);
-        interp.markEditsFinished = function() {{
-            var rs = wsRs();
-            dLog("ack_send", rs, false);
-            try {{
-                var out = origMark();
-                dLog("ack_ok", wsRs(), false);
-                return out;
-            }} catch (e) {{
-                dLog("ack_fail", wsRs(), true);
-                throw e;
-            }}
-        }};
-    }})(window.interpreter);
-
+{diag_script}
     // Wait for the page to load before sending the initialize message
     window.onload = function() {{
         let root_element = window.document.getElementById("{root_id}");

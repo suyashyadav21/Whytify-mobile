@@ -1,6 +1,278 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -60,6 +60,7 @@
+     "rwh_06",
+     "x11",
+ ]
++lifecycle-diagnostics = []
+ rwh_04 = ["dep:rwh_04"]
+ rwh_05 = ["dep:rwh_05"]
+ rwh_06 = ["dep:rwh_06"]
+--- a/src/platform/android.rs
++++ b/src/platform/android.rs
+@@ -8,6 +8,8 @@
+   pub use crate::platform_impl::ndk_glue::*;
+   pub use tao_macros::{android_fn, generate_package_name};
+ }
++#[cfg(feature = "lifecycle-diagnostics")]
++pub use crate::platform_impl::{diag_snapshot, TaoDiagSnapshot};
+ use crate::{
+   event_loop::{EventLoop, EventLoopWindowTarget},
+   platform_impl::ndk_glue::Rect,
 --- a/src/platform_impl/android/mod.rs
 +++ b/src/platform_impl/android/mod.rs
-@@ -804,35 +804,63 @@
+@@ -29,6 +29,112 @@
+ 
+ static CONFIG: Lazy<RwLock<Configuration>> = Lazy::new(|| RwLock::new(Configuration::new()));
+ 
++#[cfg(feature = "lifecycle-diagnostics")]
++mod diag {
++  use std::sync::{
++    atomic::{AtomicU64, Ordering},
++    OnceLock,
++  };
++  use std::time::Instant;
++
++  pub const OS_POLL_NONE: u64 = 0;
++  pub const OS_POLL_CALLBACK_PIPE: u64 = 1;
++  pub const OS_POLL_INPUT_QUEUE: u64 = 2;
++  pub const OS_POLL_TIMEOUT: u64 = 3;
++  pub const OS_POLL_WAKE: u64 = 4;
++  pub const OS_POLL_CALLBACK_DIRECT: u64 = 5;
++
++  pub const POLL_MODE_POLL: u64 = 1;
++  pub const POLL_MODE_WAIT: u64 = 2;
++  pub const POLL_MODE_WAIT_UNTIL: u64 = 3;
++  pub const POLL_MODE_EXIT: u64 = 4;
++
++  static START: OnceLock<Instant> = OnceLock::new();
++  pub static SEND_STARTED: AtomicU64 = AtomicU64::new(0);
++  pub static SEND_OK: AtomicU64 = AtomicU64::new(0);
++  pub static SEND_ERR: AtomicU64 = AtomicU64::new(0);
++  pub static WAKE_CALLED: AtomicU64 = AtomicU64::new(0);
++  pub static QUEUE_DEPTH: AtomicU64 = AtomicU64::new(0);
++  pub static LAST_OS_POLL_CODE: AtomicU64 = AtomicU64::new(OS_POLL_NONE);
++  pub static LAST_OS_POLL_MS: AtomicU64 = AtomicU64::new(0);
++  pub static POLL_TURNS: AtomicU64 = AtomicU64::new(0);
++  pub static USER_EVENTS_DRAINED: AtomicU64 = AtomicU64::new(0);
++  pub static LAST_USER_DISPATCH_MS: AtomicU64 = AtomicU64::new(0);
++  pub static CALLBACK_PIPE_TURNS: AtomicU64 = AtomicU64::new(0);
++  pub static INPUT_QUEUE_TURNS: AtomicU64 = AtomicU64::new(0);
++  pub static TIMEOUT_TURNS: AtomicU64 = AtomicU64::new(0);
++  pub static WAKE_TURNS: AtomicU64 = AtomicU64::new(0);
++  pub static LAST_POLL_MODE: AtomicU64 = AtomicU64::new(0);
++
++  #[inline]
++  pub fn now_ms() -> u64 {
++    START.get_or_init(Instant::now).elapsed().as_millis() as u64
++  }
++
++  #[inline]
++  pub fn record_os_poll(code: u64) {
++    LAST_OS_POLL_CODE.store(code, Ordering::Relaxed);
++    LAST_OS_POLL_MS.store(now_ms(), Ordering::Relaxed);
++    match code {
++      OS_POLL_CALLBACK_PIPE => {
++        CALLBACK_PIPE_TURNS.fetch_add(1, Ordering::Relaxed);
++      }
++      OS_POLL_INPUT_QUEUE => {
++        INPUT_QUEUE_TURNS.fetch_add(1, Ordering::Relaxed);
++      }
++      OS_POLL_TIMEOUT => {
++        TIMEOUT_TURNS.fetch_add(1, Ordering::Relaxed);
++      }
++      OS_POLL_WAKE => {
++        WAKE_TURNS.fetch_add(1, Ordering::Relaxed);
++      }
++      _ => {}
++    }
++  }
++}
++
++#[cfg(feature = "lifecycle-diagnostics")]
++#[derive(Clone, Copy, Debug, Default)]
++pub struct TaoDiagSnapshot {
++  pub send_started: u64,
++  pub send_ok: u64,
++  pub send_err: u64,
++  pub wake_called: u64,
++  pub queue_depth: u64,
++  pub last_os_poll_code: u64,
++  pub last_os_poll_ms: u64,
++  pub poll_turns: u64,
++  pub user_events_drained: u64,
++  pub last_user_dispatch_ms: u64,
++  pub callback_pipe_turns: u64,
++  pub input_queue_turns: u64,
++  pub timeout_turns: u64,
++  pub wake_turns: u64,
++  pub last_poll_mode: u64,
++}
++
++#[cfg(feature = "lifecycle-diagnostics")]
++pub fn diag_snapshot() -> TaoDiagSnapshot {
++  use std::sync::atomic::Ordering;
++  TaoDiagSnapshot {
++    send_started: diag::SEND_STARTED.load(Ordering::Relaxed),
++    send_ok: diag::SEND_OK.load(Ordering::Relaxed),
++    send_err: diag::SEND_ERR.load(Ordering::Relaxed),
++    wake_called: diag::WAKE_CALLED.load(Ordering::Relaxed),
++    queue_depth: diag::QUEUE_DEPTH.load(Ordering::Relaxed),
++    last_os_poll_code: diag::LAST_OS_POLL_CODE.load(Ordering::Relaxed),
++    last_os_poll_ms: diag::LAST_OS_POLL_MS.load(Ordering::Relaxed),
++    poll_turns: diag::POLL_TURNS.load(Ordering::Relaxed),
++    user_events_drained: diag::USER_EVENTS_DRAINED.load(Ordering::Relaxed),
++    last_user_dispatch_ms: diag::LAST_USER_DISPATCH_MS.load(Ordering::Relaxed),
++    callback_pipe_turns: diag::CALLBACK_PIPE_TURNS.load(Ordering::Relaxed),
++    input_queue_turns: diag::INPUT_QUEUE_TURNS.load(Ordering::Relaxed),
++    timeout_turns: diag::TIMEOUT_TURNS.load(Ordering::Relaxed),
++    wake_turns: diag::WAKE_TURNS.load(Ordering::Relaxed),
++    last_poll_mode: diag::LAST_POLL_MODE.load(Ordering::Relaxed),
++  }
++}
++
+ enum EventSource {
+   Callback,
+   InputQueue,
+@@ -38,13 +144,33 @@
+ fn poll(poll: Poll) -> Option<EventSource> {
+   match poll {
+     Poll::Event { ident, .. } => match ident {
+-      ndk_glue::NDK_GLUE_LOOPER_EVENT_PIPE_IDENT => Some(EventSource::Callback),
+-      ndk_glue::NDK_GLUE_LOOPER_INPUT_QUEUE_IDENT => Some(EventSource::InputQueue),
++      ndk_glue::NDK_GLUE_LOOPER_EVENT_PIPE_IDENT => {
++        #[cfg(feature = "lifecycle-diagnostics")]
++        diag::record_os_poll(diag::OS_POLL_CALLBACK_PIPE);
++        Some(EventSource::Callback)
++      }
++      ndk_glue::NDK_GLUE_LOOPER_INPUT_QUEUE_IDENT => {
++        #[cfg(feature = "lifecycle-diagnostics")]
++        diag::record_os_poll(diag::OS_POLL_INPUT_QUEUE);
++        Some(EventSource::InputQueue)
++      }
+       _ => unreachable!(),
+     },
+-    Poll::Timeout => None,
+-    Poll::Wake => Some(EventSource::User),
+-    Poll::Callback => unreachable!(),
++    Poll::Timeout => {
++      #[cfg(feature = "lifecycle-diagnostics")]
++      diag::record_os_poll(diag::OS_POLL_TIMEOUT);
++      None
++    }
++    Poll::Wake => {
++      #[cfg(feature = "lifecycle-diagnostics")]
++      diag::record_os_poll(diag::OS_POLL_WAKE);
++      Some(EventSource::User)
++    }
++    Poll::Callback => {
++      #[cfg(feature = "lifecycle-diagnostics")]
++      diag::record_os_poll(diag::OS_POLL_CALLBACK_DIRECT);
++      unreachable!()
++    }
+   }
+ }
+ 
+@@ -110,6 +236,12 @@
+     let mut control_flow = ControlFlow::default();
+ 
+     'event_loop: loop {
++      #[cfg(feature = "lifecycle-diagnostics")]
++      {
++        use std::sync::atomic::Ordering;
++        diag::POLL_TURNS.fetch_add(1, Ordering::Relaxed);
++        diag::QUEUE_DEPTH.store(self.receiver.len() as u64, Ordering::Relaxed);
++      }
+       call_event_handler!(
+         event_handler,
+         self.window_target(),
+@@ -294,6 +426,13 @@
+         }
+         Some(EventSource::User) => {
+           while let Ok(event) = self.receiver.try_recv() {
++            #[cfg(feature = "lifecycle-diagnostics")]
++            {
++              use std::sync::atomic::Ordering;
++              diag::USER_EVENTS_DRAINED.fetch_add(1, Ordering::Relaxed);
++              diag::LAST_USER_DISPATCH_MS.store(diag::now_ms(), Ordering::Relaxed);
++              diag::QUEUE_DEPTH.store(self.receiver.len() as u64, Ordering::Relaxed);
++            }
+             call_event_handler!(
+               event_handler,
+               self.window_target(),
+@@ -335,6 +474,8 @@
+ 
+       match control_flow {
+         ControlFlow::ExitWithCode(code) => {
++          #[cfg(feature = "lifecycle-diagnostics")]
++          diag::LAST_POLL_MODE.store(diag::POLL_MODE_EXIT, std::sync::atomic::Ordering::Relaxed);
+           self.first_event = poll(
+             self
+               .looper
+@@ -356,6 +497,8 @@
+           break 'event_loop code;
+         }
+         ControlFlow::Poll => {
++          #[cfg(feature = "lifecycle-diagnostics")]
++          diag::LAST_POLL_MODE.store(diag::POLL_MODE_POLL, std::sync::atomic::Ordering::Relaxed);
+           self.first_event = poll(
+             self
+               .looper
+@@ -365,6 +508,8 @@
+           self.start_cause = event::StartCause::Poll;
+         }
+         ControlFlow::Wait => {
++          #[cfg(feature = "lifecycle-diagnostics")]
++          diag::LAST_POLL_MODE.store(diag::POLL_MODE_WAIT, std::sync::atomic::Ordering::Relaxed);
+           self.first_event = poll(self.looper.poll_all().unwrap());
+           self.start_cause = event::StartCause::WaitCancelled {
+             start: Instant::now(),
+@@ -372,6 +517,11 @@
+           }
+         }
+         ControlFlow::WaitUntil(instant) => {
++          #[cfg(feature = "lifecycle-diagnostics")]
++          diag::LAST_POLL_MODE.store(
++            diag::POLL_MODE_WAIT_UNTIL,
++            std::sync::atomic::Ordering::Relaxed,
++          );
+           let start = Instant::now();
+           let duration = if instant <= start {
+             Duration::default()
+@@ -414,9 +564,29 @@
+ 
+ impl<T> EventLoopProxy<T> {
+   pub fn send_event(&self, event: T) -> Result<(), event_loop::EventLoopClosed<T>> {
+-    _ = self.queue.try_send(event);
+-    self.looper.wake();
+-    Ok(())
++    #[cfg(feature = "lifecycle-diagnostics")]
++    {
++      use std::sync::atomic::Ordering;
++      diag::SEND_STARTED.fetch_add(1, Ordering::Relaxed);
++      match self.queue.try_send(event) {
++        Ok(()) => {
++          diag::SEND_OK.fetch_add(1, Ordering::Relaxed);
++        }
++        Err(_) => {
++          diag::SEND_ERR.fetch_add(1, Ordering::Relaxed);
++        }
++      }
++      diag::QUEUE_DEPTH.store(self.queue.len() as u64, Ordering::Relaxed);
++      self.looper.wake();
++      diag::WAKE_CALLED.fetch_add(1, Ordering::Relaxed);
++      Ok(())
++    }
++    #[cfg(not(feature = "lifecycle-diagnostics"))]
++    {
++      _ = self.queue.try_send(event);
++      self.looper.wake();
++      Ok(())
++    }
+   }
+ }
+ 
+@@ -804,35 +974,63 @@
      // TODO decide how to get JNIENV
      if let Some(w) = ndk_glue::window_manager().as_ref() {
        let ctx = ndk_context::android_context();

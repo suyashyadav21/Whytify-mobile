@@ -284,16 +284,7 @@ class WhytifyMediaService : MediaSessionService() {
         }
     }
 
-    override fun dump(
-        fd: java.io.FileDescriptor?,
-        writer: java.io.PrintWriter?,
-        args: Array<out String>?
-    ) {
-        if (writer != null) {
-            writer.print(WhytifyAudioBridge.dumpDiagnostics())
-            writer.flush()
-        }
-    }
+    // R7DIAG_SERVICE_DUMP
 
     @OptIn(UnstableApi::class)
     override fun onDestroy() {

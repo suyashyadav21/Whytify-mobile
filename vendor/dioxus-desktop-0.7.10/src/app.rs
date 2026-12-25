@@ -297,12 +297,20 @@ impl App {
         let Some(view) = self.webviews.get_mut(&id) else {
             return;
         };
-        #[cfg(target_os = "android")]
+        #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
         let _lock = crate::android_sync_lock::android_runtime_lock();
+        #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+        let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+            crate::android_sync_lock::diag::TAG_INIT,
+        );
         #[cfg(target_os = "android")]
         view.edits.wry_queue.begin_document();
-        #[cfg(target_os = "android")]
-        crate::edits::host_diag("init_remount", tao::platform::android::prelude::activity_generation(), 0);
+        #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+        crate::edits::host_diag(
+            "init_remount",
+            tao::platform::android::prelude::activity_generation(),
+            crate::edits::window_id_tag(id),
+        );
 
         view.edits.wry_queue.with_mutation_state_mut(|f| {
             #[cfg(target_os = "android")]
@@ -351,8 +359,12 @@ impl App {
                     {
                         // This is a place where wry says it's threadsafe but it's actually not.
                         // If we're patching the app, we want to make sure it's not going to progress in the interim.
-                        #[cfg(target_os = "android")]
+                        #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
                         let _lock = crate::android_sync_lock::android_runtime_lock();
+                        #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                        let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+                            crate::android_sync_lock::diag::TAG_HOT_RELOAD,
+                        );
                         dioxus_devtools::apply_changes(&webview.dom, &hr_msg);
                     }
 
@@ -435,7 +447,8 @@ impl App {
     /// All IO is done on the tokio runtime we started earlier
     pub fn poll_vdom(&mut self, id: WindowId) {
         let Some(view) = self.webviews.get_mut(&id) else {
-            crate::edits::host_diag("poll_obsolete_window", 0, 0);
+            #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+            crate::edits::host_diag("poll_obsolete_window", crate::edits::window_id_tag(id), 0);
             return;
         };
 

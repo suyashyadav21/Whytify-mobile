@@ -45,7 +45,7 @@ if (Test-Path $ktSrc) {
 $diagChrome = Join-Path $mainSrc 'kotlin\dev\dioxus\main\RustWebChromeClient.kt'
 $chromeNeedle = 'override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {'
 $chromeText = Get-Content -LiteralPath $diagChrome -Raw
-$oldHook = '(?m)^[ \t]*val diagnosticMessage = consoleMessage\.message\(\) \?: ""\r?\n[ \t]*if \(diagnosticMessage\.matches\(Regex\("R7DIAG_JS [^\r\n]*"\)\)\) \{\r?\n[ \t]*(?:android\.util\.Log\.i\("R7DiagWeb", diagnosticMessage\)|com\.suyashyadav21\.whytify\.poc\.WhytifyAudioBridge\.diagnosticWeb\(diagnosticMessage\))\r?\n[ \t]*return true\r?\n[ \t]*\}\r?\n'
+$oldHook = '(?ms)^[ \t]*val diagnosticMessage = consoleMessage\.message\(\) \?: ""\r?\n[ \t]*if \(diagnosticMessage\.matches\(Regex\("R7DIAG_JS [^\r\n]*"\)\)(?: \|\|\r?\n[ \t]*diagnosticMessage\.matches\(Regex\("R7DIAG_ACK [^\r\n]*"\)\))?\) \{\r?\n[ \t]*(?:android\.util\.Log\.i\("R7DiagWeb", diagnosticMessage\)|com\.suyashyadav21\.whytify\.poc\.WhytifyAudioBridge\.diagnosticWeb\(diagnosticMessage\))\r?\n[ \t]*return true\r?\n[ \t]*\}\r?\n'
 $chromeText = [regex]::Replace($chromeText, $oldHook, '')
 if ($chromeText.Contains('R7DiagWeb') -or $chromeText.Contains('diagnosticWeb')) { throw 'Unrecognized diagnostic hook remains in generated WebChromeClient.' }
 if (([regex]::Matches($chromeText, [regex]::Escape($chromeNeedle))).Count -ne 1) { throw 'Console hook anchor not found exactly once.' }
@@ -53,6 +53,8 @@ if (-not $LifecycleDiagnostics) {
     [System.IO.File]::WriteAllText($diagChrome, $chromeText, [System.Text.UTF8Encoding]::new($false))
 }
 if ($LifecycleDiagnostics) {
+    $diagJsRegex = 'R7DIAG_JS seq=[0-9]+ kind=(visible|hidden|dom_frame|ui_click|ui_pointerup) rev=[0-9]+ mono_ms=[0-9]+'
+    $diagAckRegex = 'R7DIAG_ACK seq=[0-9]+ kind=(vis_chg|ws_open|ws_auth|ws_auth_fail|ws_close|ws_err|blob_rx|conv_start|conv_done|conv_err|raf_sched|flush_start|flush_done|run_err|ack_send|ack_ok|ack_fail|ack_closed) rs=[0-9]+ sock=[0-9]+ mono_ms=[0-9]+'
     $diagBridge = Join-Path $mainSrc "kotlin\com\suyashyadav21\whytify\poc\WhytifyAudioBridge.kt"
     $diagText = Get-Content -LiteralPath $diagBridge -Raw
     $diagDecl = @'
@@ -63,7 +65,7 @@ private var diagnosticCount = 0
         java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
     ).apply { allowCoreThreadTimeOut(true) }
     fun diagnosticWeb(message: String) {
-        recordWebDiag(message)
+        if (!recordWebDiag(message)) return
         diagnosticExecutor.execute { Log.i("R7DiagWeb", message) }
     }
     private fun diagnostic(kind: String, generation: Long = 0, reason: Int = 0) {
@@ -73,8 +75,43 @@ private var diagnosticCount = 0
         diagnosticExecutor.execute { Log.i("R7DiagNative", message) }
     }
 '@
+    $diagDumpDecl = @'
+    @JvmStatic
+    external fun nativeDumpHostDiagnostics(): String
+
+    private val webDiagRing = ArrayDeque<String>(64)
+    private val webDiagJsRegex = Regex("__R7_JS_REGEX__")
+    private val webDiagAckRegex = Regex("__R7_ACK_REGEX__")
+
+    fun recordWebDiag(message: String): Boolean {
+        if (!message.matches(webDiagJsRegex) && !message.matches(webDiagAckRegex)) return false
+        synchronized(webDiagRing) {
+            if (webDiagRing.size >= 64) webDiagRing.removeFirst()
+            webDiagRing.addLast(message)
+        }
+        return true
+    }
+
+    fun dumpDiagnostics(): String {
+        val sb = StringBuilder()
+        sb.append("=== Whytify Host Diagnostics ===\n")
+        try {
+            sb.append(nativeDumpHostDiagnostics())
+        } catch (t: Throwable) {
+            sb.append("nativeDumpHostDiagnostics error: ${t.javaClass.simpleName}\n")
+        }
+        sb.append("=== Web/Ack Ring (last 64) ===\n")
+        synchronized(webDiagRing) {
+            for (line in webDiagRing) {
+                sb.append(line).append('\n')
+            }
+        }
+        return sb.toString()
+    }
+'@.Replace('__R7_JS_REGEX__', $diagJsRegex).Replace('__R7_ACK_REGEX__', $diagAckRegex)
     $diagReplacements = @{
         '// R7DIAG_DECL' = $diagDecl
+        '// R7DIAG_DUMP_DECL' = $diagDumpDecl
         '// R7DIAG_RESUME' = 'diagnostic("activity_resume", currentGen)'
         '// R7DIAG_DESTROY' = 'if (activity.javaClass.name == "dev.dioxus.main.MainActivity") diagnostic("activity_destroy", currentGen)'
         '// R7DIAG_CREATE' = 'if (a.javaClass.name == "dev.dioxus.main.MainActivity") diagnostic("activity_create", currentGen)'
@@ -91,17 +128,35 @@ private var diagnosticCount = 0
         $diagText = $diagText.Replace($entry.Key, $entry.Value)
     }
     [System.IO.File]::WriteAllText($diagBridge, $diagText, [System.Text.UTF8Encoding]::new($false))
+    $diagService = Join-Path $mainSrc "kotlin\com\suyashyadav21\whytify\poc\WhytifyMediaService.kt"
+    $diagServiceText = Get-Content -LiteralPath $diagService -Raw
+    $serviceDumpNeedle = '// R7DIAG_SERVICE_DUMP'
+    if (([regex]::Matches($diagServiceText, [regex]::Escape($serviceDumpNeedle))).Count -ne 1) { throw "Diagnostic service marker missing or repeated: $serviceDumpNeedle" }
+    $serviceDumpImpl = @'
+override fun dump(
+        fd: java.io.FileDescriptor?,
+        writer: java.io.PrintWriter?,
+        args: Array<out String>?
+    ) {
+        if (writer != null) {
+            writer.print(WhytifyAudioBridge.dumpDiagnostics())
+            writer.flush()
+        }
+    }
+'@
+    $diagServiceText = $diagServiceText.Replace($serviceDumpNeedle, $serviceDumpImpl)
+    [System.IO.File]::WriteAllText($diagService, $diagServiceText, [System.Text.UTF8Encoding]::new($false))
     # Wry's normal console logger is disabled in Release. Forward only the exact,
     # numeric diagnostic marker from the generated diagnostic WebChromeClient.
-    $chromeHook = @'
+    $chromeHook = @"
 override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
     val diagnosticMessage = consoleMessage.message() ?: ""
-    if (diagnosticMessage.matches(Regex("R7DIAG_JS seq=[0-9]+ kind=(visible|hidden|dom_frame|ui_click|ui_pointerup) rev=[0-9]+ mono_ms=[0-9]+")) ||
-        diagnosticMessage.matches(Regex("R7DIAG_ACK seq=[0-9]+ kind=(ws_auth|ws_auth_fail|ws_close|ws_err|blob_rx|raf_sched|flush_start|flush_done|run_err|ack_send|ack_ok|ack_fail|vis_chg) rs=[0-9]+ mono_ms=[0-9]+"))) {
+    if (diagnosticMessage.matches(Regex("$diagJsRegex")) ||
+        diagnosticMessage.matches(Regex("$diagAckRegex"))) {
       com.suyashyadav21.whytify.poc.WhytifyAudioBridge.diagnosticWeb(diagnosticMessage)
       return true
     }
-'@
+"@
     $chromeText = $chromeText.Replace($chromeNeedle, $chromeHook)
     [System.IO.File]::WriteAllText($diagChrome, $chromeText, [System.Text.UTF8Encoding]::new($false))
 }

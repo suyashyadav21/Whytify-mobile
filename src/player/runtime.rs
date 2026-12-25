@@ -861,6 +861,7 @@ impl PlaybackActor {
                     #[cfg(target_os = "android")]
                     {
                         crate::features::player::set_snapshot_foreground(false);
+                        #[cfg(feature = "lifecycle-diagnostics")]
                         crate::android::set_host_foreground(false);
                     }
                     self.save_before_exit();
@@ -874,6 +875,7 @@ impl PlaybackActor {
                     #[cfg(target_os = "android")]
                     {
                         crate::features::player::set_snapshot_foreground(true);
+                        #[cfg(feature = "lifecycle-diagnostics")]
                         crate::android::set_host_foreground(true);
                     }
                     self.emit_effect(UiEffect::ReconcileSnapshot);

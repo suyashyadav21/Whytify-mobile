@@ -38,7 +38,8 @@ pub fn launch_virtual_dom_blocking(virtual_dom: VirtualDom, mut desktop_config: 
 
             Event::UserEvent(event) => match event {
                 UserWindowEvent::Poll(id) => {
-                    crate::edits::host_diag("poll_dispatch", 0, 0);
+                    #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                    crate::edits::host_diag("poll_dispatch", crate::edits::window_id_tag(id), 0);
                     app.poll_vdom(id);
                 }
                 UserWindowEvent::NewWindow => app.handle_new_window(),
@@ -97,17 +98,21 @@ pub fn launch_virtual_dom_blocking(virtual_dom: VirtualDom, mut desktop_config: 
                     {
                         let current = tao::platform::android::prelude::activity_generation();
                         if msg.generation == 0 || msg.generation != current {
+                            #[cfg(feature = "lifecycle-diagnostics")]
                             crate::edits::host_diag("ipc_drop_stale", msg.generation, current);
                             return;
                         }
-                        let method_id = match msg.method() {
-                            IpcMethod::Initialize => 1,
-                            IpcMethod::UserEvent => 2,
-                            IpcMethod::Query => 3,
-                            IpcMethod::BrowserOpen => 4,
-                            IpcMethod::Other(_) => 5,
-                        };
-                        crate::edits::host_diag("ipc_rx", msg.generation, method_id);
+                        #[cfg(feature = "lifecycle-diagnostics")]
+                        {
+                            let method_id = match msg.method() {
+                                IpcMethod::Initialize => 1,
+                                IpcMethod::UserEvent => 2,
+                                IpcMethod::Query => 3,
+                                IpcMethod::BrowserOpen => 4,
+                                IpcMethod::Other(_) => 5,
+                            };
+                            crate::edits::host_diag("ipc_rx", msg.generation, method_id);
+                        }
                     }
                     match msg.method() {
                         IpcMethod::Initialize => app.handle_initialize_msg(id),

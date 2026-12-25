@@ -14,7 +14,7 @@ categories = ["multimedia::audio", "gui"]
 
 [features]
 default = []
-lifecycle-diagnostics = []
+lifecycle-diagnostics = ["dep:dioxus-desktop", "dioxus-desktop/lifecycle-diagnostics"]
 
 [patch.crates-io]
 dioxus-core = { path = "vendor/dioxus-core-0.7.10" }
@@ -24,6 +24,7 @@ dioxus-desktop = { path = "vendor/dioxus-desktop-0.7.10" }
 
 [dependencies]
 dioxus = { version = "0.7", features = ["router"] }
+dioxus-desktop = { version = "0.7.10", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }

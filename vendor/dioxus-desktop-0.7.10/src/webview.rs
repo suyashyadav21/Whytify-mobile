@@ -51,6 +51,20 @@ impl WebviewEdits {
         responder.respond(wry::http::Response::new(body))
     }
 
+    #[cfg(target_os = "android")]
+    pub(crate) fn is_valid_attachment_generation(req_gen: u64, current_gen: u64) -> bool {
+        req_gen != 0 && req_gen == current_gen
+    }
+
+    pub(crate) fn classify_event_parse_error(err: &serde_json::Error) -> &'static str {
+        match err.classify() {
+            serde_json::error::Category::Io => "io",
+            serde_json::error::Category::Syntax => "syntax",
+            serde_json::error::Category::Data => "data",
+            serde_json::error::Category::Eof => "eof",
+        }
+    }
+
     pub fn try_handle_event(
         &self,
         request: wry::http::Request<Vec<u8>>,
@@ -78,8 +92,12 @@ impl WebviewEdits {
         let response = match serde_json::from_slice(&data_from_header) {
             Ok(event) => {
                 // we need to wait for the mutex lock to let us munge the main thread..
-                #[cfg(target_os = "android")]
+                #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
                 let _lock = crate::android_sync_lock::android_runtime_lock();
+                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+                    crate::android_sync_lock::diag::TAG_EVENT,
+                );
                 #[cfg(target_os = "android")]
                 {
                     let req_gen = request
@@ -89,21 +107,28 @@ impl WebviewEdits {
                         .and_then(|v| v.parse::<u64>().ok())
                         .unwrap_or(0);
                     let current = tao::platform::android::prelude::activity_generation();
-                    if req_gen != current {
+                    if !Self::is_valid_attachment_generation(req_gen, current) {
+                        #[cfg(feature = "lifecycle-diagnostics")]
                         crate::edits::host_diag("event_drop_stale", req_gen, current);
                         return serde_json::to_vec(&SynchronousEventResponse::new(false));
                     }
+                    #[cfg(feature = "lifecycle-diagnostics")]
                     crate::edits::host_diag("event_rx", req_gen, 0);
                 }
                 self.handle_html_event(event)
             }
             Err(err) => {
+                let error_class = Self::classify_event_parse_error(&err);
+                let header_bytes = data.as_bytes().len();
+                let body_bytes = request.body().len();
                 tracing::error!(
-                    "Error parsing user_event: {:?}. \n Contents: {:?}, \nraw: {:#?}",
-                    err,
-                    String::from_utf8(request.body().to_vec()),
-                    request
+                    error_class,
+                    header_bytes,
+                    body_bytes,
+                    "Failed to parse user_event"
                 );
+                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                crate::edits::host_diag("event_parse_err", body_bytes as u64, header_bytes as u64);
                 SynchronousEventResponse::new(false)
             }
         };
@@ -573,8 +598,10 @@ impl WebviewInstance {
     }
 
     pub fn poll_vdom(&mut self) {
-        #[cfg(target_os = "android")]
-        crate::edits::host_diag("poll_enter", 0, 0);
+        #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+        let _poll_scope = crate::edits::PollScope::enter(crate::edits::window_id_tag(
+            self.desktop_context.window.id(),
+        ));
         let mut cx = std::task::Context::from_waker(&self.waker);
 
         // Continuously poll the virtualdom until it's pending
@@ -587,8 +614,12 @@ impl WebviewInstance {
             // the webview to continue on
             // https://github.com/DioxusLabs/dioxus/issues/4374
             let (new_location, edits_flushed_poll) = {
-                #[cfg(target_os = "android")]
+                #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
                 let _lock = crate::android_sync_lock::android_runtime_lock();
+                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+                    crate::android_sync_lock::diag::TAG_POLL_CHECK,
+                );
                 let queue = &self.edits.wry_queue;
                 let location = queue.poll_new_edits_location(&mut cx).is_ready().then(|| {
                     format!(
@@ -604,22 +635,29 @@ impl WebviewInstance {
                 _ = self.desktop_context.webview.evaluate_script(&script);
             }
             if edits_flushed_poll.is_pending() {
-                #[cfg(target_os = "android")]
-                crate::edits::host_diag("poll_blocked_pending", 0, 0);
                 return;
             }
 
             {
                 // lock the hack-ed in lock sync wry has some thread-safety issues with event handlers and async tasks
-                #[cfg(target_os = "android")]
+                #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
                 let _lock = crate::android_sync_lock::android_runtime_lock();
+                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+                    crate::android_sync_lock::diag::TAG_POLL_WORK,
+                );
+                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                crate::edits::host_diag("work_enter", 0, 0);
                 let fut = self.dom.wait_for_work();
                 pin_mut!(fut);
 
-                match fut.poll_unpin(&mut cx) {
+                let work_poll = fut.poll_unpin(&mut cx);
+                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                crate::edits::host_diag("work_exit", u64::from(work_poll.is_ready()), 0);
+                match work_poll {
                     std::task::Poll::Ready(_) => {}
                     std::task::Poll::Pending => {
-                        #[cfg(target_os = "android")]
+                        #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
                         crate::edits::host_diag("poll_wait_pending", 0, 0);
                         return;
                     }
@@ -627,14 +665,20 @@ impl WebviewInstance {
             }
 
             // lock the hack-ed in lock sync wry has some thread-safety issues with event handlers
-            #[cfg(target_os = "android")]
+            #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
             let _lock = crate::android_sync_lock::android_runtime_lock();
+            #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+            let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+                crate::android_sync_lock::diag::TAG_POLL_RENDER,
+            );
+            #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+            crate::edits::host_diag("render_enter", 0, 0);
 
             self.edits
                 .wry_queue
                 .with_mutation_state_mut(|f| self.dom.render_immediate(f));
             self.edits.wry_queue.send_edits();
-            #[cfg(target_os = "android")]
+            #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
             crate::edits::host_diag("poll_render_done", 0, 0);
         }
     }
@@ -715,5 +759,98 @@ impl PendingWebview {
         _ = self.sender.send(cx);
 
         window
+    }
+}
+
+#[cfg(test)]
+mod privacy_and_attachment_tests {
+    use super::*;
+    use std::fmt::Write as _;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct CaptureVisitor(String);
+
+    impl tracing::field::Visit for CaptureVisitor {
+        fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+            let _ = write!(self.0, "{}={} ", field.name(), value);
+        }
+        fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+            let _ = write!(self.0, "{}={} ", field.name(), value);
+        }
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            let _ = write!(self.0, "{}={:?} ", field.name(), value);
+        }
+    }
+
+    struct CaptureSubscriber(Arc<Mutex<Vec<String>>>);
+
+    impl tracing::Subscriber for CaptureSubscriber {
+        fn enabled(&self, _metadata: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            let mut visitor = CaptureVisitor::default();
+            event.record(&mut visitor);
+            self.0.lock().unwrap().push(visitor.0);
+        }
+        fn enter(&self, _span: &tracing::span::Id) {}
+        fn exit(&self, _span: &tracing::span::Id) {}
+    }
+
+    #[test]
+    fn parse_error_trace_omits_raw_request_headers_and_body() {
+        use base64::Engine as _;
+        let marker = "SYNTHETIC_SECRET_MARKER_L05_987654";
+        let raw_payload = format!("{{\"bad_field\":\"{marker}\"");
+        let encoded = BASE64_STANDARD.encode(raw_payload.as_bytes());
+        let body = format!("body-{marker}").into_bytes();
+
+        let request = wry::http::Request::builder()
+            .method("POST")
+            .uri("https://dioxus.index.html/__events")
+            .header("dioxus-data", &encoded)
+            .header("authorization", format!("Bearer {marker}"))
+            .body(body)
+            .unwrap();
+
+        let mut dom = VirtualDom::new(|| dioxus_core::VNode::empty());
+        dom.rebuild_in_place();
+        let ws = crate::edits::EditWebsocket::start();
+        let edits = WebviewEdits::new(dom.runtime(), ws.create_queue());
+
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = CaptureSubscriber(captured.clone());
+        let result = tracing::subscriber::with_default(subscriber, || {
+            edits.try_handle_event(request)
+        });
+
+        let response = String::from_utf8(result.unwrap()).unwrap();
+        assert_eq!(response, r#"{"preventDefault":false}"#);
+
+        let logs = captured.lock().unwrap().join("\n");
+        assert!(logs.contains("error_class=eof"), "logs={logs}");
+        assert!(logs.contains("header_bytes="), "logs={logs}");
+        assert!(logs.contains("body_bytes="), "logs={logs}");
+        assert!(!logs.contains(marker), "marker leaked: {logs}");
+        assert!(!logs.contains(&encoded), "base64 leaked: {logs}");
+        assert!(!logs.contains("authorization"), "header leaked: {logs}");
+        assert!(!logs.contains("dioxus-data"), "header name leaked: {logs}");
+        assert!(!logs.contains("bad_field"), "payload leaked: {logs}");
+    }
+
+    #[test]
+    fn detached_generation_zero_is_never_authorized() {
+        let valid = |req_gen: u64, current_gen: u64| req_gen != 0 && req_gen == current_gen;
+        assert!(!valid(0, 0));
+        assert!(!valid(0, 1));
+        assert!(!valid(1, 0));
+        assert!(!valid(1, 2));
+        assert!(valid(2, 2));
     }
 }

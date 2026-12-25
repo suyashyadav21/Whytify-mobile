@@ -65,6 +65,7 @@ devtools = [
 ]
 fullscreen = ["wry/fullscreen"]
 gnu = []
+lifecycle-diagnostics = ["tao/lifecycle-diagnostics"]
 tokio_runtime = ["dep:tokio"]
 transparent = ["wry/transparent"]
 

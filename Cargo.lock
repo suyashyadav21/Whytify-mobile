@@ -7072,6 +7072,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "dioxus",
+ "dioxus-desktop",
  "directories",
  "discord-rich-presence",
  "ebur128",

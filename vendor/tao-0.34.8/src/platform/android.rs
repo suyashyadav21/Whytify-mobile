@@ -8,6 +8,8 @@ pub mod prelude {
   pub use crate::platform_impl::ndk_glue::*;
   pub use tao_macros::{android_fn, generate_package_name};
 }
+#[cfg(feature = "lifecycle-diagnostics")]
+pub use crate::platform_impl::{diag_snapshot, TaoDiagSnapshot};
 use crate::{
   event_loop::{EventLoop, EventLoopWindowTarget},
   platform_impl::ndk_glue::Rect,
