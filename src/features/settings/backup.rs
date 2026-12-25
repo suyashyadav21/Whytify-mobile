@@ -31,8 +31,10 @@ pub struct AndroidBackupEvent {
     pub error: String,
 }
 
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 const MAX_PENDING_PICKERS: usize = 16;
 
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 #[derive(Default)]
 struct PendingPickers {
     map: HashMap<u64, (String, tokio::sync::oneshot::Sender<AndroidBackupEvent>)>,

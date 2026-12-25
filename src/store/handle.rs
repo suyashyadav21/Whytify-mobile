@@ -189,6 +189,7 @@ impl<T: Versioned> Store<T> {
     }
 
     /// Write pending changes now, on the calling thread.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn flush(&self) -> Result<(), StoreError> {
         let _gate = lock_persistence();
         self.flush_locked()
