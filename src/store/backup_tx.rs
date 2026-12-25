@@ -459,4 +459,161 @@ mod tests {
         drop(store);
         let _ = fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn d01_post_restore_revert_to_pre_restore_value_is_persisted_on_disk() {
+        let dir = temp_dir();
+        let store = Store::<Settings>::open(&dir);
+        // State A: low_power = false
+        store
+            .update(|s| {
+                let mut s = s.clone();
+                s.low_power = false;
+                s
+            })
+            .unwrap();
+        let gate = lock_persistence();
+        store.flush_locked().unwrap();
+
+        // Restore state B: low_power = true
+        let mut restored = (*store.get()).clone();
+        restored.low_power = true;
+        let bytes = versioned::encode(&restored).unwrap();
+        commit_file_ops(&dir, &[("settings.json", Some(bytes.clone()))], 1).unwrap();
+        store
+            .replace_committed_locked(restored, &[("settings.json", Some(bytes))])
+            .unwrap();
+
+        // Immediately revert back to A before debounce and flush.
+        store
+            .update_locked(|s| {
+                let mut s = s.clone();
+                s.low_power = false;
+                s
+            })
+            .unwrap();
+        store.flush_locked().unwrap();
+        drop(gate);
+
+        let memory = store.get().low_power;
+        drop(store);
+        let (reopened, _) = versioned::load::<Settings>(&dir);
+        assert!(!memory);
+        assert!(
+            !reopened.low_power,
+            "D01 regression: disk retained stale restored value"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn d01_removed_sidecar_recreated_after_restore_is_persisted() {
+        use crate::store::Library;
+        let dir = temp_dir();
+        let store = Store::<Library>::open(&dir);
+        let q = crate::player::queue::QueueSnapshot {
+            tracks: vec![crate::model::Track {
+                id: "t1".into(),
+                title: "One".into(),
+                ..Default::default()
+            }],
+            current: Some(0),
+            ..Default::default()
+        };
+        store
+            .update(|l| {
+                let mut l = l.clone();
+                l.last_queue = Some(q.clone());
+                l
+            })
+            .unwrap();
+        let gate = lock_persistence();
+        store.flush_locked().unwrap();
+        assert!(dir.join(crate::store::library::LAST_QUEUE_FILE).is_file());
+
+        // Restore removes the queue sidecar.
+        let mut restored = (*store.get()).clone();
+        restored.last_queue = None;
+        let lib_bytes = versioned::encode(&restored).unwrap();
+        commit_file_ops(
+            &dir,
+            &[
+                ("library.json", Some(lib_bytes.clone())),
+                (crate::store::library::LAST_QUEUE_FILE, None),
+            ],
+            2,
+        )
+        .unwrap();
+        store
+            .replace_committed_locked(
+                restored,
+                &[
+                    ("library.json", Some(lib_bytes)),
+                    (crate::store::library::LAST_QUEUE_FILE, None),
+                ],
+            )
+            .unwrap();
+        assert!(!dir.join(crate::store::library::LAST_QUEUE_FILE).exists());
+
+        // Recreate the exact same queue sidecar after restore -> must write back to disk!
+        store
+            .update_locked(|l| {
+                let mut l = l.clone();
+                l.last_queue = Some(q);
+                l
+            })
+            .unwrap();
+        store.flush_locked().unwrap();
+        drop(gate);
+        assert!(dir.join(crate::store::library::LAST_QUEUE_FILE).is_file());
+        drop(store);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn d03_podcasts_restore_preserves_subscriptions_progress_and_subsequent_saves() {
+        use crate::store::podcasts::{episode_id, PodcastEpisode, PodcastFeed, PodcastsStore};
+        let dir = temp_dir();
+        let store = Store::<PodcastsStore>::open(&dir);
+        let ep_id = episode_id("https://example.com/rss", "ep1");
+        let mut restored = PodcastsStore::default();
+        restored.upsert_feed(PodcastFeed {
+            url: "https://example.com/rss".into(),
+            title: "Show".into(),
+            speed: Some(1.5),
+            episodes: vec![PodcastEpisode {
+                id: ep_id.clone(),
+                guid: "ep1".into(),
+                title: "Ep 1".into(),
+                duration_ms: 100_000,
+                resume_ms: 25_000,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let gate = lock_persistence();
+        let bytes = versioned::encode(&restored).unwrap();
+        commit_file_ops(&dir, &[("podcasts.json", Some(bytes.clone()))], 1).unwrap();
+        store
+            .replace_committed_locked(restored, &[("podcasts.json", Some(bytes))])
+            .unwrap();
+
+        // Post-restore progress mutation must persist cleanly.
+        store
+            .update_locked(|p| {
+                let mut p = p.clone();
+                p.record_progress(&ep_id, 60_000, 100_000);
+                p
+            })
+            .unwrap();
+        store.flush_locked().unwrap();
+        drop(gate);
+        drop(store);
+
+        let (reopened, _) = versioned::load::<PodcastsStore>(&dir);
+        assert_eq!(reopened.feeds.len(), 1);
+        assert_eq!(reopened.feeds[0].speed, Some(1.5));
+        assert_eq!(reopened.feeds[0].episodes[0].resume_ms, 60_000);
+        let _ = fs::remove_dir_all(dir);
+    }
 }

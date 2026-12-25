@@ -233,8 +233,12 @@ pub enum PlaybackCommand {
     },
     LocalLibraryPrepared(PreparedLibraryBatch),
     RestoreSession,
-    BackupPrepare(oneshot::Sender<()>),
+    BackupPrepare {
+        op_id: u64,
+        ack: oneshot::Sender<bool>,
+    },
     BackupFinish {
+        op_id: u64,
         committed: bool,
         ack: oneshot::Sender<()>,
     },
@@ -406,7 +410,7 @@ impl PlaybackHandle {
 }
 
 struct PlaybackActor {
-    backup_suspended: bool,
+    backup_op_id: Option<u64>,
     state: PlaybackState,
     order: EventOrder,
     duration_generation: u64,
@@ -448,7 +452,7 @@ impl PlaybackActor {
         play_request: Arc<AtomicU64>,
     ) -> Self {
         Self {
-            backup_suspended: false,
+            backup_op_id: None,
             state: PlaybackState::default(),
             order: EventOrder::default(),
             duration_generation: 0,
@@ -499,11 +503,28 @@ impl PlaybackActor {
                         let revision = self.snapshot_tx.borrow().diagnostic_revision;
                         crate::lifecycle_diagnostics::event(kind, revision, self.state.core.generation);
                     }
-                    if self.backup_suspended {
-                        if let PlaybackCommand::BackupFinish { committed, ack } = cmd {
-                            self.finish_backup_restore(committed);
-                            self.backup_suspended = false;
-                            let _ = ack.send(());
+                    if let Some(active_op) = self.backup_op_id {
+                        match cmd {
+                            PlaybackCommand::BackupFinish {
+                                op_id,
+                                committed,
+                                ack,
+                            } => {
+                                if op_id == active_op {
+                                    self.finish_backup_restore(committed);
+                                    self.backup_op_id = None;
+                                }
+                                let _ = ack.send(());
+                            }
+                            PlaybackCommand::BackupPrepare { ack, .. } => {
+                                // Reject overlapping restore attempts explicitly.
+                                let _ = ack.send(false);
+                            }
+                            PlaybackCommand::SaveBeforeExit(Some(ack)) => {
+                                // Do not block shutdown callers while suspended; durable restore owns disk.
+                                let _ = ack.send(());
+                            }
+                            _ => {}
                         }
                     } else {
                         self.handle_command(cmd);
@@ -525,7 +546,7 @@ impl PlaybackActor {
                                 AndroidEvent::Transport { .. } => crate::lifecycle_diagnostics::event("actor_native_transport", 0, self.state.core.generation),
                                 _ => {}
                             }
-                            if !self.backup_suspended {
+                            if self.backup_op_id.is_none() {
                                 self.handle_native_event(ev);
                             }
                             self.publish_snapshot();
@@ -577,14 +598,18 @@ impl PlaybackActor {
 
     fn handle_command(&mut self, cmd: PlaybackCommand) {
         match cmd {
-            PlaybackCommand::BackupPrepare(ack) => {
-                self.state.core.persist_token += 1;
-                self.stop_engine();
-                self.backup_suspended = true;
-                let _ = ack.send(());
+            PlaybackCommand::BackupPrepare { op_id, ack } => {
+                if self.backup_op_id.is_some() {
+                    let _ = ack.send(false);
+                } else {
+                    self.state.core.persist_token += 1;
+                    self.stop_engine();
+                    self.backup_op_id = Some(op_id);
+                    let _ = ack.send(true);
+                }
             }
-            PlaybackCommand::BackupFinish { committed, ack } => {
-                self.finish_backup_restore(committed);
+            PlaybackCommand::BackupFinish { ack, .. } => {
+                // Ignore stale or unmatched BackupFinish when no restore is active.
                 let _ = ack.send(());
             }
             PlaybackCommand::PlayNow { tracks, start } => self.play_now(&tracks, start),
@@ -3380,6 +3405,86 @@ mod tests {
             }
         }
         assert!(saw_reconcile);
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn d02_backup_prepare_rejects_overlap_and_stale_finish_cannot_resume() {
+        let (dir, stores) = temp_stores("d02_overlap");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend, Arc::new(MockResolver), stores, Some(rx));
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            // Prepare op 10 succeeds.
+            let (tx1, rx1) = tokio::sync::oneshot::channel();
+            handle.send(PlaybackCommand::BackupPrepare {
+                op_id: 10,
+                ack: tx1,
+            });
+            assert!(rx1.await.unwrap());
+
+            // Overlapping prepare op 11 must be rejected.
+            let (tx2, rx2) = tokio::sync::oneshot::channel();
+            handle.send(PlaybackCommand::BackupPrepare {
+                op_id: 11,
+                ack: tx2,
+            });
+            assert!(!rx2.await.unwrap());
+
+            // Stale finish for op 99 must NOT unsuspend op 10.
+            let (ftx_stale, frx_stale) = tokio::sync::oneshot::channel();
+            handle.send(PlaybackCommand::BackupFinish {
+                op_id: 99,
+                committed: false,
+                ack: ftx_stale,
+            });
+            frx_stale.await.unwrap();
+
+            // Verify still suspended: another prepare (op 12) is still rejected.
+            let (tx3, rx3) = tokio::sync::oneshot::channel();
+            handle.send(PlaybackCommand::BackupPrepare {
+                op_id: 12,
+                ack: tx3,
+            });
+            assert!(!rx3.await.unwrap());
+
+            // Matching finish for op 10 resumes the actor cleanly without autoplay.
+            let (ftx_ok, frx_ok) = tokio::sync::oneshot::channel();
+            handle.send(PlaybackCommand::BackupFinish {
+                op_id: 10,
+                committed: true,
+                ack: ftx_ok,
+            });
+            frx_ok.await.unwrap();
+            assert!(!handle.snapshot_rx.borrow().status.is_active());
+
+            // Actor is usable again for a subsequent restore attempt (op 13).
+            let (tx4, rx4) = tokio::sync::oneshot::channel();
+            handle.send(PlaybackCommand::BackupPrepare {
+                op_id: 13,
+                ack: tx4,
+            });
+            assert!(rx4.await.unwrap());
+
+            // Failed restore (committed=false) also releases suspension safely.
+            let (ftx_fail, frx_fail) = tokio::sync::oneshot::channel();
+            handle.send(PlaybackCommand::BackupFinish {
+                op_id: 13,
+                committed: false,
+                ack: ftx_fail,
+            });
+            frx_fail.await.unwrap();
+            assert!(!handle.snapshot_rx.borrow().status.is_active());
+        });
 
         drop(handle);
         let _ = std::fs::remove_dir_all(dir);

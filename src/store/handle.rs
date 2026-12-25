@@ -154,6 +154,40 @@ impl<T: Versioned> Store<T> {
         self.inner.wake.notify_all();
     }
 
+    /// Publish a value that has already been durably committed to disk (e.g. by `backup_tx`).
+    /// Updates both in-memory state and the writer's `last` byte cache, advances `written_gen`,
+    /// clears any stale dirty flag or prior IO failure, and preserves all subsequent mutations.
+    /// Caller holds the process-wide persistence gate.
+    pub(crate) fn replace_committed_locked(
+        &self,
+        value: T,
+        committed: &[(&'static str, Option<Vec<u8>>)],
+    ) -> Result<Arc<T>, StoreError> {
+        match self.inner.mode.load(Ordering::SeqCst) {
+            READ_ONLY => return Err(StoreError::ReadOnly),
+            HALTED => return Ok(self.get()),
+            _ => {}
+        }
+        let next = Arc::new(value.sanitize());
+        let gen = {
+            let mut state = lock(&self.inner.state);
+            let mut io = lock(&self.inner.io);
+            let mut sched = lock(&self.inner.sched);
+            *state = next.clone();
+            let gen = self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
+            io.last.clear();
+            for (name, bytes) in committed {
+                io.last.insert(*name, bytes.clone().unwrap_or_default());
+            }
+            io.written_gen = gen;
+            io.failed = false;
+            sched.dirty = false;
+            gen
+        };
+        let _ = gen;
+        Ok(next)
+    }
+
     /// Write pending changes now, on the calling thread.
     pub fn flush(&self) -> Result<(), StoreError> {
         let _gate = lock_persistence();

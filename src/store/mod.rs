@@ -86,6 +86,9 @@ pub fn health() -> Health {
         read_only |= !l.try_recover();
         recovered = l.report().recovered_from;
     }
+    if let Some(p) = PODCASTS.get() {
+        read_only |= !p.try_recover();
+    }
     Health {
         read_only,
         recovered,
@@ -94,11 +97,36 @@ pub fn health() -> Health {
 
 /// Write everything pending now (window close, before a restart).
 pub fn flush_all() {
+    let _ = flush_all_checked();
+}
+
+/// Write everything pending across all initialized stores while reporting the first error.
+pub fn flush_all_checked() -> Result<(), StoreError> {
+    let _gate = lock_persistence();
+    flush_all_locked()
+}
+
+/// Caller holds the process-wide persistence gate.
+pub(crate) fn flush_all_locked() -> Result<(), StoreError> {
+    let mut first_err: Option<StoreError> = None;
     if let Some(s) = SETTINGS.get() {
-        let _ = s.flush();
+        if let Err(e) = s.flush_locked() {
+            first_err.get_or_insert(e);
+        }
     }
     if let Some(l) = LIBRARY.get() {
-        let _ = l.flush();
+        if let Err(e) = l.flush_locked() {
+            first_err.get_or_insert(e);
+        }
+    }
+    if let Some(p) = PODCASTS.get() {
+        if let Err(e) = p.flush_locked() {
+            first_err.get_or_insert(e);
+        }
+    }
+    match first_err {
+        Some(e) => Err(e),
+        None => Ok(()),
     }
 }
 
@@ -107,4 +135,5 @@ pub fn halt_all() {
     // Opening is harmless here: a halted store never writes.
     settings().halt();
     library().halt();
+    podcasts().halt();
 }

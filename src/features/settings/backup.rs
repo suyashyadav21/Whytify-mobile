@@ -2,7 +2,8 @@
 //! with validated preview, Merge (default) / Replace confirmation, crash-safe transactional writes,
 //! and Android SAF (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`) streaming support.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use dioxus::prelude::*;
@@ -30,31 +31,80 @@ pub struct AndroidBackupEvent {
     pub error: String,
 }
 
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn android_result_slot() -> &'static Mutex<Option<AndroidBackupEvent>> {
-    static SLOT: OnceLock<Mutex<Option<AndroidBackupEvent>>> = OnceLock::new();
-    SLOT.get_or_init(|| Mutex::new(None))
+const MAX_PENDING_PICKERS: usize = 16;
+
+#[derive(Default)]
+struct PendingPickers {
+    map: HashMap<u64, (String, tokio::sync::oneshot::Sender<AndroidBackupEvent>)>,
+}
+
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+fn android_pending_pickers() -> &'static Mutex<PendingPickers> {
+    static PENDING: OnceLock<Mutex<PendingPickers>> = OnceLock::new();
+    PENDING.get_or_init(|| Mutex::new(PendingPickers::default()))
 }
 
 #[cfg(any(target_os = "android", test))]
-pub fn deliver_android_result(request_id: u64, action: String, path: String, error: String) {
-    if let Ok(mut slot) = android_result_slot().lock() {
-        *slot = Some(AndroidBackupEvent {
+fn register_android_picker(
+    request_id: u64,
+    expected_action: &str,
+) -> Result<tokio::sync::oneshot::Receiver<AndroidBackupEvent>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut guard = android_pending_pickers()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if guard.map.len() >= MAX_PENDING_PICKERS {
+        return Err("Too many pending backup picker requests.".to_owned());
+    }
+    guard
+        .map
+        .insert(request_id, (expected_action.to_owned(), tx));
+    Ok(rx)
+}
+
+#[cfg(any(target_os = "android", test))]
+struct PickerCleanupGuard(u64);
+
+#[cfg(any(target_os = "android", test))]
+impl Drop for PickerCleanupGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = android_pending_pickers().lock() {
+            guard.map.remove(&self.0);
+        }
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+pub fn deliver_android_result(
+    request_id: u64,
+    action: String,
+    path: String,
+    error: String,
+) -> bool {
+    let sender = {
+        let mut guard = android_pending_pickers()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let matches = guard.map.get(&request_id).is_some_and(|(expected, _)| {
+            expected.is_empty() || action.is_empty() || expected == &action
+        });
+        if matches {
+            guard.map.remove(&request_id).map(|(_, tx)| tx)
+        } else {
+            None
+        }
+    };
+    if let Some(tx) = sender {
+        let _ = tx.send(AndroidBackupEvent {
             request_id,
             action,
             path,
             error,
         });
+        true
+    } else {
+        false
     }
-}
-
-#[cfg(target_os = "android")]
-fn take_android_result(expected_req: u64) -> Option<AndroidBackupEvent> {
-    let mut slot = android_result_slot().lock().ok()?;
-    if slot.as_ref().is_some_and(|e| e.request_id == expected_req) {
-        return slot.take();
-    }
-    None
 }
 
 fn now_ms() -> u64 {
@@ -88,12 +138,17 @@ fn error_text(e: &BackupError) -> String {
 }
 
 fn build_export_bytes() -> Result<Vec<u8>, String> {
-    store::flush_all();
+    // Hold the persistence gate across flush + snapshot so exported JSON represents
+    // one consistent state across settings, library, podcasts, and saved queue.
+    let _gate = store::lock_persistence();
+    store::flush_all_locked().map_err(|e| e.to_string())?;
+    let settings = store::settings().get();
     let lib = store::library().get();
+    let podcasts = store::podcasts().get();
     let doc = backup::to_backup_v2(
-        &store::settings().get(),
+        &settings,
         &lib,
-        Some(&store::podcasts().get()),
+        Some(&podcasts),
         lib.last_queue.as_ref(),
         Some(if cfg!(target_os = "android") {
             "com.suyashyadav21.whytify.poc"
@@ -106,13 +161,17 @@ fn build_export_bytes() -> Result<Vec<u8>, String> {
 }
 
 #[cfg(target_os = "android")]
-async fn wait_android_backup(req: u64) -> AndroidBackupEvent {
-    loop {
-        if let Some(ev) = take_android_result(req) {
-            return ev;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-    }
+async fn wait_android_backup(
+    req: u64,
+    rx: tokio::sync::oneshot::Receiver<AndroidBackupEvent>,
+) -> AndroidBackupEvent {
+    let _cleanup = PickerCleanupGuard(req);
+    rx.await.unwrap_or_else(|_| AndroidBackupEvent {
+        request_id: req,
+        action: String::new(),
+        path: String::new(),
+        error: "cancelled".to_owned(),
+    })
 }
 
 #[cfg(target_os = "android")]
@@ -141,13 +200,14 @@ async fn export() -> Result<bool, String> {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+        let rx = register_android_picker(req, "backup_export")?;
         crate::android::launch_backup_picker(
             req,
             "backup_export",
             &staged.to_string_lossy(),
             &filename,
         );
-        let ev = wait_android_backup(req).await;
+        let ev = wait_android_backup(req, rx).await;
         let _ = std::fs::remove_file(&staged);
         return match ev.error.as_str() {
             "" => Ok(true),
@@ -181,8 +241,9 @@ async fn pick_and_parse_backup() -> Result<Option<BackupData>, String> {
     #[cfg(target_os = "android")]
     {
         let req = next_backup_req();
+        let rx = register_android_picker(req, "backup_import")?;
         crate::android::launch_backup_picker(req, "backup_import", "", "");
-        let ev = wait_android_backup(req).await;
+        let ev = wait_android_backup(req, rx).await;
         match ev.error.as_str() {
             "" => {}
             "cancelled" => return Ok(None),
@@ -230,17 +291,43 @@ async fn pick_and_parse_backup() -> Result<Option<BackupData>, String> {
     }
 }
 
-async fn commit_backup_restore(data: BackupData, mode: ImportMode) -> Result<(), String> {
+static BACKUP_RESTORE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static NEXT_BACKUP_OP_ID: AtomicU64 = AtomicU64::new(1);
+
+struct RestoreInFlightGuard;
+impl Drop for RestoreInFlightGuard {
+    fn drop(&mut self) {
+        BACKUP_RESTORE_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
+async fn run_restore_transaction(data: BackupData, mode: ImportMode) -> Result<(), String> {
+    if BACKUP_RESTORE_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Err("Another backup restore is already in progress.".to_owned());
+    }
+    let _in_flight = RestoreInFlightGuard;
+    let op_id = NEXT_BACKUP_OP_ID.fetch_add(1, Ordering::Relaxed);
+
     #[cfg(target_os = "android")]
     {
         let (tx, rx) = tokio::sync::oneshot::channel();
         crate::player::runtime::android_runtime()
-            .send(crate::player::runtime::PlaybackCommand::BackupPrepare(tx));
-        rx.await.map_err(|e| e.to_string())?;
+            .send(crate::player::runtime::PlaybackCommand::BackupPrepare { op_id, ack: tx });
+        match rx.await {
+            Ok(true) => {}
+            Ok(false) => return Err("Another backup restore is already in progress.".to_owned()),
+            Err(e) => return Err(e.to_string()),
+        }
     }
     #[cfg(not(target_os = "android"))]
-    if ctl::STATUS.read().is_active() {
-        ctl::toggle_pause();
+    {
+        let _ = op_id;
+        if ctl::STATUS.read().is_active() {
+            ctl::toggle_pause();
+        }
     }
 
     let result = tokio::task::spawn_blocking(move || {
@@ -282,38 +369,36 @@ async fn commit_backup_restore(data: BackupData, mode: ImportMode) -> Result<(),
             &known_local_ids,
         );
         let dir = crate::backend::data_dir();
+        let settings_bytes = encode(&next_settings).map_err(|e| e.to_string())?;
+        let library_bytes = encode(&next_library).map_err(|e| e.to_string())?;
+        let podcasts_bytes = encode(&next_podcasts).map_err(|e| e.to_string())?;
+        let queue_bytes = next_library
+            .last_queue
+            .as_ref()
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|e| e.to_string())?;
         let files: Vec<(&str, Option<Vec<u8>>)> = vec![
-            (
-                "settings.json",
-                Some(encode(&next_settings).map_err(|e| e.to_string())?),
-            ),
-            (
-                "library.json",
-                Some(encode(&next_library).map_err(|e| e.to_string())?),
-            ),
-            (
-                "podcasts.json",
-                Some(encode(&next_podcasts).map_err(|e| e.to_string())?),
-            ),
-            (
-                crate::store::library::LAST_QUEUE_FILE,
-                next_library
-                    .last_queue
-                    .as_ref()
-                    .map(serde_json::to_vec)
-                    .transpose()
-                    .map_err(|e| e.to_string())?,
-            ),
+            ("settings.json", Some(settings_bytes.clone())),
+            ("library.json", Some(library_bytes.clone())),
+            ("podcasts.json", Some(podcasts_bytes.clone())),
+            (crate::store::library::LAST_QUEUE_FILE, queue_bytes.clone()),
         ];
         backup_tx::commit_file_ops(&dir, &files, now_ms()).map_err(|e| e.to_string())?;
         settings
-            .update_locked(|_| next_settings)
+            .replace_committed_locked(next_settings, &[("settings.json", Some(settings_bytes))])
             .map_err(|e| e.to_string())?;
         podcasts
-            .update_locked(|_| next_podcasts)
+            .replace_committed_locked(next_podcasts, &[("podcasts.json", Some(podcasts_bytes))])
             .map_err(|e| e.to_string())?;
         library
-            .update_locked(|_| next_library)
+            .replace_committed_locked(
+                next_library,
+                &[
+                    ("library.json", Some(library_bytes)),
+                    (crate::store::library::LAST_QUEUE_FILE, queue_bytes),
+                ],
+            )
             .map_err(|e| e.to_string())?;
         Ok::<(), String>(())
     })
@@ -325,12 +410,22 @@ async fn commit_backup_restore(data: BackupData, mode: ImportMode) -> Result<(),
         let (tx, rx) = tokio::sync::oneshot::channel();
         crate::player::runtime::android_runtime().send(
             crate::player::runtime::PlaybackCommand::BackupFinish {
+                op_id,
                 committed: result.is_ok(),
                 ack: tx,
             },
         );
-        rx.await.map_err(|e| e.to_string())?;
+        let _ = rx.await;
     }
+    result
+}
+
+async fn commit_backup_restore(data: BackupData, mode: ImportMode) -> Result<(), String> {
+    // Run the transaction on a process-owned Tokio task so unmounting BackupCard
+    // at any await point can never drop the future before BackupFinish executes.
+    let result = tokio::spawn(run_restore_transaction(data, mode))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
     result?;
     notify_library_changed();
     super::boot::apply_stored();
@@ -599,5 +694,53 @@ pub fn BackupCard() -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn d08_picker_per_request_routing_rejects_stale_and_cleans_up_on_drop() {
+        let mut rx1 = register_android_picker(9001, "backup_import").unwrap();
+        let rx2 = register_android_picker(9002, "backup_export").unwrap();
+
+        // Stale/unregistered ID and mismatched action are rejected without disturbing active waiters.
+        assert!(!deliver_android_result(
+            9999,
+            "backup_import".into(),
+            "x".into(),
+            String::new()
+        ));
+        assert!(!deliver_android_result(
+            9001,
+            "backup_export".into(),
+            "x".into(),
+            String::new()
+        ));
+
+        // Dropping waiter cleanup guard removes the entry so late results are ignored.
+        {
+            let _cleanup = PickerCleanupGuard(9002);
+            drop(rx2);
+        }
+        assert!(!deliver_android_result(
+            9002,
+            "backup_export".into(),
+            "y".into(),
+            String::new()
+        ));
+
+        // Valid delivery reaches only the matching live waiter.
+        assert!(deliver_android_result(
+            9001,
+            "backup_import".into(),
+            "/tmp/fake.json".into(),
+            String::new()
+        ));
+        let ev = rx1.try_recv().unwrap();
+        assert_eq!(ev.request_id, 9001);
+        assert_eq!(ev.path, "/tmp/fake.json");
     }
 }
