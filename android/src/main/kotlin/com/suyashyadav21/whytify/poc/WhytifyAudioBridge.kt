@@ -64,6 +64,7 @@ object WhytifyAudioBridge {
     private var appContext: Context? = null
     private var activityRef = WeakReference<Activity>(null)
     private var lifecycleRegistered = false
+    private var lifecycleEpoch = 0L
     private var networkCallbackRegistered = false
     private var idleReceiverRegistered = false
     @Volatile private var pendingOpenNowPlaying = false
@@ -95,8 +96,15 @@ object WhytifyAudioBridge {
         mainHandler.post { nativeOnTransport(3) }
     }
 
-    private fun onTransportPersist() {
-        mainHandler.post { nativeOnTransport(4) }
+    private fun onTransportPersist(activity: Activity? = null, epoch: Long = lifecycleEpoch) {
+        mainHandler.post {
+            if (epoch != lifecycleEpoch) return@post
+            if (activity != null) {
+                val current = activityRef.get()
+                if (current != null && current !== activity) return@post
+            }
+            nativeOnTransport(4)
+        }
     }
 
     @JvmStatic
@@ -174,6 +182,7 @@ object WhytifyAudioBridge {
                 if (activity.javaClass.name != "dev.dioxus.main.MainActivity") return
                 if (activity.isDestroyed || activity.isFinishing) return
                 // R7DIAG_RESUME
+                lifecycleEpoch++
                 activityRef = WeakReference(activity)
                 // Reapplying the last validated DOM appearance after an external picker returns
                 // keeps the WebView palette and system bars aligned if Android recreated its view.
@@ -204,8 +213,9 @@ object WhytifyAudioBridge {
                     // MainActivity is already attached and owns foreground state.
                     val current = activityRef.get()
                     if (current != null && current !== a) return
+                    val stopEpoch = ++lifecycleEpoch
                     // R7DIAG_STOP
-                    onTransportPersist()
+                    onTransportPersist(a, stopEpoch)
                 }
             }
             override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}

@@ -240,6 +240,8 @@ pub(crate) struct WebviewInstance {
     pub edits: WebviewEdits,
     pub desktop_context: DesktopContext,
     pub waker: Waker,
+    #[cfg(target_os = "android")]
+    allow_recovery_reload: Arc<std::sync::atomic::AtomicBool>,
 
     // Wry assumes the webcontext is alive for the lifetime of the webview.
     // We need to keep the webcontext alive, otherwise the webview will crash
@@ -413,6 +415,10 @@ impl WebviewInstance {
 
         let navigation_handler = cfg.navigation_handler.take();
         let page_loaded = AtomicU64::new(0);
+        #[cfg(target_os = "android")]
+        let allow_recovery_reload = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(target_os = "android")]
+        let allow_recovery_reload_nav = allow_recovery_reload.clone();
 
         let mut webview = WebViewBuilder::new_with_web_context(&mut web_context)
             .with_bounds(wry::Rect {
@@ -436,6 +442,14 @@ impl WebviewInstance {
                     let generation = tao::platform::android::prelude::activity_generation();
                     #[cfg(not(target_os = "android"))]
                     let generation = 1;
+                    #[cfg(target_os = "android")]
+                    if generation != 0
+                        && allow_recovery_reload_nav
+                            .swap(false, std::sync::atomic::Ordering::SeqCst)
+                    {
+                        page_loaded.store(generation, std::sync::atomic::Ordering::SeqCst);
+                        return true;
+                    }
                     return generation != 0
                         && page_loaded.swap(generation, std::sync::atomic::Ordering::SeqCst)
                             != generation;
@@ -591,6 +605,8 @@ impl WebviewInstance {
             dom,
             edits,
             waker: tao_waker(shared.proxy.clone(), desktop_context.window.id()),
+            #[cfg(target_os = "android")]
+            allow_recovery_reload,
             desktop_context,
             _menu: menu,
             _web_context: web_context,
@@ -613,7 +629,7 @@ impl WebviewInstance {
             // find the socket has been closed, we create a new socket and send it to
             // the webview to continue on
             // https://github.com/DioxusLabs/dioxus/issues/4374
-            let (new_location, edits_flushed_poll) = {
+            let (new_location, edits_flushed_poll, observed_doc_seq, should_recover) = {
                 #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
                 let _lock = crate::android_sync_lock::android_runtime_lock();
                 #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
@@ -621,15 +637,45 @@ impl WebviewInstance {
                     crate::android_sync_lock::diag::TAG_POLL_CHECK,
                 );
                 let queue = &self.edits.wry_queue;
-                let location = queue.poll_new_edits_location(&mut cx).is_ready().then(|| {
-                    format!(
-                        "window.interpreter.waitForRequest(\"{edits_path}\", \"{expected_key}\");",
-                        edits_path = queue.edits_path(),
-                        expected_key = queue.required_server_key()
-                    )
-                });
-                (location, queue.poll_edits_flushed(&mut cx))
+                #[cfg(target_os = "android")]
+                let doc_seq = queue.document_seq();
+                #[cfg(not(target_os = "android"))]
+                let doc_seq = 0u64;
+                let location = queue
+                    .poll_new_edits_location(&mut cx)
+                    .is_ready()
+                    .then(|| queue.edits_location_script());
+                #[cfg(target_os = "android")]
+                let (flushed, recover) = match queue.poll_edits_flushed_android(&mut cx) {
+                    crate::edits::EditFlushPoll::Ready => (std::task::Poll::Ready(()), false),
+                    crate::edits::EditFlushPoll::Pending
+                    | crate::edits::EditFlushPoll::DocNotReady => {
+                        (std::task::Poll::Pending, false)
+                    }
+                    crate::edits::EditFlushPoll::Failed(_failure) => {
+                        // Halt incremental edits against an uncertain DOM; initiate at most
+                        // one bounded clean renderer resync per incident (F02/F03).
+                        let do_recover = queue.record_delivery_failure();
+                        (std::task::Poll::Pending, do_recover)
+                    }
+                };
+                #[cfg(not(target_os = "android"))]
+                let (flushed, recover) = (queue.poll_edits_flushed(&mut cx), false);
+                (location, flushed, doc_seq, recover)
             };
+            #[cfg(not(target_os = "android"))]
+            let _ = (observed_doc_seq, should_recover);
+            #[cfg(target_os = "android")]
+            if should_recover {
+                self.edits.wry_queue.reset_for_document();
+                self.allow_recovery_reload
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                _ = self
+                    .desktop_context
+                    .webview
+                    .load_url("https://dioxus.index.html/");
+                return;
+            }
             if let Some(script) = new_location {
                 // Never hold the runtime lock across a JNI operation.
                 _ = self.desktop_context.webview.evaluate_script(&script);
@@ -647,7 +693,9 @@ impl WebviewInstance {
                     crate::android_sync_lock::diag::TAG_POLL_WORK,
                 );
                 #[cfg(target_os = "android")]
-                if !self.edits.wry_queue.is_document_ready() {
+                if !self.edits.wry_queue.is_document_ready()
+                    || self.edits.wry_queue.document_seq() != observed_doc_seq
+                {
                     return;
                 }
                 #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
@@ -675,9 +723,11 @@ impl WebviewInstance {
             let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
                 crate::android_sync_lock::diag::TAG_POLL_RENDER,
             );
-            // Revalidate document readiness under the final guard before mutating DOM.
+            // Revalidate document readiness AND document generation under the final guard before mutating DOM.
             #[cfg(target_os = "android")]
-            if !self.edits.wry_queue.is_document_ready() {
+            if !self.edits.wry_queue.is_document_ready()
+                || self.edits.wry_queue.document_seq() != observed_doc_seq
+            {
                 return;
             }
             #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]

@@ -210,6 +210,195 @@ fn index_request(
 fn module_loader(root_id: &str, headless: bool, edit_state: &WebviewEdits) -> String {
     let edits_path = edit_state.wry_queue.edits_path();
     let expected_key = edit_state.wry_queue.required_server_key();
+    #[cfg(target_os = "android")]
+    let android_transport_script = r#"
+    // Paired Android transport adapter (F02/F03/F04):
+    // - Session-isolated WebSocket and queued batch state (never shared across sockets).
+    // - 24-byte LE header (doc_seq, conn_seq, edit_seq) on server->client binary frames.
+    // - 25-byte LE ACK (doc_seq, conn_seq, edit_seq, status: 1=Applied, 2=ConvFailed, 3=ApplyFailed).
+    // - Closes socket on auth failure; bounded reconnect (max 3) only for the active session.
+    (function(interp) {
+        var HEADER_BYTES = 24;
+        var ACK_BYTES = 25;
+        var ACK_APPLIED = 1;
+        var ACK_CONV_FAILED = 2;
+        var ACK_APPLY_FAILED = 3;
+        var MAX_RECONNECTS = 3;
+        var activeSession = null;
+        var reconnectTimer = null;
+
+        function encodeAck(docLo, docHi, connLo, connHi, editLo, editHi, status) {
+            var buf = new ArrayBuffer(ACK_BYTES);
+            var view = new DataView(buf);
+            view.setUint32(0, docLo, true);
+            view.setUint32(4, docHi, true);
+            view.setUint32(8, connLo, true);
+            view.setUint32(12, connHi, true);
+            view.setUint32(16, editLo, true);
+            view.setUint32(20, editHi, true);
+            view.setUint8(24, status);
+            return buf;
+        }
+
+        function sendAck(session, batch, status) {
+            if (!session || session !== activeSession || !session.active) return false;
+            var ws = session.ws;
+            if (!ws || ws.readyState !== 1) return false;
+            try {
+                ws.send(encodeAck(batch.docLo, batch.docHi, batch.connLo, batch.connHi, batch.editLo, batch.editHi, status));
+                return true;
+            } catch (_) {
+                try { ws.close(); } catch (__) {}
+                return false;
+            }
+        }
+
+        function retireActiveSession() {
+            if (reconnectTimer !== null) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+            var prev = activeSession;
+            activeSession = null;
+            if (prev) {
+                prev.active = false;
+                prev.queued = [];
+                try { if (prev.ws && prev.ws.readyState < 2) prev.ws.close(); } catch (_) {}
+            }
+        }
+
+        function flushSession(session) {
+            if (!session || session !== activeSession || !session.active) return;
+            var batches = session.queued;
+            session.queued = [];
+            for (var i = 0; i < batches.length; i++) {
+                if (!session.active || session !== activeSession) return;
+                var batch = batches[i];
+                try {
+                    interp.run_from_bytes(batch.payload);
+                } catch (e) {
+                    sendAck(session, batch, ACK_APPLY_FAILED);
+                    session.active = false;
+                    try { if (session.ws && session.ws.readyState < 2) session.ws.close(); } catch (_) {}
+                    throw e;
+                }
+                sendAck(session, batch, ACK_APPLIED);
+            }
+        }
+
+        function openSession(editsPath, requiredKey, attempt) {
+            retireActiveSession();
+            var ws = new WebSocket(editsPath);
+            var session = {
+                ws: ws,
+                url: editsPath,
+                authenticated: false,
+                active: true,
+                queued: [],
+                rafScheduled: false,
+                attempt: attempt || 0
+            };
+            activeSession = session;
+            interp.edits = ws;
+
+            ws.onclose = function() {
+                if (session !== activeSession || session.ws !== ws) return;
+                session.active = false;
+                session.queued = [];
+                if (session.attempt >= MAX_RECONNECTS) return;
+                var nextAttempt = session.attempt + 1;
+                var delayMs = 100 * Math.pow(2, session.attempt);
+                reconnectTimer = setTimeout(function() {
+                    reconnectTimer = null;
+                    if (session !== activeSession || session.ws !== ws) return;
+                    if (interp.edits !== ws) return;
+                    openSession(editsPath, requiredKey, nextAttempt);
+                }, delayMs);
+            };
+
+            ws.onmessage = function(event) {
+                if (session !== activeSession || !session.active || session.ws !== ws) return;
+                var data = event.data;
+                if (typeof data === "string") {
+                    if (data === requiredKey) {
+                        session.authenticated = true;
+                        session.attempt = 0;
+                    } else {
+                        session.active = false;
+                        try { ws.close(); } catch (_) {}
+                    }
+                    return;
+                }
+                if (!(data instanceof Blob)) return;
+                if (!session.authenticated) {
+                    session.active = false;
+                    try { ws.close(); } catch (_) {}
+                    return;
+                }
+                data.arrayBuffer().then(
+                    function(buffer) {
+                        if (session !== activeSession || !session.active || session.ws !== ws) return;
+                        if (!buffer || buffer.byteLength < HEADER_BYTES) {
+                            session.active = false;
+                            try { ws.close(); } catch (_) {}
+                            return;
+                        }
+                        var view = new DataView(buffer);
+                        var batch = {
+                            docLo: view.getUint32(0, true),
+                            docHi: view.getUint32(4, true),
+                            connLo: view.getUint32(8, true),
+                            connHi: view.getUint32(12, true),
+                            editLo: view.getUint32(16, true),
+                            editHi: view.getUint32(20, true),
+                            payload: buffer.slice(HEADER_BYTES)
+                        };
+                        if ((batch.docLo === 0 && batch.docHi === 0) || (batch.editLo === 0 && batch.editHi === 0)) {
+                            session.active = false;
+                            try { ws.close(); } catch (_) {}
+                            return;
+                        }
+                        session.queued.push(batch);
+                        if (!session.rafScheduled) {
+                            session.rafScheduled = true;
+                            requestAnimationFrame(function() {
+                                session.rafScheduled = false;
+                                if (session !== activeSession || !session.active || session.ws !== ws) return;
+                                flushSession(session);
+                            });
+                        }
+                    },
+                    function(err) {
+                        if (session === activeSession && session.active && session.ws === ws) {
+                            session.active = false;
+                            try { ws.close(); } catch (_) {}
+                        }
+                        throw err;
+                    }
+                );
+            };
+        }
+
+        interp.waitForRequest = function(editsPath, requiredKey) {
+            openSession(editsPath, requiredKey, 0);
+        };
+        interp.rafEdits = function(bytes) {
+            // Unframed fallback disabled on Android: all mutations must carry (doc, conn, edit) header.
+            if (activeSession && activeSession.active) {
+                try { activeSession.ws.close(); } catch (_) {}
+                activeSession.active = false;
+            }
+        };
+        interp.flushQueuedBytes = function() {
+            if (activeSession) flushSession(activeSession);
+        };
+        interp.markEditsFinished = function() {
+            // ACKs are emitted per-batch with (doc_seq, conn_seq, edit_seq, status) inside flushSession.
+        };
+    })(window.interpreter);
+"#;
+    #[cfg(not(target_os = "android"))]
+    let android_transport_script = "";
     #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
     let diag_script = r#"
     // Diagnostic-only acknowledgement tracing (bounded, numeric-only, never swallows errors or alters scheduling).
@@ -325,7 +514,7 @@ fn module_loader(root_id: &str, headless: bool, edit_state: &WebviewEdits) -> St
 
     // The native interpreter extends the sledgehammer interpreter with a few extra methods that we use for IPC
     window.interpreter = new NativeInterpreter("{BASE_URI}", {headless});
-{diag_script}
+{android_transport_script}{diag_script}
     // Wait for the page to load before sending the initialize message
     window.onload = function() {{
         let root_element = window.document.getElementById("{root_id}");

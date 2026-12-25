@@ -126,6 +126,9 @@ pub fn PlayerRoot() -> Element {
                 let should_apply = if !foreground {
                     let fg_wake = SNAPSHOT_FG_NOTIFY.notified();
                     tokio::pin!(fg_wake);
+                    // Register waiter BEFORE checking SNAPSHOT_FOREGROUND so a concurrent
+                    // false -> true transition cannot drop notify_waiters() between check and poll.
+                    fg_wake.as_mut().enable();
                     if SNAPSHOT_FOREGROUND.load(std::sync::atomic::Ordering::Acquire) {
                         true
                     } else {

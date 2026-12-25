@@ -860,6 +860,8 @@ impl PlaybackActor {
                 4 => {
                     #[cfg(any(target_os = "android", test))]
                     crate::features::player::set_snapshot_foreground(false);
+                    #[cfg(target_os = "android")]
+                    crate::android::set_edits_foreground(false);
                     #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
                     crate::android::set_host_foreground(false);
                     self.save_before_exit();
@@ -872,6 +874,8 @@ impl PlaybackActor {
                     // and wake background snapshot waiters before triggering reconciliation.
                     #[cfg(any(target_os = "android", test))]
                     crate::features::player::set_snapshot_foreground(true);
+                    #[cfg(target_os = "android")]
+                    crate::android::set_edits_foreground(true);
                     #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
                     crate::android::set_host_foreground(true);
                     self.emit_effect(UiEffect::ReconcileSnapshot);

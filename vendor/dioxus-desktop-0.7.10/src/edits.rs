@@ -1101,6 +1101,227 @@ pub extern "C" fn dioxus_desktop_dump_host_diag(buf: *mut u8, cap: usize) -> usi
     n
 }
 
+    // Always compiled on Android (independent of lifecycle-diagnostics) so F02 timeout
+    // clock only runs while the Activity is genuinely visible in the foreground.
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    const EDIT_HEADER_BYTES: usize = 24;
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    const EDIT_ACK_BYTES: usize = 25;
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    const MAX_CONCURRENT_HANDSHAKES: usize = 8;
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    const EDIT_ACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    const MAX_RECOVERY_ATTEMPTS: u32 = 2;
+
+    static EDITS_FOREGROUND: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(true);
+    static EDITS_RESUME_EPOCH_MS: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
+    static EDITS_CLOCK_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+    #[inline]
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn edits_now_ms() -> u64 {
+        EDITS_CLOCK_START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_millis() as u64
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn is_edits_foreground() -> bool {
+        EDITS_FOREGROUND.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn set_edits_foreground_flag(foreground: bool) {
+        let prev = EDITS_FOREGROUND.swap(foreground, std::sync::atomic::Ordering::AcqRel);
+        if foreground && !prev {
+            // Grant a fresh visible grace period upon resume so legitimate delayed ACKs
+            // from background rAF suspension do not immediately trigger recovery.
+            EDITS_RESUME_EPOCH_MS.store(edits_now_ms(), std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn visible_age_ms(sent_ms: u64, now_ms: u64) -> u64 {
+        if !is_edits_foreground() {
+            return 0;
+        }
+        let resume_ms = EDITS_RESUME_EPOCH_MS.load(std::sync::atomic::Ordering::Acquire);
+        let effective_start = sent_ms.max(resume_ms);
+        now_ms.saturating_sub(effective_start)
+    }
+
+    #[no_mangle]
+    pub extern "C" fn dioxus_desktop_set_edits_foreground(fg: u8) {
+        set_edits_foreground_flag(fg != 0);
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) enum AckStatus {
+        Applied = 1,
+        ConvFailed = 2,
+        ApplyFailed = 3,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) struct AckFrame {
+        pub(crate) doc_seq: u64,
+        pub(crate) conn_seq: u64,
+        pub(crate) edit_seq: u64,
+        pub(crate) status: AckStatus,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) enum EditFailure {
+        Canceled,
+        Disconnected,
+        ConvFailed,
+        ApplyFailed,
+        InvalidAck,
+        Timeout,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) enum EditDeliveryOutcome {
+        Applied,
+        Failed(EditFailure),
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) enum EditFlushPoll {
+        Ready,
+        Pending,
+        DocNotReady,
+        Failed(EditFailure),
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) enum RecoveryState {
+        Healthy,
+        Invalidated,
+        Recovering,
+        Exhausted,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) struct RecoveryController {
+        state: RecoveryState,
+        attempts: u32,
+        max_attempts: u32,
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    impl RecoveryController {
+        pub(crate) fn new(max_attempts: u32) -> Self {
+            Self {
+                state: RecoveryState::Healthy,
+                attempts: 0,
+                max_attempts,
+            }
+        }
+
+        pub(crate) fn state(&self) -> RecoveryState {
+            self.state
+        }
+
+        pub(crate) fn attempts(&self) -> u32 {
+            self.attempts
+        }
+
+        pub(crate) fn can_send_incremental(&self) -> bool {
+            self.state == RecoveryState::Healthy
+        }
+
+        /// Transition to Invalidated and return true iff a fresh bounded recovery should start.
+        pub(crate) fn record_failure(&mut self) -> bool {
+            self.state = RecoveryState::Invalidated;
+            if self.attempts < self.max_attempts {
+                self.attempts = self.attempts.saturating_add(1);
+                self.state = RecoveryState::Recovering;
+                true
+            } else {
+                self.state = RecoveryState::Exhausted;
+                false
+            }
+        }
+
+        /// A verified Applied ACK on a fresh document restores Healthy state.
+        pub(crate) fn mark_healthy(&mut self) {
+            self.state = RecoveryState::Healthy;
+            self.attempts = 0;
+        }
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn encode_edit_frame(
+        doc_seq: u64,
+        conn_seq: u64,
+        edit_seq: u64,
+        payload: &[u8],
+    ) -> Vec<u8> {
+        let mut out = Vec::with_capacity(EDIT_HEADER_BYTES + payload.len());
+        out.extend_from_slice(&doc_seq.to_le_bytes());
+        out.extend_from_slice(&conn_seq.to_le_bytes());
+        out.extend_from_slice(&edit_seq.to_le_bytes());
+        out.extend_from_slice(payload);
+        out
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn decode_ack_frame(bytes: &[u8]) -> Option<AckFrame> {
+        if bytes.len() != EDIT_ACK_BYTES {
+            return None;
+        }
+        let doc_seq = u64::from_le_bytes(bytes[0..8].try_into().ok()?);
+        let conn_seq = u64::from_le_bytes(bytes[8..16].try_into().ok()?);
+        let edit_seq = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
+        let status = match bytes[24] {
+            1 => AckStatus::Applied,
+            2 => AckStatus::ConvFailed,
+            3 => AckStatus::ApplyFailed,
+            _ => return None,
+        };
+        Some(AckFrame {
+            doc_seq,
+            conn_seq,
+            edit_seq,
+            status,
+        })
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn validate_ack_frame(
+        bytes: &[u8],
+        expected_doc_seq: u64,
+        expected_conn_seq: u64,
+        expected_edit_seq: u64,
+    ) -> Option<AckStatus> {
+        if expected_doc_seq == 0 || expected_conn_seq == 0 || expected_edit_seq == 0 {
+            return None;
+        }
+        let frame = decode_ack_frame(bytes)?;
+        if frame.doc_seq == expected_doc_seq
+            && frame.conn_seq == expected_conn_seq
+            && frame.edit_seq == expected_edit_seq
+        {
+            Some(frame.status)
+        } else {
+            None
+        }
+    }
+
 /// This handles communication between the requests that the webview makes and the interpreter.
 #[derive(Clone)]
 pub(crate) struct WryQueue {
@@ -1122,10 +1343,10 @@ impl WryQueue {
         inner.document_seq = inner.document_seq.saturating_add(1);
         let doc_seq = inner.document_seq;
         inner.edits_in_progress = None;
-        #[cfg(feature = "lifecycle-diagnostics")]
-        {
-            inner.edits_in_progress_seq = 0;
-        }
+        inner.edits_in_progress_since_ms = 0;
+        #[cfg(not(target_os = "android"))]
+        let _ = inner.edits_in_progress_since_ms;
+        inner.edits_in_progress_seq = 0;
         inner.mutation_state = MutationState::default();
         inner.document_ready = false;
         let id = inner.location.webview_id;
@@ -1146,10 +1367,27 @@ impl WryQueue {
     }
 
     #[cfg(target_os = "android")]
+    pub(crate) fn document_seq(&self) -> u64 {
+        self.inner.borrow().document_seq
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn can_send_incremental(&self) -> bool {
+        self.inner.borrow().recovery.can_send_incremental()
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn record_delivery_failure(&self) -> bool {
+        self.inner.borrow_mut().recovery.record_failure()
+    }
+
+    #[cfg(target_os = "android")]
     pub(crate) fn begin_document(&self) {
         let mut inner = self.inner.borrow_mut();
         inner.document_seq = inner.document_seq.saturating_add(1);
         inner.document_ready = true;
+        // Keep RecoveryState::Recovering until the first verified Applied ACK arrives so
+        // repeated immediate failures hit the MAX_RECOVERY_ATTEMPTS circuit breaker (F02).
         let id = inner.location.webview_id;
         let doc_seq = inner.document_seq;
         #[cfg(feature = "lifecycle-diagnostics")]
@@ -1158,48 +1396,124 @@ impl WryQueue {
         let _ = (id, doc_seq);
     }
 
+    /// Send the initial remount batch for a freshly initialized document. Permitted while
+    /// `Healthy` or `Recovering` (never while `Invalidated` or `Exhausted`).
+    #[cfg(target_os = "android")]
+    pub(crate) fn send_initial_edits(&self) {
+        let allowed = matches!(
+            self.inner.borrow().recovery.state(),
+            RecoveryState::Healthy | RecoveryState::Recovering
+        );
+        if !allowed {
+            return;
+        }
+        self.send_edits_inner();
+    }
+
     /// Send a list of mutations to the webview
     pub(crate) fn send_edits(&self) {
+        #[cfg(target_os = "android")]
+        if !self.inner.borrow().recovery.can_send_incremental() {
+            return;
+        }
+        self.send_edits_inner();
+    }
+
+    fn send_edits_inner(&self) {
         let mut myself = self.inner.borrow_mut();
         let webview_id = myself.location.webview_id;
         let serialized_edits = myself.mutation_state.export_memory();
+        #[cfg(target_os = "android")]
+        let doc_seq = myself.document_seq;
+        #[cfg(not(target_os = "android"))]
+        let doc_seq = 0u64;
         #[cfg(feature = "lifecycle-diagnostics")]
-        let (edit_seq, doc_seq) = {
-            #[cfg(target_os = "android")]
-            let doc_seq = myself.document_seq;
-            #[cfg(not(target_os = "android"))]
-            let doc_seq = 0;
+        let edit_seq = {
             let len = serialized_edits.len() as u64;
-            let edit_seq = diag::diag_store().mark_edit_queued(webview_id, doc_seq, len);
-            (edit_seq, doc_seq)
+            diag::diag_store().mark_edit_queued(webview_id, doc_seq, len)
         };
-        let receiver = myself.websocket.send_edits(
-            webview_id,
-            serialized_edits,
-            #[cfg(feature = "lifecycle-diagnostics")]
-            edit_seq,
-            #[cfg(feature = "lifecycle-diagnostics")]
-            doc_seq,
-        );
-        #[cfg(feature = "lifecycle-diagnostics")]
+        #[cfg(not(feature = "lifecycle-diagnostics"))]
+        let edit_seq = myself.next_edit_seq();
+        let receiver = myself
+            .websocket
+            .send_edits(webview_id, serialized_edits, edit_seq, doc_seq);
+        myself.edits_in_progress_seq = edit_seq;
+        #[cfg(target_os = "android")]
         {
-            myself.edits_in_progress_seq = edit_seq;
+            myself.edits_in_progress_since_ms = edits_now_ms();
         }
         myself.edits_in_progress = Some(receiver);
     }
 
+    /// Android typed flush status (distinguishes Ready, Pending, DocNotReady, and explicit Failure).
+    #[cfg(target_os = "android")]
+    pub(crate) fn poll_edits_flushed_android(
+        &self,
+        cx: &mut std::task::Context<'_>,
+    ) -> EditFlushPoll {
+        let mut self_mut = self.inner.borrow_mut();
+        if !self_mut.document_ready {
+            #[cfg(feature = "lifecycle-diagnostics")]
+            diag::diag_store().mark_poll_blocked(1, 0);
+            return EditFlushPoll::DocNotReady;
+        }
+        let active_seq = self_mut.edits_in_progress_seq;
+        let sent_ms = self_mut.edits_in_progress_since_ms;
+        if let Some(receiver) = self_mut.edits_in_progress.as_mut() {
+            match receiver.poll_unpin(cx) {
+                std::task::Poll::Ready(Ok(EditDeliveryOutcome::Applied)) => {
+                    self_mut.edits_in_progress = None;
+                    self_mut.edits_in_progress_since_ms = 0;
+                    self_mut.recovery.mark_healthy();
+                    #[cfg(feature = "lifecycle-diagnostics")]
+                    diag::diag_store().clear_poll_blocked();
+                    EditFlushPoll::Ready
+                }
+                std::task::Poll::Ready(Ok(EditDeliveryOutcome::Failed(failure))) => {
+                    self_mut.edits_in_progress = None;
+                    self_mut.edits_in_progress_since_ms = 0;
+                    #[cfg(feature = "lifecycle-diagnostics")]
+                    diag::diag_store().clear_poll_blocked();
+                    EditFlushPoll::Failed(failure)
+                }
+                std::task::Poll::Ready(Err(_canceled)) => {
+                    // Never treat a canceled/dropped sender as Applied on Android (F03).
+                    self_mut.edits_in_progress = None;
+                    self_mut.edits_in_progress_since_ms = 0;
+                    #[cfg(feature = "lifecycle-diagnostics")]
+                    diag::diag_store().clear_poll_blocked();
+                    EditFlushPoll::Failed(EditFailure::Canceled)
+                }
+                std::task::Poll::Pending => {
+                    if visible_age_ms(sent_ms, edits_now_ms()) >= EDIT_ACK_TIMEOUT.as_millis() as u64
+                    {
+                        self_mut.edits_in_progress = None;
+                        self_mut.edits_in_progress_since_ms = 0;
+                        #[cfg(feature = "lifecycle-diagnostics")]
+                        diag::diag_store().clear_poll_blocked();
+                        EditFlushPoll::Failed(EditFailure::Timeout)
+                    } else {
+                        #[cfg(feature = "lifecycle-diagnostics")]
+                        diag::diag_store().mark_poll_blocked(2, active_seq);
+                        let _ = active_seq;
+                        EditFlushPoll::Pending
+                    }
+                }
+            }
+        } else {
+            #[cfg(feature = "lifecycle-diagnostics")]
+            diag::diag_store().clear_poll_blocked();
+            EditFlushPoll::Ready
+        }
+    }
+
     /// Wait until all pending edits have been rendered in the webview
+    #[cfg(not(target_os = "android"))]
     pub(crate) fn poll_edits_flushed(
         &self,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<()> {
         let mut self_mut = self.inner.borrow_mut();
-        #[cfg(target_os = "android")]
-        if !self_mut.document_ready {
-            #[cfg(feature = "lifecycle-diagnostics")]
-            diag::diag_store().mark_poll_blocked(1, 0);
-            return std::task::Poll::Pending;
-        }
         #[cfg(feature = "lifecycle-diagnostics")]
         let active_seq = self_mut.edits_in_progress_seq;
         if let Some(receiver) = self_mut.edits_in_progress.as_mut() {
@@ -1224,6 +1538,10 @@ impl WryQueue {
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<()> {
         let mut self_mut = self.inner.borrow_mut();
+        let current_version = self_mut.location.server.lock().unwrap().version;
+        if current_version != self_mut.observed_location_version {
+            return std::task::Poll::Ready(());
+        }
         let poll = self_mut
             .server_location_changed_future
             .as_mut()
@@ -1234,6 +1552,22 @@ impl WryQueue {
                 owned_notify_future(self_mut.server_location_changed.clone());
         }
         poll
+    }
+
+    /// Read `(version, edits_path, required_server_key)` under a single lock acquisition (F04).
+    pub(crate) fn edits_location_script(&self) -> String {
+        let mut inner = self.inner.borrow_mut();
+        let (version, port, client_key, server_key) = {
+            let server = inner.location.server.lock().unwrap();
+            (server.version, server.port, server.client_key, server.server_key)
+        };
+        inner.observed_location_version = version;
+        let webview_id = inner.location.webview_id;
+        let key_hex = encode_key_string(&client_key);
+        let expected_key = encode_key_string(&server_key);
+        format!(
+            "window.interpreter.waitForRequest(\"ws://127.0.0.1:{port}/{webview_id}/{key_hex}\", \"{expected_key}\");"
+        )
     }
 
     /// Get the websocket path that the webview should connect to in order to receive edits
@@ -1260,9 +1594,13 @@ pub(crate) struct WryQueueInner {
     location: WebviewWebsocketLocation,
     websocket: EditWebsocket,
     // If this webview is currently waiting for an edit to be flushed. We don't run the virtual dom while this is true to avoid running effects before the dom has been updated
-    edits_in_progress: Option<oneshot::Receiver<()>>,
-    #[cfg(feature = "lifecycle-diagnostics")]
+    edits_in_progress: Option<oneshot::Receiver<EditDeliveryOutcome>>,
     edits_in_progress_seq: u64,
+    #[cfg(target_os = "android")]
+    edits_in_progress_since_ms: u64,
+    #[cfg(not(feature = "lifecycle-diagnostics"))]
+    local_edit_seq: u64,
+    observed_location_version: u64,
     // The socket may be killed by the OS while running. If it does, this channel will receive the new server location
     server_location_changed: Arc<Notify>,
     server_location_changed_future: Pin<Box<dyn Future<Output = ()>>>,
@@ -1271,6 +1609,16 @@ pub(crate) struct WryQueueInner {
     document_ready: bool,
     #[cfg(target_os = "android")]
     document_seq: u64,
+    #[cfg(target_os = "android")]
+    recovery: RecoveryController,
+}
+
+impl WryQueueInner {
+    #[cfg(not(feature = "lifecycle-diagnostics"))]
+    fn next_edit_seq(&mut self) -> u64 {
+        self.local_edit_seq = self.local_edit_seq.saturating_add(1);
+        self.local_edit_seq
+    }
 }
 
 /// The location of a webview websocket connection. This is used to identify the webview and the port it is connected to.
@@ -1283,6 +1631,8 @@ pub(crate) struct WebviewWebsocketLocation {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ServerLocation {
+    /// Monotonic version bumped on every listener restart (F04).
+    version: u64,
     /// The port the websocket is on
     port: u16,
     /// A key that every websocket connection that originates from this application will use to identify itself.
@@ -1300,6 +1650,7 @@ pub(crate) fn start_server() -> (ServerLocation, TcpListener) {
         .expect("Failed to bind local TCP listener for edit socket");
     let port = server.local_addr().unwrap().port();
     let location = ServerLocation {
+        version: 1,
         port,
         client_key,
         server_key,
@@ -1314,6 +1665,7 @@ pub(crate) fn start_server() -> (ServerLocation, TcpListener) {
 pub(crate) struct EditWebsocket {
     current_location: Arc<Mutex<ServerLocation>>,
     max_webview_id: Arc<AtomicU32>,
+    next_conn_seq: Arc<std::sync::atomic::AtomicU64>,
     connections: Arc<RwLock<HashMap<u32, WebviewConnectionState>>>,
     server_location: Arc<Notify>,
 }
@@ -1325,17 +1677,26 @@ impl EditWebsocket {
         let notify = Arc::new(Notify::new());
         let (location, server) = start_server();
         let current_location = Arc::new(Mutex::new(location));
+        let next_conn_seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
         let connections_ = connections.clone();
         let current_location_ = current_location.clone();
         let notify_ = notify.clone();
+        let next_conn_seq_ = next_conn_seq.clone();
         std::thread::spawn(move || {
-            Self::accept_loop(notify_, server, current_location_, connections_)
+            Self::accept_loop(
+                notify_,
+                server,
+                current_location_,
+                connections_,
+                next_conn_seq_,
+            )
         });
 
         Self {
             connections,
             max_webview_id: Default::default(),
+            next_conn_seq,
             current_location,
             server_location: notify,
         }
@@ -1343,29 +1704,54 @@ impl EditWebsocket {
 
     /// Accepts incoming websocket connections and handles them in a loop.
     ///
-    /// New sockets are accepted and then put in to a new thread to handle the connection.
-    /// This is implemented using traditional sync code to allow us to be independent of the async runtime.
+    /// New sockets are accepted and then handed off to a bounded handshake thread so a
+    /// stalled or malformed peer can never block the listener accept loop (F04).
     fn accept_loop(
         notify: Arc<Notify>,
         mut server: TcpListener,
         current_location: Arc<Mutex<ServerLocation>>,
         connections: Arc<RwLock<HashMap<u32, WebviewConnectionState>>>,
+        next_conn_seq: Arc<std::sync::atomic::AtomicU64>,
     ) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let active_handshakes = Arc::new(AtomicUsize::new(0));
         loop {
             // Accept connections until we hit an error
             while let Ok((stream, _)) = server.accept() {
-                Self::handle_connection(stream, current_location.clone(), connections.clone());
+                if active_handshakes.load(Ordering::Acquire) >= MAX_CONCURRENT_HANDSHAKES {
+                    let _ = stream.shutdown(std::net::Shutdown::Both);
+                    continue;
+                }
+                active_handshakes.fetch_add(1, Ordering::AcqRel);
+                let active = active_handshakes.clone();
+                let loc = current_location.clone();
+                let conns = connections.clone();
+                let conn_counter = next_conn_seq.clone();
+                let _ = std::thread::Builder::new()
+                    .name("dx-ws-handshake".into())
+                    .spawn(move || {
+                        struct HandshakeGuard(Arc<AtomicUsize>);
+                        impl Drop for HandshakeGuard {
+                            fn drop(&mut self) {
+                                self.0.fetch_sub(1, Ordering::AcqRel);
+                            }
+                        }
+                        let _guard = HandshakeGuard(active);
+                        Self::handle_connection(stream, loc, conns, conn_counter);
+                    });
             }
 
             // Switch ports and reconnect on a different port if the server is killed by the OS. This
-            // will happen if an IOS device goes to sleep
-            //
-            // For security, it is important that the keys are also regenerated when the server is restarted.
-            // The client may try to reconnect to the old port that is now being used by an attacker who steals the client
-            // key and uses it to read the edits from the new port.
-            let (location, new_server) = start_server();
+            // will happen if an IOS device goes to sleep.
+            // Publish the new location tuple atomically (with bumped version) BEFORE notifying
+            // waiters so observers never read a stale port/key pair (F04).
+            let (mut location, new_server) = start_server();
+            {
+                let mut current = current_location.lock().unwrap();
+                location.version = current.version.saturating_add(1);
+                *current = location;
+            }
             notify.notify_waiters();
-            *current_location.lock().unwrap() = location;
             server = new_server;
         }
     }
@@ -1374,8 +1760,13 @@ impl EditWebsocket {
         stream: TcpStream,
         server_location: Arc<Mutex<ServerLocation>>,
         connections: Arc<RwLock<HashMap<u32, WebviewConnectionState>>>,
+        next_conn_seq: Arc<std::sync::atomic::AtomicU64>,
     ) {
         use tungstenite::handshake::server::{Request, Response};
+
+        // Bound handshake reads/writes only; cleared before normal edit frames (F04).
+        let _ = stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
+        let _ = stream.set_write_timeout(Some(HANDSHAKE_TIMEOUT));
 
         let current_server_location = { *server_location.lock().unwrap() };
         let hex_encoded_client_key = encode_key_string(&current_server_location.client_key);
@@ -1435,10 +1826,16 @@ impl EditWebsocket {
             }
         };
 
-        // Immediately send the key to authenticate the server
-        websocket
-            .send(tungstenite::Message::Text(hex_encoded_server_key.into()))
-            .unwrap();
+        // Immediately send the key to authenticate the server (fail closed without panicking).
+        if let Err(e) = websocket.send(tungstenite::Message::Text(hex_encoded_server_key.into())) {
+            tracing::error!("Error sending edit server key: {}", e);
+            return;
+        }
+
+        // Clear handshake-only deadlines before steady-state framing so hidden WebViews
+        // are never disconnected by an idle read timeout (F04).
+        let _ = websocket.get_ref().set_read_timeout(None);
+        let _ = websocket.get_ref().set_write_timeout(None);
 
         let location = match location {
             Some(loc) => loc,
@@ -1454,20 +1851,34 @@ impl EditWebsocket {
         let connections_ = connections.clone();
         let connection_token = Arc::new(());
         let token = connection_token.clone();
-        let shutdown = websocket.get_ref().try_clone().expect("clone edit socket");
-        #[cfg(feature = "lifecycle-diagnostics")]
-        let conn_seq = diag::diag_store().next_conn_seq();
+        let shutdown = match websocket.get_ref().try_clone() {
+            Ok(sock) => sock,
+            Err(e) => {
+                tracing::error!("Error cloning edit socket handle: {}", e);
+                return;
+            }
+        };
+        #[cfg_attr(
+            not(any(target_os = "android", feature = "lifecycle-diagnostics")),
+            allow(unused_variables)
+        )]
+        let conn_seq = next_conn_seq
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            .saturating_add(1);
         // Spawn a task to handle the websocket connection
         std::thread::spawn(move || {
             let mut queued_message: Option<MsgPair> = None;
             // Wait until there are edits ready to send
             'connection: while let Ok(msg) = edits_incoming_rx.recv() {
-                let data = msg.edits.clone();
-                #[cfg(feature = "lifecycle-diagnostics")]
-                let (edit_seq, doc_seq) = (msg.edit_seq, msg.doc_seq);
+                let edit_seq = msg.edit_seq;
+                let doc_seq = msg.doc_seq;
+                #[cfg(target_os = "android")]
+                let wire_bytes = encode_edit_frame(doc_seq, conn_seq, edit_seq, &msg.edits);
+                #[cfg(not(target_os = "android"))]
+                let wire_bytes = msg.edits.clone();
                 queued_message = Some(msg);
                 // Send the edits to the webview
-                if let Err(e) = websocket.send(tungstenite::Message::Binary(data.into())) {
+                if let Err(e) = websocket.send(tungstenite::Message::Binary(wire_bytes.into())) {
                     tracing::error!("Error sending edits to webview: {}", e);
                     #[cfg(feature = "lifecycle-diagnostics")]
                     diag::diag_store().mark_edit_dropped(
@@ -1477,6 +1888,11 @@ impl EditWebsocket {
                         conn_seq,
                         "ws_send_err",
                     );
+                    if let Some(failed) = queued_message.take() {
+                        let _ = failed
+                            .response
+                            .send(EditDeliveryOutcome::Failed(EditFailure::Disconnected));
+                    }
                     break 'connection;
                 }
                 #[cfg(feature = "lifecycle-diagnostics")]
@@ -1488,10 +1904,73 @@ impl EditWebsocket {
                 );
 
                 // Wait for the webview to apply the edits
+                #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
+                let mut delivery_outcome = EditDeliveryOutcome::Applied;
                 loop {
                     match websocket.read() {
-                        // We expect the webview to send a binary message when it has applied the edits
-                        // This is a signal that we can continue processing
+                        // On Android, validate exact (doc_seq, conn_seq, edit_seq, status) ACK frame (F03).
+                        #[cfg(target_os = "android")]
+                        Ok(tungstenite::Message::Binary(reply)) => {
+                            match validate_ack_frame(&reply, doc_seq, conn_seq, edit_seq) {
+                                Some(AckStatus::Applied) => {
+                                    #[cfg(feature = "lifecycle-diagnostics")]
+                                    diag::diag_store().mark_edit_ack(
+                                        location.webview_id,
+                                        edit_seq,
+                                        doc_seq,
+                                        conn_seq,
+                                    );
+                                    delivery_outcome = EditDeliveryOutcome::Applied;
+                                    break;
+                                }
+                                Some(AckStatus::ConvFailed) => {
+                                    #[cfg(feature = "lifecycle-diagnostics")]
+                                    diag::diag_store().mark_edit_dropped(
+                                        location.webview_id,
+                                        edit_seq,
+                                        doc_seq,
+                                        conn_seq,
+                                        "ws_conv_err",
+                                    );
+                                    if let Some(failed) = queued_message.take() {
+                                        let _ = failed.response.send(EditDeliveryOutcome::Failed(
+                                            EditFailure::ConvFailed,
+                                        ));
+                                    }
+                                    break 'connection;
+                                }
+                                Some(AckStatus::ApplyFailed) => {
+                                    #[cfg(feature = "lifecycle-diagnostics")]
+                                    diag::diag_store().mark_edit_dropped(
+                                        location.webview_id,
+                                        edit_seq,
+                                        doc_seq,
+                                        conn_seq,
+                                        "ws_apply_err",
+                                    );
+                                    if let Some(failed) = queued_message.take() {
+                                        let _ = failed.response.send(EditDeliveryOutcome::Failed(
+                                            EditFailure::ApplyFailed,
+                                        ));
+                                    }
+                                    break 'connection;
+                                }
+                                None => {
+                                    // Reject malformed, duplicate, or mismatched ACKs without
+                                    // completing the pending mutation (F03).
+                                    #[cfg(feature = "lifecycle-diagnostics")]
+                                    diag::diag_store().record_event(
+                                        "invalid_ack",
+                                        edit_seq,
+                                        conn_seq,
+                                        true,
+                                        true,
+                                        None,
+                                    );
+                                }
+                            }
+                        }
+                        #[cfg(not(target_os = "android"))]
                         Ok(tungstenite::Message::Binary(_)) => {
                             #[cfg(feature = "lifecycle-diagnostics")]
                             diag::diag_store().mark_edit_ack(
@@ -1513,6 +1992,12 @@ impl EditWebsocket {
                                 conn_seq,
                                 "ws_close",
                             );
+                            #[cfg(target_os = "android")]
+                            if let Some(failed) = queued_message.take() {
+                                let _ = failed.response.send(EditDeliveryOutcome::Failed(
+                                    EditFailure::Disconnected,
+                                ));
+                            }
                             break 'connection;
                         }
                         Ok(_) => {}
@@ -1525,6 +2010,12 @@ impl EditWebsocket {
                                 conn_seq,
                                 "ws_err_close",
                             );
+                            #[cfg(target_os = "android")]
+                            if let Some(failed) = queued_message.take() {
+                                let _ = failed.response.send(EditDeliveryOutcome::Failed(
+                                    EditFailure::Disconnected,
+                                ));
+                            }
                             break 'connection;
                         }
                     }
@@ -1532,8 +2023,8 @@ impl EditWebsocket {
 
                 let msg = queued_message.take().expect("Message should be set here");
 
-                // Notify that the edits have been applied
-                if msg.response.send(()).is_err() {
+                // Notify with exact delivery outcome (never a fake Applied on failure).
+                if msg.response.send(delivery_outcome).is_err() {
                     tracing::error!("Error sending edits applied notification");
                 }
             }
@@ -1541,8 +2032,8 @@ impl EditWebsocket {
             let mut connection = WebviewConnectionState::default();
             #[cfg(target_os = "android")]
             if let Some(msg) = queued_message.take() {
-                // Do not re-queue an unacked message into Pending on Android: if the renderer
-                // died, holding its oneshot sender alive blocks poll_vdom() permanently.
+                // Do not re-queue an unacked message into Pending on Android: report explicit
+                // failure instead of holding its oneshot sender alive forever.
                 #[cfg(feature = "lifecycle-diagnostics")]
                 diag::diag_store().mark_edit_dropped(
                     location.webview_id,
@@ -1551,7 +2042,9 @@ impl EditWebsocket {
                     conn_seq,
                     "ws_drop_unacked",
                 );
-                drop(msg);
+                let _ = msg
+                    .response
+                    .send(EditDeliveryOutcome::Failed(EditFailure::Disconnected));
             }
             #[cfg(not(target_os = "android"))]
             if let Some(msg) = queued_message {
@@ -1599,6 +2092,7 @@ impl EditWebsocket {
             .max_webview_id
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let server = self.current_location.clone();
+        let observed_location_version = server.lock().unwrap().version;
         let server_location = self.server_location.clone();
         WryQueue {
             inner: Rc::new(RefCell::new(WryQueueInner {
@@ -1607,13 +2101,19 @@ impl EditWebsocket {
                 location: WebviewWebsocketLocation { webview_id, server },
                 websocket: self.clone(),
                 edits_in_progress: None,
-                #[cfg(feature = "lifecycle-diagnostics")]
                 edits_in_progress_seq: 0,
+                #[cfg(target_os = "android")]
+                edits_in_progress_since_ms: 0,
+                #[cfg(not(feature = "lifecycle-diagnostics"))]
+                local_edit_seq: 0,
+                observed_location_version,
                 mutation_state: MutationState::default(),
                 #[cfg(target_os = "android")]
                 document_ready: false,
                 #[cfg(target_os = "android")]
                 document_seq: 0,
+                #[cfg(target_os = "android")]
+                recovery: RecoveryController::new(MAX_RECOVERY_ATTEMPTS),
             })),
         }
     }
@@ -1622,18 +2122,12 @@ impl EditWebsocket {
         &mut self,
         webview: u32,
         edits: Vec<u8>,
-        #[cfg(feature = "lifecycle-diagnostics")] edit_seq: u64,
-        #[cfg(feature = "lifecycle-diagnostics")] doc_seq: u64,
-    ) -> oneshot::Receiver<()> {
+        edit_seq: u64,
+        doc_seq: u64,
+    ) -> oneshot::Receiver<EditDeliveryOutcome> {
         let mut connections_mut = self.connections.write().unwrap();
         let connection = connections_mut.entry(webview).or_default();
-        connection.add_message(
-            edits,
-            #[cfg(feature = "lifecycle-diagnostics")]
-            edit_seq,
-            #[cfg(feature = "lifecycle-diagnostics")]
-            doc_seq,
-        )
+        connection.add_message(edits, edit_seq, doc_seq)
     }
 }
 
@@ -1664,16 +2158,14 @@ impl WebviewConnectionState {
     fn add_message(
         &mut self,
         edits: Vec<u8>,
-        #[cfg(feature = "lifecycle-diagnostics")] edit_seq: u64,
-        #[cfg(feature = "lifecycle-diagnostics")] doc_seq: u64,
-    ) -> oneshot::Receiver<()> {
+        edit_seq: u64,
+        doc_seq: u64,
+    ) -> oneshot::Receiver<EditDeliveryOutcome> {
         let (response_sender, response_receiver) = oneshot::channel();
         let pair = MsgPair {
             edits,
             response: response_sender,
-            #[cfg(feature = "lifecycle-diagnostics")]
             edit_seq,
-            #[cfg(feature = "lifecycle-diagnostics")]
             doc_seq,
         };
         self.add_message_pair(pair);
@@ -1696,10 +2188,8 @@ impl WebviewConnectionState {
 
 struct MsgPair {
     edits: Vec<u8>,
-    response: oneshot::Sender<()>,
-    #[cfg(feature = "lifecycle-diagnostics")]
+    response: oneshot::Sender<EditDeliveryOutcome>,
     edit_seq: u64,
-    #[cfg(feature = "lifecycle-diagnostics")]
     doc_seq: u64,
 }
 
@@ -1734,6 +2224,127 @@ fn test_key_encoding_length() {
         let encoded = encode_key_string(&key);
         // The encoded key length should be the same regardless of the value of the key
         assert_eq!(encoded.len(), 344);
+    }
+}
+
+#[cfg(test)]
+mod phase2_protocol_tests {
+    use super::*;
+
+    fn make_ack(doc_seq: u64, conn_seq: u64, edit_seq: u64, status: u8) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(EDIT_ACK_BYTES);
+        buf.extend_from_slice(&doc_seq.to_le_bytes());
+        buf.extend_from_slice(&conn_seq.to_le_bytes());
+        buf.extend_from_slice(&edit_seq.to_le_bytes());
+        buf.push(status);
+        buf
+    }
+
+    #[test]
+    fn edit_frame_header_roundtrips_and_preserves_payload() {
+        let payload = [1u8, 2, 3, 4, 5];
+        let frame = encode_edit_frame(11, 22, 33, &payload);
+        assert_eq!(frame.len(), EDIT_HEADER_BYTES + payload.len());
+        assert_eq!(u64::from_le_bytes(frame[0..8].try_into().unwrap()), 11);
+        assert_eq!(u64::from_le_bytes(frame[8..16].try_into().unwrap()), 22);
+        assert_eq!(u64::from_le_bytes(frame[16..24].try_into().unwrap()), 33);
+        assert_eq!(&frame[24..], &payload);
+    }
+
+    #[test]
+    fn ack_validation_rejects_malformed_stale_and_mismatched_frames() {
+        // Valid Applied, ConvFailed, ApplyFailed.
+        assert_eq!(
+            validate_ack_frame(&make_ack(2, 3, 4, 1), 2, 3, 4),
+            Some(AckStatus::Applied)
+        );
+        assert_eq!(
+            validate_ack_frame(&make_ack(2, 3, 4, 2), 2, 3, 4),
+            Some(AckStatus::ConvFailed)
+        );
+        assert_eq!(
+            validate_ack_frame(&make_ack(2, 3, 4, 3), 2, 3, 4),
+            Some(AckStatus::ApplyFailed)
+        );
+
+        // Wrong doc, wrong conn, wrong edit.
+        assert_eq!(validate_ack_frame(&make_ack(1, 3, 4, 1), 2, 3, 4), None);
+        assert_eq!(validate_ack_frame(&make_ack(2, 2, 4, 1), 2, 3, 4), None);
+        assert_eq!(validate_ack_frame(&make_ack(2, 3, 3, 1), 2, 3, 4), None);
+
+        // Malformed length, empty legacy ACK, invalid status, zero IDs.
+        assert_eq!(validate_ack_frame(&[], 2, 3, 4), None);
+        assert_eq!(validate_ack_frame(&[0u8; 24], 2, 3, 4), None);
+        assert_eq!(validate_ack_frame(&[0u8; 26], 2, 3, 4), None);
+        assert_eq!(validate_ack_frame(&make_ack(2, 3, 4, 0), 2, 3, 4), None);
+        assert_eq!(validate_ack_frame(&make_ack(2, 3, 4, 4), 2, 3, 4), None);
+        assert_eq!(validate_ack_frame(&make_ack(0, 3, 4, 1), 0, 3, 4), None);
+        assert_eq!(validate_ack_frame(&make_ack(2, 0, 4, 1), 2, 0, 4), None);
+        assert_eq!(validate_ack_frame(&make_ack(2, 3, 0, 1), 2, 3, 0), None);
+    }
+
+    #[test]
+    fn recovery_controller_bounds_attempts_and_resets_only_on_verified_healthy() {
+        let mut rc = RecoveryController::new(2);
+        assert_eq!(rc.state(), RecoveryState::Healthy);
+        assert!(rc.can_send_incremental());
+
+        // First failure enters Recovering (attempt 1); incremental edits halted.
+        assert!(rc.record_failure());
+        assert_eq!(rc.state(), RecoveryState::Recovering);
+        assert_eq!(rc.attempts(), 1);
+        assert!(!rc.can_send_incremental());
+
+        // Second failure without verified ACK enters Recovering (attempt 2).
+        assert!(rc.record_failure());
+        assert_eq!(rc.state(), RecoveryState::Recovering);
+        assert_eq!(rc.attempts(), 2);
+
+        // Third consecutive failure hits circuit breaker -> Exhausted (no infinite reload).
+        assert!(!rc.record_failure());
+        assert_eq!(rc.state(), RecoveryState::Exhausted);
+        assert!(!rc.can_send_incremental());
+
+        // Verified Applied ACK restores Healthy and resets attempts.
+        rc.mark_healthy();
+        assert_eq!(rc.state(), RecoveryState::Healthy);
+        assert_eq!(rc.attempts(), 0);
+        assert!(rc.can_send_incremental());
+    }
+
+    #[test]
+    fn visible_age_pauses_in_background_and_grants_fresh_grace_on_resume() {
+        set_edits_foreground_flag(false);
+        assert_eq!(visible_age_ms(0, 60_000), 0);
+
+        set_edits_foreground_flag(true);
+        let resume_now = edits_now_ms();
+        // Edit sent long before resume gets fresh grace from resume_now.
+        assert_eq!(visible_age_ms(0, resume_now), 0);
+        assert!(visible_age_ms(0, resume_now.saturating_add(100)) <= 100);
+    }
+
+    #[test]
+    fn listener_location_script_updates_observed_version_atomically() {
+        let ws = EditWebsocket::start();
+        let q = ws.create_queue();
+        let v1 = q.inner.borrow().observed_location_version;
+        assert!(v1 >= 1);
+        let script = q.edits_location_script();
+        assert!(script.contains("ws://127.0.0.1:"));
+        assert_eq!(q.inner.borrow().observed_location_version, v1);
+    }
+
+    #[test]
+    fn canceled_outcome_never_maps_to_applied() {
+        let (tx, mut rx) = oneshot::channel::<EditDeliveryOutcome>();
+        drop(tx);
+        let waker = futures_util::task::noop_waker();
+        let mut cx = std::task::Context::from_waker(&waker);
+        assert!(matches!(
+            rx.poll_unpin(&mut cx),
+            std::task::Poll::Ready(Err(_))
+        ));
     }
 }
 

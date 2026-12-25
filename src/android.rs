@@ -714,10 +714,18 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     emit_event(AndroidEvent::Transport { action });
 }
 
-#[cfg(feature = "lifecycle-diagnostics")]
 extern "C" {
+    fn dioxus_desktop_set_edits_foreground(fg: u8);
+    #[cfg(feature = "lifecycle-diagnostics")]
     fn dioxus_desktop_set_host_foreground(fg: u8);
+    #[cfg(feature = "lifecycle-diagnostics")]
     fn dioxus_desktop_dump_host_diag(buf: *mut u8, cap: usize) -> usize;
+}
+
+pub fn set_edits_foreground(foreground: bool) {
+    unsafe {
+        dioxus_desktop_set_edits_foreground(u8::from(foreground));
+    }
 }
 
 #[cfg(feature = "lifecycle-diagnostics")]

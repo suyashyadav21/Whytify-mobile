@@ -319,6 +319,9 @@ impl App {
             view.dom.rebuild(f);
         });
 
+        #[cfg(target_os = "android")]
+        view.edits.wry_queue.send_initial_edits();
+        #[cfg(not(target_os = "android"))]
         view.edits.wry_queue.send_edits();
 
         #[cfg(not(target_os = "linux"))]
