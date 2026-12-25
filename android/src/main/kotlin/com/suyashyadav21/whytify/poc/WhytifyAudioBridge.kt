@@ -120,7 +120,9 @@ object WhytifyAudioBridge {
                     cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                         override fun onAvailable(network: Network) {
                             mainHandler.post {
-                                if (bridgeConnected) nativeOnTransport(6)
+                                // Transport 8 triggers network recovery only; it never alters
+                                // Activity foreground ownership or triggers UI reconciliation.
+                                if (bridgeConnected) nativeOnTransport(8)
                             }
                         }
                     })
@@ -138,7 +140,8 @@ object WhytifyAudioBridge {
                         val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
                         if (!pm.isDeviceIdleMode) {
                             mainHandler.post {
-                                if (bridgeConnected) nativeOnTransport(6)
+                                // Transport 8 triggers Doze-exit recovery only; never foreground.
+                                if (bridgeConnected) nativeOnTransport(8)
                             }
                         }
                     }
@@ -169,6 +172,7 @@ object WhytifyAudioBridge {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 if (activity.javaClass.name != "dev.dioxus.main.MainActivity") return
+                if (activity.isDestroyed || activity.isFinishing) return
                 // R7DIAG_RESUME
                 activityRef = WeakReference(activity)
                 // Reapplying the last validated DOM appearance after an external picker returns
@@ -196,6 +200,10 @@ object WhytifyAudioBridge {
             }
             override fun onActivityStopped(a: Activity) {
                 if (a.javaClass.name == "dev.dioxus.main.MainActivity") {
+                    // Ignore a delayed onStop from an obsolete Activity when a replacement
+                    // MainActivity is already attached and owns foreground state.
+                    val current = activityRef.get()
+                    if (current != null && current !== a) return
                     // R7DIAG_STOP
                     onTransportPersist()
                 }

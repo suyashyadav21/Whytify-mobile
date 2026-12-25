@@ -858,27 +858,42 @@ impl PlaybackActor {
                     self.toggle_pause_from(PauseSource::Ui);
                 }
                 4 => {
-                    #[cfg(target_os = "android")]
-                    {
-                        crate::features::player::set_snapshot_foreground(false);
-                        #[cfg(feature = "lifecycle-diagnostics")]
-                        crate::android::set_host_foreground(false);
-                    }
+                    #[cfg(any(target_os = "android", test))]
+                    crate::features::player::set_snapshot_foreground(false);
+                    #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                    crate::android::set_host_foreground(false);
                     self.save_before_exit();
                 }
                 5 if self.state.current_track().is_some() => {
                     self.emit_effect(UiEffect::OpenNowPlaying);
                 }
                 6 => {
-                    // Restore foreground ownership synchronously on native resume so the
-                    // timeout fallback cannot stay disabled if a Dioxus task is stalled.
-                    #[cfg(target_os = "android")]
-                    {
-                        crate::features::player::set_snapshot_foreground(true);
-                        #[cfg(feature = "lifecycle-diagnostics")]
-                        crate::android::set_host_foreground(true);
-                    }
+                    // Ordered Activity resume: restore foreground ownership synchronously
+                    // and wake background snapshot waiters before triggering reconciliation.
+                    #[cfg(any(target_os = "android", test))]
+                    crate::features::player::set_snapshot_foreground(true);
+                    #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+                    crate::android::set_host_foreground(true);
                     self.emit_effect(UiEffect::ReconcileSnapshot);
+                    if let Some((gen, track, at)) = self.paused_for_network_recovery.take() {
+                        if gen == self.state.core.generation
+                            && self.state.status == Status::Paused
+                            && self.state.current_track().is_some_and(|t| t.id == track.id)
+                        {
+                            #[cfg(feature = "lifecycle-diagnostics")]
+                            crate::lifecycle_diagnostics::event(
+                                "network_recovery_attempt",
+                                self.snapshot_tx.borrow().diagnostic_revision,
+                                gen,
+                            );
+                            self.state.core.retried = true;
+                            self.spawn_load_task(gen, track, at, true, true);
+                        }
+                    }
+                }
+                8 => {
+                    // Connectivity return / Doze exit: never alter foreground visibility or
+                    // emit UI reconciliation while hidden. Only retry eligible paused playback.
                     if let Some((gen, track, at)) = self.paused_for_network_recovery.take() {
                         if gen == self.state.core.generation
                             && self.state.status == Status::Paused
@@ -3266,6 +3281,101 @@ mod tests {
         channel.emit(AndroidEvent::Transport { action: 4 });
         let snap_bg_after = sync_snapshot(&handle);
         assert_eq!(snap_bg_after.status, Status::Playing);
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn network_recovery_never_falsifies_foreground_and_resume_wakes_waiters() {
+        let (dir, stores) = temp_stores("f06_fg_ownership");
+        let backend = Arc::new(MockBackend::default());
+        let channel = EventChannel::new();
+        let rx = channel.subscribe();
+        let handle =
+            PlaybackHandle::start_thread(backend.clone(), Arc::new(MockResolver), stores, Some(rx));
+
+        let fx = handle.effects_rx();
+        let drain_fx = || {
+            let mut guard = fx.try_lock().unwrap();
+            let mut out = Vec::new();
+            while let Ok(e) = guard.try_recv() {
+                out.push(e);
+            }
+            out
+        };
+
+        // Start playback then stop Activity (action=4) -> background.
+        handle.send(PlaybackCommand::PlayNow {
+            tracks: vec![test_track("fg1", 60_000)],
+            start: 0,
+        });
+        wait_for_loads(&backend, 1);
+        let gen = backend.loads()[0].0;
+        channel.emit(AndroidEvent::State {
+            gen,
+            sequence: 1,
+            state: 2,
+            duration_ms: 60_000,
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while sync_snapshot(&handle).status != Status::Playing
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = drain_fx();
+
+        channel.emit(AndroidEvent::Transport { action: 4 });
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while crate::features::player::is_snapshot_foreground()
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!crate::features::player::is_snapshot_foreground());
+
+        // Connectivity / Doze recovery (action=8) while hidden must keep foreground=false
+        // and must not emit UiEffect::ReconcileSnapshot.
+        channel.emit(AndroidEvent::Transport { action: 8 });
+        std::thread::sleep(Duration::from_millis(30));
+        let _ = sync_snapshot(&handle);
+        assert!(!crate::features::player::is_snapshot_foreground());
+        assert!(drain_fx()
+            .into_iter()
+            .all(|e| e != UiEffect::ReconcileSnapshot));
+
+        // Register a waiter BEFORE resume (action=6) to verify F08 wakeup without new snapshot.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let woken = rt.block_on(async {
+            let notify = crate::features::player::snapshot_fg_notified();
+            tokio::pin!(notify);
+            // Poll once to register waiter.
+            assert!(futures_util::poll!(&mut notify).is_pending());
+
+            // Ordered Activity resume (action=6) sets foreground=true, emits ReconcileSnapshot,
+            // and wakes the waiting snapshot consumer immediately.
+            channel.emit(AndroidEvent::Transport { action: 6 });
+            tokio::time::timeout(Duration::from_secs(2), &mut notify)
+                .await
+                .is_ok()
+        });
+        assert!(woken, "resume did not wake background snapshot waiter");
+        assert!(crate::features::player::is_snapshot_foreground());
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut saw_reconcile = false;
+        while !saw_reconcile && std::time::Instant::now() < deadline {
+            saw_reconcile = drain_fx()
+                .into_iter()
+                .any(|e| e == UiEffect::ReconcileSnapshot);
+            if !saw_reconcile {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        assert!(saw_reconcile);
 
         drop(handle);
         let _ = std::fs::remove_dir_all(dir);

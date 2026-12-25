@@ -1141,6 +1141,11 @@ impl WryQueue {
     }
 
     #[cfg(target_os = "android")]
+    pub(crate) fn is_document_ready(&self) -> bool {
+        self.inner.borrow().document_ready
+    }
+
+    #[cfg(target_os = "android")]
     pub(crate) fn begin_document(&self) {
         let mut inner = self.inner.borrow_mut();
         inner.document_seq = inner.document_seq.saturating_add(1);

@@ -21,7 +21,7 @@
    platform_impl::ndk_glue::Rect,
 --- a/src/platform_impl/android/mod.rs
 +++ b/src/platform_impl/android/mod.rs
-@@ -29,6 +29,112 @@
+@@ -29,6 +29,114 @@
  
  static CONFIG: Lazy<RwLock<Configuration>> = Lazy::new(|| RwLock::new(Configuration::new()));
  
@@ -131,15 +131,18 @@
 +  }
 +}
 +
++const USER_EVENT_DRAIN_BUDGET: usize = 64;
++
  enum EventSource {
    Callback,
    InputQueue,
-@@ -38,13 +144,33 @@
+@@ -38,14 +146,58 @@
  fn poll(poll: Poll) -> Option<EventSource> {
    match poll {
      Poll::Event { ident, .. } => match ident {
 -      ndk_glue::NDK_GLUE_LOOPER_EVENT_PIPE_IDENT => Some(EventSource::Callback),
 -      ndk_glue::NDK_GLUE_LOOPER_INPUT_QUEUE_IDENT => Some(EventSource::InputQueue),
+-      _ => unreachable!(),
 +      ndk_glue::NDK_GLUE_LOOPER_EVENT_PIPE_IDENT => {
 +        #[cfg(feature = "lifecycle-diagnostics")]
 +        diag::record_os_poll(diag::OS_POLL_CALLBACK_PIPE);
@@ -150,11 +153,15 @@
 +        diag::record_os_poll(diag::OS_POLL_INPUT_QUEUE);
 +        Some(EventSource::InputQueue)
 +      }
-       _ => unreachable!(),
++      ident => {
++        warn!("Ignoring unexpected Android looper fd ident: {}", ident);
++        None
++      }
      },
 -    Poll::Timeout => None,
 -    Poll::Wake => Some(EventSource::User),
 -    Poll::Callback => unreachable!(),
+-  }
 +    Poll::Timeout => {
 +      #[cfg(feature = "lifecycle-diagnostics")]
 +      diag::record_os_poll(diag::OS_POLL_TIMEOUT);
@@ -168,12 +175,34 @@
 +    Poll::Callback => {
 +      #[cfg(feature = "lifecycle-diagnostics")]
 +      diag::record_os_poll(diag::OS_POLL_CALLBACK_DIRECT);
-+      unreachable!()
++      None
 +    }
-   }
++  }
++}
++
++/// Drain up to `budget` queued user events in FIFO order regardless of which OS looper
++/// source ended the wait. Returns `(drained_count, has_more_pending)`.
++fn drain_user_events<T>(
++  receiver: &Receiver<T>,
++  budget: usize,
++  mut dispatch: impl FnMut(T),
++) -> (usize, bool) {
++  let mut drained = 0usize;
++  while drained < budget {
++    match receiver.try_recv() {
++      Ok(event) => {
++        drained += 1;
++        dispatch(event);
++      }
++      Err(_) => break,
++    }
++  }
++  let has_more = drained >= budget && !receiver.is_empty();
++  (drained, has_more)
  }
  
-@@ -110,6 +236,12 @@
+ #[derive(Debug, Clone, Eq, PartialEq, Hash)]
+@@ -110,6 +262,12 @@
      let mut control_flow = ControlFlow::default();
  
      'event_loop: loop {
@@ -186,21 +215,46 @@
        call_event_handler!(
          event_handler,
          self.window_target(),
-@@ -294,6 +426,13 @@
+@@ -292,18 +450,27 @@
+             }
+           }
          }
-         Some(EventSource::User) => {
-           while let Ok(event) = self.receiver.try_recv() {
-+            #[cfg(feature = "lifecycle-diagnostics")]
-+            {
-+              use std::sync::atomic::Ordering;
-+              diag::USER_EVENTS_DRAINED.fetch_add(1, Ordering::Relaxed);
-+              diag::LAST_USER_DISPATCH_MS.store(diag::now_ms(), Ordering::Relaxed);
-+              diag::QUEUE_DEPTH.store(self.receiver.len() as u64, Ordering::Relaxed);
-+            }
-             call_event_handler!(
-               event_handler,
-               self.window_target(),
-@@ -335,6 +474,8 @@
+-        Some(EventSource::User) => {
+-          while let Ok(event) = self.receiver.try_recv() {
+-            call_event_handler!(
+-              event_handler,
+-              self.window_target(),
+-              control_flow,
+-              event::Event::UserEvent(event)
+-            );
+-          }
++        Some(EventSource::User) | None => {}
++      }
++
++      // Always service queued user events on every live turn (not only on Poll::Wake)
++      // so a lifecycle pipe, input fd, or timeout cannot strand a coalesced wakeup.
++      // Draining is bounded per turn so continuous user events cannot starve OS events.
++      let (_, has_more_user) = drain_user_events(&self.receiver, USER_EVENT_DRAIN_BUDGET, |event| {
++        #[cfg(feature = "lifecycle-diagnostics")]
++        {
++          use std::sync::atomic::Ordering;
++          diag::USER_EVENTS_DRAINED.fetch_add(1, Ordering::Relaxed);
++          diag::LAST_USER_DISPATCH_MS.store(diag::now_ms(), Ordering::Relaxed);
++          diag::QUEUE_DEPTH.store(self.receiver.len() as u64, Ordering::Relaxed);
+         }
+-        None => {}
+-      }
++        call_event_handler!(
++          event_handler,
++          self.window_target(),
++          control_flow,
++          event::Event::UserEvent(event)
++        );
++      });
+ 
+       call_event_handler!(
+         event_handler,
+@@ -335,6 +502,8 @@
  
        match control_flow {
          ControlFlow::ExitWithCode(code) => {
@@ -209,25 +263,44 @@
            self.first_event = poll(
              self
                .looper
-@@ -356,6 +497,8 @@
+@@ -355,31 +524,53 @@
+ 
            break 'event_loop code;
          }
-         ControlFlow::Poll => {
+-        ControlFlow::Poll => {
++        _ if has_more_user || !self.receiver.is_empty() => {
++          // Bounded continuation: process any OS event immediately without sleeping,
++          // then drain the next batch of user events on the following turn.
 +          #[cfg(feature = "lifecycle-diagnostics")]
 +          diag::LAST_POLL_MODE.store(diag::POLL_MODE_POLL, std::sync::atomic::Ordering::Relaxed);
            self.first_event = poll(
              self
                .looper
-@@ -365,6 +508,8 @@
+-              .poll_all_timeout(Duration::from_millis(0))
++              .poll_once_timeout(Duration::from_millis(0))
++              .unwrap(),
++          );
++          self.start_cause = event::StartCause::Poll;
++        }
++        ControlFlow::Poll => {
++          #[cfg(feature = "lifecycle-diagnostics")]
++          diag::LAST_POLL_MODE.store(diag::POLL_MODE_POLL, std::sync::atomic::Ordering::Relaxed);
++          self.first_event = poll(
++            self
++              .looper
++              .poll_once_timeout(Duration::from_millis(0))
+               .unwrap(),
+           );
            self.start_cause = event::StartCause::Poll;
          }
          ControlFlow::Wait => {
+-          self.first_event = poll(self.looper.poll_all().unwrap());
 +          #[cfg(feature = "lifecycle-diagnostics")]
 +          diag::LAST_POLL_MODE.store(diag::POLL_MODE_WAIT, std::sync::atomic::Ordering::Relaxed);
-           self.first_event = poll(self.looper.poll_all().unwrap());
++          self.first_event = poll(self.looper.poll_once().unwrap());
            self.start_cause = event::StartCause::WaitCancelled {
              start: Instant::now(),
-@@ -372,6 +517,11 @@
+             requested_resume: None,
            }
          }
          ControlFlow::WaitUntil(instant) => {
@@ -239,7 +312,17 @@
            let start = Instant::now();
            let duration = if instant <= start {
              Duration::default()
-@@ -414,9 +564,29 @@
+           } else {
+             instant - start
+           };
+-          self.first_event = poll(self.looper.poll_all_timeout(duration).unwrap());
+-          self.start_cause = if self.first_event.is_some() {
++          self.first_event = poll(self.looper.poll_once_timeout(duration).unwrap());
++          self.start_cause = if self.first_event.is_some() || !self.receiver.is_empty() {
+             event::StartCause::WaitCancelled {
+               start,
+               requested_resume: Some(instant),
+@@ -414,9 +605,36 @@
  
  impl<T> EventLoopProxy<T> {
    pub fn send_event(&self, event: T) -> Result<(), event_loop::EventLoopClosed<T>> {
@@ -253,26 +336,33 @@
 +      match self.queue.try_send(event) {
 +        Ok(()) => {
 +          diag::SEND_OK.fetch_add(1, Ordering::Relaxed);
++          diag::QUEUE_DEPTH.store(self.queue.len() as u64, Ordering::Relaxed);
++          self.looper.wake();
++          diag::WAKE_CALLED.fetch_add(1, Ordering::Relaxed);
++          Ok(())
 +        }
-+        Err(_) => {
++        Err(crossbeam_channel::TrySendError::Disconnected(ev))
++        | Err(crossbeam_channel::TrySendError::Full(ev)) => {
 +          diag::SEND_ERR.fetch_add(1, Ordering::Relaxed);
++          Err(event_loop::EventLoopClosed(ev))
 +        }
 +      }
-+      diag::QUEUE_DEPTH.store(self.queue.len() as u64, Ordering::Relaxed);
-+      self.looper.wake();
-+      diag::WAKE_CALLED.fetch_add(1, Ordering::Relaxed);
-+      Ok(())
 +    }
 +    #[cfg(not(feature = "lifecycle-diagnostics"))]
 +    {
-+      _ = self.queue.try_send(event);
-+      self.looper.wake();
-+      Ok(())
++      match self.queue.try_send(event) {
++        Ok(()) => {
++          self.looper.wake();
++          Ok(())
++        }
++        Err(crossbeam_channel::TrySendError::Disconnected(ev))
++        | Err(crossbeam_channel::TrySendError::Full(ev)) => Err(event_loop::EventLoopClosed(ev)),
++      }
 +    }
    }
  }
  
-@@ -804,35 +974,63 @@
+@@ -804,35 +1022,63 @@
      // TODO decide how to get JNIENV
      if let Some(w) = ndk_glue::window_manager().as_ref() {
        let ctx = ndk_context::android_context();

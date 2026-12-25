@@ -646,6 +646,10 @@ impl WebviewInstance {
                 let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
                     crate::android_sync_lock::diag::TAG_POLL_WORK,
                 );
+                #[cfg(target_os = "android")]
+                if !self.edits.wry_queue.is_document_ready() {
+                    return;
+                }
                 #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
                 crate::edits::host_diag("work_enter", 0, 0);
                 let fut = self.dom.wait_for_work();
@@ -671,6 +675,11 @@ impl WebviewInstance {
             let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
                 crate::android_sync_lock::diag::TAG_POLL_RENDER,
             );
+            // Revalidate document readiness under the final guard before mutating DOM.
+            #[cfg(target_os = "android")]
+            if !self.edits.wry_queue.is_document_ready() {
+                return;
+            }
             #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
             crate::edits::host_diag("render_enter", 0, 0);
 

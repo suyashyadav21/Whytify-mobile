@@ -1772,7 +1772,7 @@
  /// This handles communication between the requests that the webview makes and the interpreter.
  #[derive(Clone)]
  pub(crate) struct WryQueue {
-@@ -51,12 +1116,70 @@
+@@ -51,12 +1116,75 @@
          callback(&mut inner.mutation_state)
      }
  
@@ -1798,6 +1798,11 @@
 +        if let Some(WebviewConnectionState::Connected { shutdown, .. }) = retired {
 +            let _ = shutdown.shutdown(std::net::Shutdown::Both);
 +        }
++    }
++
++    #[cfg(target_os = "android")]
++    pub(crate) fn is_document_ready(&self) -> bool {
++        self.inner.borrow().document_ready
 +    }
 +
 +    #[cfg(target_os = "android")]
@@ -1844,7 +1849,7 @@
          myself.edits_in_progress = Some(receiver);
      }
  
-@@ -66,9 +1189,26 @@
+@@ -66,9 +1194,26 @@
          cx: &mut std::task::Context<'_>,
      ) -> std::task::Poll<()> {
          let mut self_mut = self.inner.borrow_mut();
@@ -1872,7 +1877,7 @@
              std::task::Poll::Ready(())
          }
      }
-@@ -116,10 +1256,16 @@
+@@ -116,10 +1261,16 @@
      websocket: EditWebsocket,
      // If this webview is currently waiting for an edit to be flushed. We don't run the virtual dom while this is true to avoid running effects before the dom has been updated
      edits_in_progress: Option<oneshot::Receiver<()>>,
@@ -1889,7 +1894,7 @@
  }
  
  /// The location of a webview websocket connection. This is used to identify the webview and the port it is connected to.
-@@ -301,31 +1447,81 @@
+@@ -301,31 +1452,81 @@
          let (edits_outgoing, edits_incoming_rx) = std::sync::mpsc::channel::<MsgPair>();
  
          let connections_ = connections.clone();
@@ -1979,7 +1984,7 @@
                      }
                  }
  
-@@ -338,15 +1534,33 @@
+@@ -338,15 +1539,33 @@
              }
              tracing::trace!("Webview {} closed the connection", location.webview_id);
              let mut connection = WebviewConnectionState::default();
@@ -2017,7 +2022,7 @@
          let mut connections = connections.write().unwrap();
          match connections.remove(&location.webview_id) {
              // If there are pending edits, send them to the new connection
-@@ -358,12 +1572,8 @@
+@@ -358,12 +1577,8 @@
  
              // If the webview was already connected, never send edits from the old connection to
              // the new connection. This should never happen
@@ -2032,7 +2037,7 @@
              }
  
              None => {}
-@@ -371,7 +1581,11 @@
+@@ -371,7 +1586,11 @@
  
          connections.insert(
              location.webview_id,
@@ -2045,7 +2050,7 @@
          );
      }
  
-@@ -388,15 +1602,33 @@
+@@ -388,15 +1607,33 @@
                  location: WebviewWebsocketLocation { webview_id, server },
                  websocket: self.clone(),
                  edits_in_progress: None,
@@ -2081,7 +2086,7 @@
      }
  }
  
-@@ -408,6 +1640,8 @@
+@@ -408,6 +1645,8 @@
      },
      Connected {
          edits_outgoing: std::sync::mpsc::Sender<MsgPair>,
@@ -2090,7 +2095,7 @@
      },
  }
  
-@@ -422,11 +1656,20 @@
+@@ -422,11 +1661,20 @@
  impl WebviewConnectionState {
      /// Add a message to the active connection or queue and return a receiver that will be resolved
      /// when the webview has applied the edits.
@@ -2112,7 +2117,7 @@
          };
          self.add_message_pair(pair);
          response_receiver
-@@ -439,7 +1682,7 @@
+@@ -439,7 +1687,7 @@
              WebviewConnectionState::Pending { pending: queue } => {
                  queue.push_back(pair);
              }
@@ -2121,7 +2126,7 @@
                  _ = edits_outgoing.send(pair);
              }
          }
-@@ -449,6 +1692,10 @@
+@@ -449,6 +1697,10 @@
  struct MsgPair {
      edits: Vec<u8>,
      response: oneshot::Sender<()>,
@@ -2132,7 +2137,7 @@
  }
  
  const KEY_SIZE: usize = 256;
-@@ -499,3 +1746,183 @@
+@@ -499,3 +1751,183 @@
      _ = (&mut notify_owned).now_or_never();
      notify_owned
  }
@@ -2847,7 +2852,7 @@
          let mut cx = std::task::Context::from_waker(&self.waker);
  
          // Continuously poll the virtualdom until it's pending
-@@ -546,46 +613,73 @@
+@@ -546,46 +613,82 @@
              // find the socket has been closed, we create a new socket and send it to
              // the webview to continue on
              // https://github.com/DioxusLabs/dioxus/issues/4374
@@ -2893,13 +2898,17 @@
  
              {
                  // lock the hack-ed in lock sync wry has some thread-safety issues with event handlers and async tasks
--                #[cfg(target_os = "android")]
 +                #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-                 let _lock = crate::android_sync_lock::android_runtime_lock();
++                let _lock = crate::android_sync_lock::android_runtime_lock();
 +                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
 +                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
 +                    crate::android_sync_lock::diag::TAG_POLL_WORK,
 +                );
+                 #[cfg(target_os = "android")]
+-                let _lock = crate::android_sync_lock::android_runtime_lock();
++                if !self.edits.wry_queue.is_document_ready() {
++                    return;
++                }
 +                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
 +                crate::edits::host_diag("work_enter", 0, 0);
                  let fut = self.dom.wait_for_work();
@@ -2921,13 +2930,18 @@
              }
  
              // lock the hack-ed in lock sync wry has some thread-safety issues with event handlers
--            #[cfg(target_os = "android")]
 +            #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-             let _lock = crate::android_sync_lock::android_runtime_lock();
++            let _lock = crate::android_sync_lock::android_runtime_lock();
 +            #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
 +            let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
 +                crate::android_sync_lock::diag::TAG_POLL_RENDER,
 +            );
++            // Revalidate document readiness under the final guard before mutating DOM.
+             #[cfg(target_os = "android")]
+-            let _lock = crate::android_sync_lock::android_runtime_lock();
++            if !self.edits.wry_queue.is_document_ready() {
++                return;
++            }
 +            #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
 +            crate::edits::host_diag("render_enter", 0, 0);
  
@@ -2940,7 +2954,7 @@
          }
      }
  
-@@ -667,3 +761,96 @@
+@@ -667,3 +770,96 @@
          window
      }
  }

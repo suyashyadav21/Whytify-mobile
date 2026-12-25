@@ -32,9 +32,11 @@ use crate::player::{controller, engine, media_keys, session};
 
 /// Starts the audio bridge, restores the last session, connects media keys and renders every
 /// player surface.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 static SNAPSHOT_FOREGROUND: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
+#[cfg(any(target_os = "android", test))]
+static SNAPSHOT_FG_NOTIFY: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 /// Independently reconcile the latest authoritative actor snapshot on the Dioxus UI thread,
 /// without depending on the `watch::Receiver::changed()` future waking up.
@@ -51,9 +53,22 @@ pub fn reconcile_latest_snapshot() {
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 pub fn set_snapshot_foreground(foreground: bool) {
-    SNAPSHOT_FOREGROUND.store(foreground, std::sync::atomic::Ordering::Release);
+    let prev = SNAPSHOT_FOREGROUND.swap(foreground, std::sync::atomic::Ordering::AcqRel);
+    if foreground && !prev {
+        SNAPSHOT_FG_NOTIFY.notify_waiters();
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn is_snapshot_foreground() -> bool {
+    SNAPSHOT_FOREGROUND.load(std::sync::atomic::Ordering::Acquire)
+}
+
+#[cfg(test)]
+pub(crate) fn snapshot_fg_notified() -> tokio::sync::futures::Notified<'static> {
+    SNAPSHOT_FG_NOTIFY.notified()
 }
 
 #[component]
@@ -109,13 +124,28 @@ pub fn PlayerRoot() -> Element {
             loop {
                 let foreground = SNAPSHOT_FOREGROUND.load(std::sync::atomic::Ordering::Acquire);
                 let should_apply = if !foreground {
-                    match rx.changed().await {
-                        Ok(()) => true,
-                        Err(_) => {
-                            #[cfg(feature = "lifecycle-diagnostics")]
-                            crate::lifecycle_diagnostics::event("snapshot_consumer_rearmed", 0, 0);
-                            rx = crate::player::runtime::android_runtime().subscribe_snapshots();
-                            true
+                    let fg_wake = SNAPSHOT_FG_NOTIFY.notified();
+                    tokio::pin!(fg_wake);
+                    if SNAPSHOT_FOREGROUND.load(std::sync::atomic::Ordering::Acquire) {
+                        true
+                    } else {
+                        tokio::select! {
+                            changed = rx.changed() => {
+                                match changed {
+                                    Ok(()) => true,
+                                    Err(_) => {
+                                        #[cfg(feature = "lifecycle-diagnostics")]
+                                        crate::lifecycle_diagnostics::event("snapshot_consumer_rearmed", 0, 0);
+                                        rx = crate::player::runtime::android_runtime().subscribe_snapshots();
+                                        true
+                                    }
+                                }
+                            }
+                            _ = &mut fg_wake => {
+                                // Returning to foreground reconciles latest state even if no
+                                // new snapshot arrived while hidden.
+                                true
+                            }
                         }
                     }
                 } else {

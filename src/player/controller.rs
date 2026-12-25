@@ -196,7 +196,8 @@ pub async fn apply_ui_effect(effect: UiEffect) {
             }
         }
         UiEffect::ReconcileSnapshot => {
-            crate::features::player::set_snapshot_foreground(true);
+            // Do not mutate SNAPSHOT_FOREGROUND here: only ordered Activity lifecycle
+            // events own foreground state so a delayed effect after stop stays hidden.
             crate::features::player::reconcile_latest_snapshot();
         }
         UiEffect::RestoreTransientPreset => super::effects::restore_transient_preset(),
