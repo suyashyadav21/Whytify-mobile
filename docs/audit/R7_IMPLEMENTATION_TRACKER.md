@@ -15,21 +15,21 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (Phase 0 complete; Phase 1 awaiting approval)
+## Summary counts (Phase 1 complete; Phase 2 awaiting approval)
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
 - Current statuses:
-  - `Implemented — device verification pending`: **1** (`F05`)
+  - `Implemented — device verification pending`: **4** (`F01`, `F05`, `F06`, `F08`)
   - `Implemented — host verified`: **2** (`L01`, `L05`)
-  - `Pending`: **34** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
+  - `Pending`: **31** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
   - `Hypothesis — unresolved`: **3** (`F07`, `TH01`, `L04`)
 
 ## Release blockers (P0 — 5)
 
 | ID | Finding | Severity | Confidence | Phase | Status | Notes |
 |---|---|---|---|---|---|---|
-| F01 | Queued Poll stranded after wake | P0 | Confirmed | 1 | Pending | Awaiting Phase 1 approval. Phase 0 adds lock-free Tao counters. |
+| F01 | Queued Poll stranded after wake | P0 | Confirmed | 1 | Implemented — device verification pending | Unconditional bounded FIFO user-event drain (`USER_EVENT_DRAIN_BUDGET = 64`) on every live turn, `poll_once` variants replacing `poll_all`, non-blocking continuation when backlog remains, closed-loop `EventLoopClosed` error propagation, safe `Poll::Callback` and unknown fd handling. Host-verified with extracted production functions in both default and `lifecycle-diagnostics` modes. |
 | F02 | Missing ACK blocks rendering | P0 | Confirmed | 2 | Pending | Awaiting Phase 2. |
 | F03 | Canceled or stale ACK accepted | P0 | Confirmed | 2 | Pending | Awaiting Phase 2. |
 | D01 | Post-restore write lost | P0 | Confirmed | 3 | Pending | Awaiting Phase 3. |
@@ -41,9 +41,9 @@ Severity and confidence classifications preserve the audited baseline unless new
 |---|---|---|---|---|---|---|
 | F04 | Listener restart and handshake stalls | P1 | Confirmed | 2 | Pending | Awaiting Phase 2. |
 | F05 | Ambiguous or missing diagnostics | P1 | Confirmed | 0 | Implemented — device verification pending | Pre-publication edit seq, stage/conn/doc correlation, stale-completion filtering, latency vs idle ack age, cleared poll block reason, independent sampling buckets, monotonic lifetime counters, bounded failure ring, lock wait/hold & Tao counters, upgraded `R7DIAG_ACK` wrapper. Live Release `Service.dump()` check pending approval. |
-| F06 | False foreground transitions | P1 | Confirmed | 1 | Pending | Awaiting Phase 1. |
-| F07 | Lock contention or starvation | P1 | Hypothesis | 1 | Hypothesis — unresolved | Phase 0 adds lock wait/hold timing and holder tag for physical attribution. |
-| F08 | UI tasks starved downstream | P1 | Strongly supported | 1 | Pending | Awaiting Phase 1. |
+| F06 | False foreground transitions | P1 | Confirmed | 1 | Implemented — device verification pending | Separated connectivity/Doze recovery (`action = 8`) from ordered Activity resume (`action = 6`) and stop (`action = 4`). Ignored late `onActivityStopped` from obsolete Activities when a replacement `MainActivity` is attached, guarded `onActivityResumed` against destroyed/finishing Activities, removed `SNAPSHOT_FOREGROUND = true` write from `UiEffect::ReconcileSnapshot`, and added `SNAPSHOT_FG_NOTIFY` to wake background snapshot waiters on resume. |
+| F07 | Lock contention or starvation | P1 | Hypothesis | 1 | Hypothesis — unresolved | Audited all `android_runtime_lock` sites; added `is_document_ready()` revalidation under Guard 2 (`wait_for_work`) and Guard 3 (`render_immediate` + `send_edits`) in `webview.rs::poll_vdom`. Physical lock wait/hold measurement still required before any mutex redesign. |
+| F08 | UI tasks starved downstream | P1 | Strongly supported | 1 | Implemented — device verification pending | Trace verified end-to-end (`PlaybackActor` -> `watch` / `SNAPSHOT_FG_NOTIFY` -> `tao_waker` -> Tao unconditional drain -> `poll_vdom`). F01 + F06 restore reliable wake delivery without redundant consumers or polling loops. |
 | S01 | Draft overwrite and escape decoding | P1 | Confirmed | 5 | Pending | Awaiting Phase 5. |
 | P01 | Stale recovery after advance | P1 | Confirmed | 4b | Pending | Awaiting Phase 4b. |
 | P02 | Staging skips track setup | P1 | Confirmed | 4b | Pending | Awaiting Phase 4b. |

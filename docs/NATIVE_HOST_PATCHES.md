@@ -113,3 +113,17 @@ Reviewed all six files that drifted after `ec29bf5` (`app.rs`, `edits.rs`,
   `R7DIAG_ACK` wrapper (`F05`). Regenerated `patches/native-host/*.patch` and
   `sources.json` via `python scripts/verify-native-host.py --record`;
   `python scripts/verify-native-host.py` passes (314 files verified).
+
+## Phase 1 updates (2026-12-26)
+
+- `tao-0.34.8/src/platform_impl/android/mod.rs` (`F01`): replaced `poll_all` /
+  `poll_all_timeout` with `poll_once` / `poll_once_timeout`, drained queued user
+  events on every live turn with bounded fairness (`USER_EVENT_DRAIN_BUDGET = 64`),
+  added non-blocking continuation when backlog remains, returned
+  `EventLoopClosed` when enqueue fails, and handled `Poll::Callback` / unknown
+  fd idents without panicking.
+- `dioxus-desktop-0.7.10/src/{edits,webview}.rs` (`F07`): added
+  `WryQueue::is_document_ready()` and revalidated document readiness under both
+  the `wait_for_work` and `render_immediate` guards in `poll_vdom`.
+- Regenerated review diffs and `sources.json`; `verify-native-host.py` passes
+  (314 files verified).
