@@ -92,3 +92,24 @@ VirtualDom::rebuild. The additional dioxus-core 0.7.10 patch adds
 `src/virtual_dom.rs::remount_in_empty_renderer`, using existing suspense detach
 and create_scope code to reclaim element IDs while retaining scopes/hooks.
 The initial document still follows rebuild; replacement documents remount.
+
+## Phase 0 reconciliation (2026-12-25)
+
+Reviewed all six files that drifted after `ec29bf5` (`app.rs`, `edits.rs`,
+`launch.rs`, `protocol.rs`, `waker.rs`, `webview.rs`) across commits `9005b11`,
+`16634dc`, `644171f`, and `57f529e`:
+
+- Preserved the Android unacked-disconnect drop fix (`9005b11`) and condvar guard
+  drop (`57f529e`).
+- Fixed detached attachment generation `0` authorization in `webview.rs` and
+  `protocol.rs::index_request` so `gen == 0 || gen != current` is rejected
+  consistently across all handlers.
+- Removed raw request/headers/body logging on parse failure in `webview.rs` (`L05`).
+- Added `lifecycle-diagnostics` feature to `tao-0.34.8/Cargo.toml` and
+  `dioxus-desktop-0.7.10/Cargo.toml` so all host/Tao diagnostic counters,
+  `DiagStore`, `dx-ack-watchdog`, C symbols, and the `R7DIAG_ACK` JS wrapper are
+  compiled out of ordinary builds (`L03` Phase 0 portion).
+- Upgraded `DiagStore`, `android_sync_lock.rs`, `tao` atomic counters, and the
+  `R7DIAG_ACK` wrapper (`F05`). Regenerated `patches/native-host/*.patch` and
+  `sources.json` via `python scripts/verify-native-host.py --record`;
+  `python scripts/verify-native-host.py` passes (314 files verified).

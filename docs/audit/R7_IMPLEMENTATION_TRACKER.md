@@ -1,0 +1,81 @@
+# Whytify Mobile R7 — 40-Finding Implementation Tracker
+
+Baseline audit commit: `a3616e4a919c19b62d64d8b713a2d61d31f1a203` (branch `r7-release-hardening`).
+Source inventory: [R7_RELIABILITY_AUDIT.md](R7_RELIABILITY_AUDIT.md) · Plan: [R7_IMPLEMENTATION_PLAN.md](R7_IMPLEMENTATION_PLAN.md) · Acceptance: [R7_PHYSICAL_ACCEPTANCE.md](R7_PHYSICAL_ACCEPTANCE.md).
+
+Severity and confidence classifications preserve the audited baseline unless new evidence is explicitly documented.
+
+## Allowed statuses
+
+- `Pending`
+- `Investigating`
+- `Implemented — host verified`
+- `Implemented — device verification pending`
+- `Accepted`
+- `Blocked`
+- `Hypothesis — unresolved`
+
+## Summary counts (Phase 0 complete; Phase 1 awaiting approval)
+
+- Total findings: **40** (5 P0, 23 P1, 12 P2)
+- Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
+- Current statuses:
+  - `Implemented — device verification pending`: **1** (`F05`)
+  - `Implemented — host verified`: **2** (`L01`, `L05`)
+  - `Pending`: **34** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
+  - `Hypothesis — unresolved`: **3** (`F07`, `TH01`, `L04`)
+
+## Release blockers (P0 — 5)
+
+| ID | Finding | Severity | Confidence | Phase | Status | Notes |
+|---|---|---|---|---|---|---|
+| F01 | Queued Poll stranded after wake | P0 | Confirmed | 1 | Pending | Awaiting Phase 1 approval. Phase 0 adds lock-free Tao counters. |
+| F02 | Missing ACK blocks rendering | P0 | Confirmed | 2 | Pending | Awaiting Phase 2. |
+| F03 | Canceled or stale ACK accepted | P0 | Confirmed | 2 | Pending | Awaiting Phase 2. |
+| D01 | Post-restore write lost | P0 | Confirmed | 3 | Pending | Awaiting Phase 3. |
+| D02 | Abandoned restore suspends actor | P0 | Confirmed | 3 | Pending | Awaiting Phase 3. |
+
+## High severity (P1 — 23)
+
+| ID | Finding | Severity | Confidence | Phase | Status | Notes |
+|---|---|---|---|---|---|---|
+| F04 | Listener restart and handshake stalls | P1 | Confirmed | 2 | Pending | Awaiting Phase 2. |
+| F05 | Ambiguous or missing diagnostics | P1 | Confirmed | 0 | Implemented — device verification pending | Pre-publication edit seq, stage/conn/doc correlation, stale-completion filtering, latency vs idle ack age, cleared poll block reason, independent sampling buckets, monotonic lifetime counters, bounded failure ring, lock wait/hold & Tao counters, upgraded `R7DIAG_ACK` wrapper. Live Release `Service.dump()` check pending approval. |
+| F06 | False foreground transitions | P1 | Confirmed | 1 | Pending | Awaiting Phase 1. |
+| F07 | Lock contention or starvation | P1 | Hypothesis | 1 | Hypothesis — unresolved | Phase 0 adds lock wait/hold timing and holder tag for physical attribution. |
+| F08 | UI tasks starved downstream | P1 | Strongly supported | 1 | Pending | Awaiting Phase 1. |
+| S01 | Draft overwrite and escape decoding | P1 | Confirmed | 5 | Pending | Awaiting Phase 5. |
+| P01 | Stale recovery after advance | P1 | Confirmed | 4b | Pending | Awaiting Phase 4b. |
+| P02 | Staging skips track setup | P1 | Confirmed | 4b | Pending | Awaiting Phase 4b. |
+| P03 | Old playback intent survives pause or removal | P1 | Confirmed | 4a | Pending | Awaiting Phase 4a. |
+| P04 | Stop preference out of sync | P1 | Confirmed | 4a | Pending | Awaiting Phase 4a. |
+| P05 | Output parameters lost or ignored | P1 | Confirmed | 4c | Pending | Awaiting Phase 4c. |
+| P07 | Unbounded queued effects | P1 | Confirmed | 4d | Pending | Awaiting Phase 4d. |
+| D03 | Podcast store omitted from shutdown and health | P1 | Confirmed | 3 | Pending | Awaiting Phase 3. |
+| D04 | Premature and incomplete wipe | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
+| D05 | Undo overwrites unrelated changes | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
+| D06 | Failed saves reported as successful | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
+| D07 | Unreliable grants and URI durability | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
+| U03 | Selection retargeted on reorder | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
+| N01 | Conditional 304 rejected | P1 | Confirmed | 7 | Pending | Awaiting Phase 7. |
+| N02 | Late refresh restores subscription | P1 | Confirmed | 7 | Pending | Awaiting Phase 7. |
+| L01 | Six vendor hashes differ | P1 | Confirmed | 0 | Implemented — host verified | All 6 files reviewed against Git history and upstream `.crate`; `webview.rs` and `protocol.rs` detached `gen == 0` guard fixed; reviewed patches and `sources.json` reconciled; `verify-native-host.py` passes. |
+| L02 | Implicit OS backup eligibility | P1 | Confirmed | 8 | Pending | Awaiting Phase 8. |
+| L03 | Diagnostic gating and artwork policy gaps | P1 | Confirmed | 0, 8 | Pending | **Phase 0 portion implemented — host verified**: `lifecycle-diagnostics` feature now gates `tao` counters, `dioxus-desktop` `DiagStore`/`dx-ack-watchdog`/C symbols/`R7DIAG_ACK` JS wrapper, `src/android.rs` JNI linkage, `runtime.rs` foreground sync, `WhytifyAudioBridge.kt` ring/dump, and `WhytifyMediaService.dump()`. Fixed multi-line `build-android.ps1` hook cleanup and added numeric regex enforcement in `recordWebDiag`. **Remains open for Phase 8**: artwork/redirect privacy alignment and offline APK checks of ordinary vs diagnostic Release. |
+
+## Medium severity (P2 — 12)
+
+| ID | Finding | Severity | Confidence | Phase | Status | Notes |
+|---|---|---|---|---|---|---|
+| TH01 | Artwork timing as a trigger | P2 | Hypothesis | 7 | Hypothesis — unresolved | Dynamic artwork-based theming retained. |
+| S02 | Inconsistent hints and stale results | P2 | Confirmed | 5 | Pending | Awaiting Phase 5. |
+| P06 | Readiness misstates playback | P2 | Confirmed | 4c | Pending | Awaiting Phase 4c. |
+| P08 | Repeated and stale lookahead attempts | P2 | Confirmed | 4b | Pending | Awaiting Phase 4b. |
+| D08 | Picker wait and inconsistent export | P2 | Confirmed | 3 | Pending | Awaiting Phase 3. |
+| U01 | Inert Android actions | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
+| U02 | Conflicting back histories | P2 | Strongly supported | 5 | Pending | Awaiting Phase 5. |
+| U04 | Stale discovery and lyric results | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
+| U05 | Pause and completion race | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
+| N03 | Unbounded registry and search cache | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
+| L04 | Controller scope and silent JNI failures | P2 | Hypothesis | 8 | Hypothesis — unresolved | Awaiting Phase 8 investigation. |
+| L05 | Raw request in parse-error trace | P2 | Confirmed | 0 | Implemented — host verified | `webview.rs::try_handle_event` now logs only `error_class`, `header_bytes`, and `body_bytes`. Verified with capturing `tracing::Subscriber` test confirming zero header/body/marker/raw-request exposure. |
