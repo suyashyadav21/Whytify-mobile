@@ -127,3 +127,18 @@ Reviewed all six files that drifted after `ec29bf5` (`app.rs`, `edits.rs`,
   the `wait_for_work` and `render_immediate` guards in `poll_vdom`.
 - Regenerated review diffs and `sources.json`; `verify-native-host.py` passes
   (314 files verified).
+
+## Phase 2 updates (2026-12-26)
+
+- `dioxus-desktop-0.7.10/src/{app,edits,protocol,webview}.rs` (`F02`, `F03`, `F04`):
+  - Atomic `ServerLocation.version` publish-before-notify, single-lock
+    `edits_location_script()`, `observed_location_version`, bounded handshake
+    threads (`MAX_CONCURRENT_HANDSHAKES = 8`), and 5 s handshake-only timeout.
+  - Paired Android 24-byte LE edit frame header + 25-byte LE ACK frame binding
+    `(doc_seq, conn_seq, edit_seq, status)`; desktop protocol unchanged.
+  - Typed `EditFlushPoll`, visible-only 5 s timeout with resume grace
+    (`dioxus_desktop_set_edits_foreground`), `RecoveryController` (max 2 bounded
+    clean reload/remount attempts with one-shot navigation permit), and
+    `document_seq` revalidation under `poll_vdom` Guards 2 & 3.
+- Regenerated review diffs and `sources.json`; `verify-native-host.py` passes
+  (314 files verified).
