@@ -15,7 +15,7 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (Phase 2 complete; APK build and Phase 3 awaiting approval)
+## Summary counts (R7.3I consolidated diagnostic APK built & offline-verified; installation awaiting approval)
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
@@ -24,6 +24,12 @@ Severity and confidence classifications preserve the audited baseline unless new
   - `Implemented — host verified`: **2** (`L01`, `L05`)
   - `Pending`: **28** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
   - `Hypothesis — unresolved`: **3** (`F07`, `TH01`, `L04`)
+
+> **R7.3I closure & APK (`target/r7-evidence/r7-3i-consolidated-apk/app-release-dev-signed.apk`):**
+> - Added independent lazy-parked `AckTimer` (`dx-edit-timeout`) in `edits.rs` for 5 s foreground ACK timeout and stalled `Recovering` reload deadline (works with `lifecycle-diagnostics` disabled).
+> - Tightened `allow_recovery_reload` navigation permit consumption in `webview.rs` to exact root URLs only.
+> - Wired `window.__r7DiagAck` directly into the active `android_transport_script` in `protocol.rs` (replacing obsolete `NativeInterpreter` method wrapping).
+> - Verified: Node `12/12`, `dioxus-desktop` `12/12`, `cargo fmt --check`, `git diff --check`, Android cross-target `cargo check` (default & `lifecycle-diagnostics`), `verify-native-host.py` (314 files), Release lint PASS (no exclusions), APK `20,152,236` bytes, SHA-256 `7421CEC4E84C8DE9223AC2C409A21AEE5FA84A5FC45E1B91870EC89DA4A4FC76`, cert SHA-256 `2edeaecb1371f5698716765b7a162b1971156526ac8ea47dffab8a67b20feb6a`, `zipalign -c 4` PASS. R7.3H APK preserved untouched. Install/ADB/Phase 3 await explicit approval.
 
 ## Release blockers (P0 — 5)
 
