@@ -413,7 +413,7 @@ object WhytifyAudioBridge {
             Player.STATE_IDLE -> STATE_IDLE
             Player.STATE_BUFFERING -> STATE_LOADING
             Player.STATE_ENDED -> STATE_ENDED
-            Player.STATE_READY -> if (c.playWhenReady) STATE_PLAYING else STATE_PAUSED
+            Player.STATE_READY -> if (c.isPlaying) STATE_PLAYING else STATE_PAUSED
             else -> STATE_IDLE
         }
         android.util.Log.d("WhytifyBridge", "emitState gen=$currentGen pb=${c.playbackState} pwr=${c.playWhenReady} playing=${c.isPlaying} state=$state dur=$dur")
@@ -454,6 +454,8 @@ object WhytifyAudioBridge {
                 val c = future.get()
                 controller = c
                 c.addListener(playerListener)
+                c.volume = pendingVolume
+                c.playbackParameters = androidx.media3.common.PlaybackParameters(pendingSpeed, pendingPitch)
                 val load = pendingLoad
                 pendingLoad = null
                 if (load != null) {
@@ -851,19 +853,26 @@ object WhytifyAudioBridge {
         window.navigationBarColor = color
     }
 
+    @Volatile private var pendingSpeed: Float = 1.0f
+    @Volatile private var pendingPitch: Float = 1.0f
+    @Volatile private var pendingVolume: Float = 1.0f
+
     @JvmStatic
     fun setPlaybackParams(context: Context, speed: Float, pitch: Float) {
+        val s = if (speed.isFinite()) speed.coerceIn(0.5f, 2.0f) else 1.0f
+        val p = if (pitch.isFinite()) pitch.coerceIn(0.5f, 2.0f) else 1.0f
+        pendingSpeed = s
+        pendingPitch = p
         mainHandler.post {
-            val s = if (speed.isFinite()) speed.coerceIn(0.5f, 2.0f) else 1.0f
-            val p = if (pitch.isFinite()) pitch.coerceIn(0.5f, 2.0f) else 1.0f
             controller?.playbackParameters = androidx.media3.common.PlaybackParameters(s, p)
         }
     }
 
     @JvmStatic
     fun setVolume(context: Context, gain: Float) {
+        val g = if (gain.isFinite()) gain.coerceIn(0.0f, 1.0f) else 1.0f
+        pendingVolume = g
         mainHandler.post {
-            val g = if (gain.isFinite()) gain.coerceIn(0.0f, 1.0f) else 1.0f
             controller?.volume = g
         }
     }
