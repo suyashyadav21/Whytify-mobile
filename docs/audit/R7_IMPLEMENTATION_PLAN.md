@@ -109,6 +109,24 @@ For TH01 measure src/theme/mod.rs use_ambient_theme, src/backend/palette_net.rs 
 
 **Gate, rollback and stop.** Require stable memory counts, no stale publication, no unintended requests, no inert actions and equal host progress across the theme matrix. Revert isolated provider or UI change on compatibility loss. Stop if a change needs new network approval, service, permission or UX decision.
 
+## 7.5 · UI/UX and Performance Optimization (proposed; separate from 40-finding audit inventory)
+
+**Status.** Proposed following R7.3I user feedback reporting Home, Search, Library, and More bottom navigation feels laggy and insufficiently smooth. Unmeasured performance observation — not classified as a confirmed source defect. No implementation or profiling authorized during Phase 3.
+
+**Scope.** Measure median and p95 latency (not averages or impressions alone) for:
+- Tap-to-feedback latency and tap-to-visible-content latency.
+- Cached and uncached navigation, screen remounting, and state retention.
+- Component rerender frequency, VirtualDom mutation size/frequency, and WebView layout/painting/compositing.
+- Artwork decoding/caching, dynamic theme performance, and animation frame pacing.
+- Search input responsiveness, scrolling/gesture smoothness, CPU and memory impact.
+- Diagnostic vs ordinary Release performance comparison.
+
+**Proposed targets (subject to physical baseline measurement).**
+- Visible tap feedback within 50 ms; cached navigation within 100 ms.
+- Smooth 60 Hz and 90 Hz frame pacing; <10% janky frames in defined representative interaction workloads.
+- No unnecessary blocking on network or storage operations during navigation.
+- Preserve dynamic artwork theming, ambient backgrounds, and animations.
+
 ## 8 · Verify release privacy and compatibility — L01–L05, D07 and all regression gates
 
 **Dependency and objective.** After relevant fixes. Resolve policy choices and verify both artifacts before any release decision.

@@ -15,14 +15,14 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (R7.3I consolidated diagnostic APK built & offline-verified; installation awaiting approval)
+## Summary counts (Phase 3 complete; host-verified; Phase 4 awaiting approval)
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
 - Current statuses:
-  - `Implemented — device verification pending`: **7** (`F01`, `F02`, `F03`, `F04`, `F05`, `F06`, `F08`)
-  - `Implemented — host verified`: **2** (`L01`, `L05`)
-  - `Pending`: **28** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
+  - `Implemented — device verification pending`: **9** (`F01`, `F02`, `F03`, `F04`, `F05`, `F06`, `F08`, `D02`, `D08`)
+  - `Implemented — host verified`: **4** (`L01`, `L05`, `D01`, `D03`)
+  - `Pending`: **24** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
   - `Hypothesis — unresolved`: **3** (`F07`, `TH01`, `L04`)
 
 > **R7.3I closure & APK (`target/r7-evidence/r7-3i-consolidated-apk/app-release-dev-signed.apk`):**
@@ -39,8 +39,8 @@ Severity and confidence classifications preserve the audited baseline unless new
 | F01 | Queued Poll stranded after wake | P0 | Confirmed | 1 | Implemented — device verification pending | Unconditional bounded FIFO user-event drain (`USER_EVENT_DRAIN_BUDGET = 64`) on every live turn, `poll_once` variants replacing `poll_all`, non-blocking continuation when backlog remains, closed-loop `EventLoopClosed` error propagation, safe `Poll::Callback` and unknown fd handling. Host-verified with extracted production functions in both default and `lifecycle-diagnostics` modes. |
 | F02 | Missing ACK blocks rendering | P0 | Confirmed | 2 | Implemented — device verification pending | Typed `EditFlushPoll` with visible-only 5 s timeout (`dioxus_desktop_set_edits_foreground`), fresh resume grace, and `RecoveryController` (halts incremental edits on failure, max 2 clean reload/remount attempts with one-shot navigation permit, `Exhausted` circuit breaker). Verified on host. |
 | F03 | Canceled or stale ACK accepted | P0 | Confirmed | 2 | Implemented — device verification pending | Paired Android protocol: 24-byte LE server frame header `(doc_seq, conn_seq, edit_seq)` + exact 25-byte LE ACK `(doc_seq, conn_seq, edit_seq, status)`. Rejects malformed/duplicate/stale/mismatched ACKs; canceled sender maps to `EditFailure::Canceled`; JS adapter isolates per-session queues, closes on auth fail, sends `ApplyFailed` and stops drain on throw. |
-| D01 | Post-restore write lost | P0 | Confirmed | 3 | Pending | Awaiting Phase 3. |
-| D02 | Abandoned restore suspends actor | P0 | Confirmed | 3 | Pending | Awaiting Phase 3. |
+| D01 | Post-restore write lost | P0 | Confirmed | 3 | Implemented — host verified | Added `Store::replace_committed_locked` in `src/store/handle.rs`: atomically publishes restored state, updates `io.last` with committed bytes (including removed sidecars as empty), advances `written_gen`, clears `io.failed` and stale `sched.dirty`. Reproduced pre-fix via `store.py` (`memory=false disk=true`) and verified post-fix via inline `d01_post_restore_revert_to_pre_restore_value_is_persisted_on_disk` and `d01_removed_sidecar_recreated_after_restore_is_persisted`. |
+| D02 | Abandoned restore suspends actor | P0 | Confirmed | 3 | Implemented — device verification pending | Moved restore transaction execution to process-owned `tokio::spawn(run_restore_transaction)` with `BACKUP_RESTORE_IN_FLIGHT` RAII guard, correlated `BackupPrepare { op_id, ack }` / `BackupFinish { op_id, committed, ack }`, and `PlaybackActor::backup_op_id: Option<u64>`. Rejects overlaps, ignores stale finishes, never blocks `SaveBeforeExit`, preserves no-autoplay. Verified on host (`d02_backup_prepare_rejects_overlap_and_stale_finish_cannot_resume`). |
 
 ## High severity (P1 — 23)
 
@@ -51,14 +51,14 @@ Severity and confidence classifications preserve the audited baseline unless new
 | F06 | False foreground transitions | P1 | Confirmed | 1 | Implemented — device verification pending | Separated connectivity/Doze recovery (`action = 8`) from ordered Activity resume (`action = 6`) and stop (`action = 4`). Ignored late `onActivityStopped` from obsolete Activities when a replacement `MainActivity` is attached, guarded `onActivityResumed` against destroyed/finishing Activities, removed `SNAPSHOT_FOREGROUND = true` write from `UiEffect::ReconcileSnapshot`, and added `SNAPSHOT_FG_NOTIFY` to wake background snapshot waiters on resume. |
 | F07 | Lock contention or starvation | P1 | Hypothesis | 1 | Hypothesis — unresolved | Audited all `android_runtime_lock` sites; added `is_document_ready()` revalidation under Guard 2 (`wait_for_work`) and Guard 3 (`render_immediate` + `send_edits`) in `webview.rs::poll_vdom`. Physical lock wait/hold measurement still required before any mutex redesign. |
 | F08 | UI tasks starved downstream | P1 | Strongly supported | 1 | Implemented — device verification pending | Trace verified end-to-end (`PlaybackActor` -> `watch` / `SNAPSHOT_FG_NOTIFY` -> `tao_waker` -> Tao unconditional drain -> `poll_vdom`). F01 + F06 restore reliable wake delivery without redundant consumers or polling loops. |
-| S01 | Draft overwrite and escape decoding | P1 | Confirmed | 5 | Pending | Awaiting Phase 5. |
+| S01 | Draft overwrite and escape decoding | P1 | Confirmed | 5 | Pending | Awaiting Phase 5. User 37s recording on R7.3I shows duplicated fragments (`HHello`, `YYellow`, `ThiThis`). Phase 5 acceptance must cover exact typed-text preservation, IME composition start/update/end, rapid typing/backspace, delayed controlled updates, cursor/selection preservation, explicit keyboard suggestions, paste/Unicode, stale search responses, and Samsung Keyboard/Gboard. |
 | P01 | Stale recovery after advance | P1 | Confirmed | 4b | Pending | Awaiting Phase 4b. Note: pre-existing flaky test `playback_completion_advances_without_active_ui` (lookahead gen `2` vs `3` race under combined run) recorded for Phase 4 investigation. |
 | P02 | Staging skips track setup | P1 | Confirmed | 4b | Pending | Awaiting Phase 4b. |
 | P03 | Old playback intent survives pause or removal | P1 | Confirmed | 4a | Pending | Awaiting Phase 4a. Note: pre-existing flaky test `notification_tap_emits_open_now_playing_only_when_track_exists` (missing actor wait under combined run) recorded for Phase 4 investigation. |
 | P04 | Stop preference out of sync | P1 | Confirmed | 4a | Pending | Awaiting Phase 4a. |
 | P05 | Output parameters lost or ignored | P1 | Confirmed | 4c | Pending | Awaiting Phase 4c. |
 | P07 | Unbounded queued effects | P1 | Confirmed | 4d | Pending | Awaiting Phase 4d. |
-| D03 | Podcast store omitted from shutdown and health | P1 | Confirmed | 3 | Pending | Awaiting Phase 3. |
+| D03 | Podcast store omitted from shutdown and health | P1 | Confirmed | 3 | Implemented — host verified | Included `PODCASTS` in `store::health()`, `flush_all()`, `flush_all_checked()`, `flush_all_locked()`, and `halt_all()` (`src/store/mod.rs`). Verified consistent snapshot + post-restore save via `d03_podcasts_restore_preserves_subscriptions_progress_and_subsequent_saves`. |
 | D04 | Premature and incomplete wipe | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
 | D05 | Undo overwrites unrelated changes | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
 | D06 | Failed saves reported as successful | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
@@ -78,7 +78,7 @@ Severity and confidence classifications preserve the audited baseline unless new
 | S02 | Inconsistent hints and stale results | P2 | Confirmed | 5 | Pending | Awaiting Phase 5. |
 | P06 | Readiness misstates playback | P2 | Confirmed | 4c | Pending | Awaiting Phase 4c. |
 | P08 | Repeated and stale lookahead attempts | P2 | Confirmed | 4b | Pending | Awaiting Phase 4b. |
-| D08 | Picker wait and inconsistent export | P2 | Confirmed | 3 | Pending | Awaiting Phase 3. |
+| D08 | Picker wait and inconsistent export | P2 | Confirmed | 3 | Implemented — device verification pending | Replaced single `android_result_slot` with bounded per-request `PendingPickers` map (`MAX_PENDING_PICKERS = 16`), action matching, and RAII `PickerCleanupGuard`; added `SafPickerActivity.onDestroy()` cancellation delivery for non-config destroys; held `lock_persistence()` + checked `flush_all_locked()` across `build_export_bytes()`. Verified on host (`d08_picker_per_request_routing_rejects_stale_and_cleans_up_on_drop`). |
 | U01 | Inert Android actions | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
 | U02 | Conflicting back histories | P2 | Strongly supported | 5 | Pending | Awaiting Phase 5. |
 | U04 | Stale discovery and lyric results | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
@@ -86,3 +86,9 @@ Severity and confidence classifications preserve the audited baseline unless new
 | N03 | Unbounded registry and search cache | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
 | L04 | Controller scope and silent JNI failures | P2 | Hypothesis | 8 | Hypothesis — unresolved | Awaiting Phase 8 investigation. |
 | L05 | Raw request in parse-error trace | P2 | Confirmed | 0 | Implemented — host verified | `webview.rs::try_handle_event` now logs only `error_class`, `header_bytes`, and `body_bytes`. Verified with capturing `tracing::Subscriber` test confirming zero header/body/marker/raw-request exposure. |
+
+## Separate performance backlog (outside the 40-finding audit inventory)
+
+| ID | Observation | Classification | Target phase | Status | Notes |
+|---|---|---|---|---|---|
+| PERF-01 | Bottom navigation responsiveness (Home, Search, Library, More feels laggy) | Unmeasured user performance observation | Proposed Phase 7.5 | Pending baseline | Measure median/p95 tap-to-feedback (target <=50 ms), cached nav (<=100 ms), 60/90 Hz pacing (<10% jank), rerenders/VirtualDom mutations, WebView layout/paint, artwork/theme cost, and diagnostic vs ordinary Release. Keep dynamic theming, ambient backgrounds, and animations. No profiling or implementation during Phase 3. |
