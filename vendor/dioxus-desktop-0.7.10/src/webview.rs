@@ -444,6 +444,9 @@ impl WebviewInstance {
                     let generation = 1;
                     #[cfg(target_os = "android")]
                     if generation != 0
+                        && (var == "https://dioxus.index.html/"
+                            || var == "http://dioxus.index.html/"
+                            || var == "dioxus://index.html/")
                         && allow_recovery_reload_nav
                             .swap(false, std::sync::atomic::Ordering::SeqCst)
                     {

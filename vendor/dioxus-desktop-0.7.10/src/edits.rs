@@ -1122,6 +1122,133 @@ pub extern "C" fn dioxus_desktop_dump_host_diag(buf: *mut u8, cap: usize) -> usi
         std::sync::atomic::AtomicU64::new(0);
     static EDITS_CLOCK_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
+    // Independent foreground timeout wakeup (works with lifecycle-diagnostics disabled).
+    // Parks completely idle when no edit or recovery deadline is armed (zero polling loop).
+    #[derive(Clone)]
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    struct AckTimerArm {
+        token: u64,
+        sent_ms: u64,
+        waker: std::task::Waker,
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    struct AckTimerState {
+        armed: Option<AckTimerArm>,
+        next_token: u64,
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    struct AckTimer {
+        state: Mutex<AckTimerState>,
+        cv: std::sync::Condvar,
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    impl AckTimer {
+        fn new() -> Arc<Self> {
+            Self::with_timeout(EDIT_ACK_TIMEOUT)
+        }
+
+        fn with_timeout(timeout: std::time::Duration) -> Arc<Self> {
+            let timer = Arc::new(Self {
+                state: Mutex::new(AckTimerState {
+                    armed: None,
+                    next_token: 0,
+                }),
+                cv: std::sync::Condvar::new(),
+            });
+            let worker = timer.clone();
+            let _ = std::thread::Builder::new()
+                .name("dx-edit-timeout".into())
+                .spawn(move || {
+                    let timeout_ms = timeout.as_millis() as u64;
+                    loop {
+                        let arm = {
+                            let guard = match worker.state.lock() {
+                                Ok(g) => g,
+                                Err(_) => return,
+                            };
+                            match guard.armed.clone() {
+                                Some(a) => a,
+                                None => {
+                                    drop(worker.cv.wait(guard));
+                                    continue;
+                                }
+                            }
+                        };
+                        if !is_edits_foreground() {
+                            // Park until foreground resume notifies cv; never fire while hidden.
+                            if let Ok(guard) = worker.state.lock() {
+                                if guard.armed.as_ref().is_some_and(|a| a.token == arm.token) {
+                                    drop(worker.cv.wait(guard));
+                                }
+                            }
+                            continue;
+                        }
+                        let age = visible_age_ms(arm.sent_ms, edits_now_ms());
+                        if age >= timeout_ms {
+                            let should_wake = if let Ok(mut guard) = worker.state.lock() {
+                                if guard.armed.as_ref().is_some_and(|a| a.token == arm.token) {
+                                    guard.armed = None;
+                                    true
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            };
+                            if should_wake {
+                                arm.waker.wake_by_ref();
+                            }
+                            continue;
+                        }
+                        let remaining = std::time::Duration::from_millis(timeout_ms - age);
+                        if let Ok(guard) = worker.state.lock() {
+                            if guard.armed.as_ref().is_some_and(|a| a.token == arm.token) {
+                                drop(worker.cv.wait_timeout(guard, remaining));
+                            }
+                        }
+                    }
+                });
+            timer
+        }
+
+        fn arm(&self, sent_ms: u64, waker: std::task::Waker) -> u64 {
+            let token = if let Ok(mut guard) = self.state.lock() {
+                guard.next_token = guard.next_token.saturating_add(1);
+                let token = guard.next_token;
+                guard.armed = Some(AckTimerArm {
+                    token,
+                    sent_ms,
+                    waker,
+                });
+                token
+            } else {
+                0
+            };
+            self.cv.notify_all();
+            token
+        }
+
+        fn disarm(&self) {
+            if let Ok(mut guard) = self.state.lock() {
+                guard.armed = None;
+            }
+            self.cv.notify_all();
+        }
+
+        fn notify_foreground_change(&self) {
+            self.cv.notify_all();
+        }
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    fn ack_timer() -> &'static Arc<AckTimer> {
+        static TIMER: std::sync::OnceLock<Arc<AckTimer>> = std::sync::OnceLock::new();
+        TIMER.get_or_init(AckTimer::new)
+    }
+
     #[inline]
     #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     pub(crate) fn edits_now_ms() -> u64 {
@@ -1143,6 +1270,7 @@ pub extern "C" fn dioxus_desktop_dump_host_diag(buf: *mut u8, cap: usize) -> usi
             // Grant a fresh visible grace period upon resume so legitimate delayed ACKs
             // from background rAF suspension do not immediately trigger recovery.
             EDITS_RESUME_EPOCH_MS.store(edits_now_ms(), std::sync::atomic::Ordering::Release);
+            ack_timer().notify_foreground_change();
         }
     }
 
@@ -1344,8 +1472,12 @@ impl WryQueue {
         let doc_seq = inner.document_seq;
         inner.edits_in_progress = None;
         inner.edits_in_progress_since_ms = 0;
-        #[cfg(not(target_os = "android"))]
-        let _ = inner.edits_in_progress_since_ms;
+        if inner.recovery.state() == RecoveryState::Recovering {
+            inner.recovery_started_ms = edits_now_ms();
+        } else {
+            inner.recovery_started_ms = 0;
+        }
+        ack_timer().disarm();
         inner.edits_in_progress_seq = 0;
         inner.mutation_state = MutationState::default();
         inner.document_ready = false;
@@ -1378,7 +1510,32 @@ impl WryQueue {
 
     #[cfg(target_os = "android")]
     pub(crate) fn record_delivery_failure(&self) -> bool {
-        self.inner.borrow_mut().recovery.record_failure()
+        let (do_recover, attempts) = {
+            let mut inner = self.inner.borrow_mut();
+            let r = inner.recovery.record_failure();
+            if r {
+                inner.recovery_started_ms = edits_now_ms();
+            } else {
+                inner.recovery_started_ms = 0;
+                ack_timer().disarm();
+            }
+            (r, inner.recovery.attempts())
+        };
+        #[cfg(feature = "lifecycle-diagnostics")]
+        diag::diag_store().record_event(
+            if do_recover {
+                "recovery_start"
+            } else {
+                "recovery_exhausted"
+            },
+            u64::from(attempts),
+            0,
+            true,
+            !do_recover,
+            None,
+        );
+        let _ = attempts;
+        do_recover
     }
 
     #[cfg(target_os = "android")]
@@ -1453,6 +1610,21 @@ impl WryQueue {
     ) -> EditFlushPoll {
         let mut self_mut = self.inner.borrow_mut();
         if !self_mut.document_ready {
+            // Do not allow a stalled reload/initialize to remain in Recovering forever.
+            if self_mut.recovery.state() == RecoveryState::Recovering
+                && self_mut.recovery_started_ms != 0
+            {
+                let now = edits_now_ms();
+                if visible_age_ms(self_mut.recovery_started_ms, now)
+                    >= EDIT_ACK_TIMEOUT.as_millis() as u64
+                {
+                    ack_timer().disarm();
+                    #[cfg(feature = "lifecycle-diagnostics")]
+                    diag::diag_store().record_event("edit_timeout", 0, 1, true, true, None);
+                    return EditFlushPoll::Failed(EditFailure::Timeout);
+                }
+                ack_timer().arm(self_mut.recovery_started_ms, cx.waker().clone());
+            }
             #[cfg(feature = "lifecycle-diagnostics")]
             diag::diag_store().mark_poll_blocked(1, 0);
             return EditFlushPoll::DocNotReady;
@@ -1462,14 +1634,31 @@ impl WryQueue {
         if let Some(receiver) = self_mut.edits_in_progress.as_mut() {
             match receiver.poll_unpin(cx) {
                 std::task::Poll::Ready(Ok(EditDeliveryOutcome::Applied)) => {
+                    ack_timer().disarm();
+                    let was_recovering = self_mut.recovery.state() == RecoveryState::Recovering;
                     self_mut.edits_in_progress = None;
                     self_mut.edits_in_progress_since_ms = 0;
+                    self_mut.recovery_started_ms = 0;
                     self_mut.recovery.mark_healthy();
                     #[cfg(feature = "lifecycle-diagnostics")]
-                    diag::diag_store().clear_poll_blocked();
+                    {
+                        diag::diag_store().clear_poll_blocked();
+                        if was_recovering {
+                            diag::diag_store().record_event(
+                                "recovery_ok",
+                                active_seq,
+                                self_mut.document_seq,
+                                true,
+                                false,
+                                None,
+                            );
+                        }
+                    }
+                    let _ = was_recovering;
                     EditFlushPoll::Ready
                 }
                 std::task::Poll::Ready(Ok(EditDeliveryOutcome::Failed(failure))) => {
+                    ack_timer().disarm();
                     self_mut.edits_in_progress = None;
                     self_mut.edits_in_progress_since_ms = 0;
                     #[cfg(feature = "lifecycle-diagnostics")]
@@ -1477,6 +1666,7 @@ impl WryQueue {
                     EditFlushPoll::Failed(failure)
                 }
                 std::task::Poll::Ready(Err(_canceled)) => {
+                    ack_timer().disarm();
                     // Never treat a canceled/dropped sender as Applied on Android (F03).
                     self_mut.edits_in_progress = None;
                     self_mut.edits_in_progress_since_ms = 0;
@@ -1487,12 +1677,26 @@ impl WryQueue {
                 std::task::Poll::Pending => {
                     if visible_age_ms(sent_ms, edits_now_ms()) >= EDIT_ACK_TIMEOUT.as_millis() as u64
                     {
+                        ack_timer().disarm();
                         self_mut.edits_in_progress = None;
                         self_mut.edits_in_progress_since_ms = 0;
                         #[cfg(feature = "lifecycle-diagnostics")]
-                        diag::diag_store().clear_poll_blocked();
+                        {
+                            diag::diag_store().clear_poll_blocked();
+                            diag::diag_store().record_event(
+                                "edit_timeout",
+                                active_seq,
+                                self_mut.document_seq,
+                                true,
+                                true,
+                                None,
+                            );
+                        }
                         EditFlushPoll::Failed(EditFailure::Timeout)
                     } else {
+                        // Arm independent timeout wakeup so recovery fires even with zero
+                        // further input, snapshots, or WebSocket traffic.
+                        ack_timer().arm(sent_ms, cx.waker().clone());
                         #[cfg(feature = "lifecycle-diagnostics")]
                         diag::diag_store().mark_poll_blocked(2, active_seq);
                         let _ = active_seq;
@@ -1501,6 +1705,7 @@ impl WryQueue {
                 }
             }
         } else {
+            ack_timer().disarm();
             #[cfg(feature = "lifecycle-diagnostics")]
             diag::diag_store().clear_poll_blocked();
             EditFlushPoll::Ready
@@ -1611,6 +1816,8 @@ pub(crate) struct WryQueueInner {
     document_seq: u64,
     #[cfg(target_os = "android")]
     recovery: RecoveryController,
+    #[cfg(target_os = "android")]
+    recovery_started_ms: u64,
 }
 
 impl WryQueueInner {
@@ -2114,6 +2321,8 @@ impl EditWebsocket {
                 document_seq: 0,
                 #[cfg(target_os = "android")]
                 recovery: RecoveryController::new(MAX_RECOVERY_ATTEMPTS),
+                #[cfg(target_os = "android")]
+                recovery_started_ms: 0,
             })),
         }
     }
@@ -2312,8 +2521,16 @@ mod phase2_protocol_tests {
         assert!(rc.can_send_incremental());
     }
 
+    fn fg_test_guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn visible_age_pauses_in_background_and_grants_fresh_grace_on_resume() {
+        let _fg = fg_test_guard();
         set_edits_foreground_flag(false);
         assert_eq!(visible_age_ms(0, 60_000), 0);
 
@@ -2345,6 +2562,41 @@ mod phase2_protocol_tests {
             rx.poll_unpin(&mut cx),
             std::task::Poll::Ready(Err(_))
         ));
+    }
+
+    #[test]
+    fn ack_timer_wakes_independently_when_foreground_and_disarms_cleanly() {
+        let _fg = fg_test_guard();
+        struct CountWake(std::sync::atomic::AtomicUsize);
+        impl std::task::Wake for CountWake {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+
+        set_edits_foreground_flag(true);
+        let counter = Arc::new(CountWake(std::sync::atomic::AtomicUsize::new(0)));
+        let waker = std::task::Waker::from(counter.clone());
+        let timer = AckTimer::with_timeout(std::time::Duration::from_millis(60));
+
+        // Arm with current timestamp -> wakes after ~60ms without any external Poll.
+        let now_ms = edits_now_ms();
+        timer.arm(now_ms, waker.clone());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while counter.0.load(std::sync::atomic::Ordering::SeqCst) == 0
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(counter.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // Background mode suppresses wakeup even after timeout elapses.
+        set_edits_foreground_flag(false);
+        timer.arm(edits_now_ms(), waker);
+        std::thread::sleep(std::time::Duration::from_millis(90));
+        assert_eq!(counter.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        timer.disarm();
+        set_edits_foreground_flag(true);
     }
 }
 

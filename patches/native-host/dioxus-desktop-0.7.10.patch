@@ -705,7 +705,7 @@
 +}
 --- a/src/edits.rs
 +++ b/src/edits.rs
-@@ -36,6 +36,1292 @@
+@@ -36,6 +36,1420 @@
  };
  use tokio::sync::Notify;
  
@@ -1795,6 +1795,133 @@
 +        std::sync::atomic::AtomicU64::new(0);
 +    static EDITS_CLOCK_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 +
++    // Independent foreground timeout wakeup (works with lifecycle-diagnostics disabled).
++    // Parks completely idle when no edit or recovery deadline is armed (zero polling loop).
++    #[derive(Clone)]
++    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
++    struct AckTimerArm {
++        token: u64,
++        sent_ms: u64,
++        waker: std::task::Waker,
++    }
++
++    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
++    struct AckTimerState {
++        armed: Option<AckTimerArm>,
++        next_token: u64,
++    }
++
++    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
++    struct AckTimer {
++        state: Mutex<AckTimerState>,
++        cv: std::sync::Condvar,
++    }
++
++    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
++    impl AckTimer {
++        fn new() -> Arc<Self> {
++            Self::with_timeout(EDIT_ACK_TIMEOUT)
++        }
++
++        fn with_timeout(timeout: std::time::Duration) -> Arc<Self> {
++            let timer = Arc::new(Self {
++                state: Mutex::new(AckTimerState {
++                    armed: None,
++                    next_token: 0,
++                }),
++                cv: std::sync::Condvar::new(),
++            });
++            let worker = timer.clone();
++            let _ = std::thread::Builder::new()
++                .name("dx-edit-timeout".into())
++                .spawn(move || {
++                    let timeout_ms = timeout.as_millis() as u64;
++                    loop {
++                        let arm = {
++                            let guard = match worker.state.lock() {
++                                Ok(g) => g,
++                                Err(_) => return,
++                            };
++                            match guard.armed.clone() {
++                                Some(a) => a,
++                                None => {
++                                    drop(worker.cv.wait(guard));
++                                    continue;
++                                }
++                            }
++                        };
++                        if !is_edits_foreground() {
++                            // Park until foreground resume notifies cv; never fire while hidden.
++                            if let Ok(guard) = worker.state.lock() {
++                                if guard.armed.as_ref().is_some_and(|a| a.token == arm.token) {
++                                    drop(worker.cv.wait(guard));
++                                }
++                            }
++                            continue;
++                        }
++                        let age = visible_age_ms(arm.sent_ms, edits_now_ms());
++                        if age >= timeout_ms {
++                            let should_wake = if let Ok(mut guard) = worker.state.lock() {
++                                if guard.armed.as_ref().is_some_and(|a| a.token == arm.token) {
++                                    guard.armed = None;
++                                    true
++                                } else {
++                                    false
++                                }
++                            } else {
++                                false
++                            };
++                            if should_wake {
++                                arm.waker.wake_by_ref();
++                            }
++                            continue;
++                        }
++                        let remaining = std::time::Duration::from_millis(timeout_ms - age);
++                        if let Ok(guard) = worker.state.lock() {
++                            if guard.armed.as_ref().is_some_and(|a| a.token == arm.token) {
++                                drop(worker.cv.wait_timeout(guard, remaining));
++                            }
++                        }
++                    }
++                });
++            timer
++        }
++
++        fn arm(&self, sent_ms: u64, waker: std::task::Waker) -> u64 {
++            let token = if let Ok(mut guard) = self.state.lock() {
++                guard.next_token = guard.next_token.saturating_add(1);
++                let token = guard.next_token;
++                guard.armed = Some(AckTimerArm {
++                    token,
++                    sent_ms,
++                    waker,
++                });
++                token
++            } else {
++                0
++            };
++            self.cv.notify_all();
++            token
++        }
++
++        fn disarm(&self) {
++            if let Ok(mut guard) = self.state.lock() {
++                guard.armed = None;
++            }
++            self.cv.notify_all();
++        }
++
++        fn notify_foreground_change(&self) {
++            self.cv.notify_all();
++        }
++    }
++
++    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
++    fn ack_timer() -> &'static Arc<AckTimer> {
++        static TIMER: std::sync::OnceLock<Arc<AckTimer>> = std::sync::OnceLock::new();
++        TIMER.get_or_init(AckTimer::new)
++    }
++
 +    #[inline]
 +    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 +    pub(crate) fn edits_now_ms() -> u64 {
@@ -1816,6 +1943,7 @@
 +            // Grant a fresh visible grace period upon resume so legitimate delayed ACKs
 +            // from background rAF suspension do not immediately trigger recovery.
 +            EDITS_RESUME_EPOCH_MS.store(edits_now_ms(), std::sync::atomic::Ordering::Release);
++            ack_timer().notify_foreground_change();
 +        }
 +    }
 +
@@ -1998,7 +2126,7 @@
  /// This handles communication between the requests that the webview makes and the interpreter.
  #[derive(Clone)]
  pub(crate) struct WryQueue {
-@@ -51,24 +1337,197 @@
+@@ -51,24 +1465,274 @@
          callback(&mut inner.mutation_state)
      }
  
@@ -2009,8 +2137,12 @@
 +        let doc_seq = inner.document_seq;
 +        inner.edits_in_progress = None;
 +        inner.edits_in_progress_since_ms = 0;
-+        #[cfg(not(target_os = "android"))]
-+        let _ = inner.edits_in_progress_since_ms;
++        if inner.recovery.state() == RecoveryState::Recovering {
++            inner.recovery_started_ms = edits_now_ms();
++        } else {
++            inner.recovery_started_ms = 0;
++        }
++        ack_timer().disarm();
 +        inner.edits_in_progress_seq = 0;
 +        inner.mutation_state = MutationState::default();
 +        inner.document_ready = false;
@@ -2043,7 +2175,32 @@
 +
 +    #[cfg(target_os = "android")]
 +    pub(crate) fn record_delivery_failure(&self) -> bool {
-+        self.inner.borrow_mut().recovery.record_failure()
++        let (do_recover, attempts) = {
++            let mut inner = self.inner.borrow_mut();
++            let r = inner.recovery.record_failure();
++            if r {
++                inner.recovery_started_ms = edits_now_ms();
++            } else {
++                inner.recovery_started_ms = 0;
++                ack_timer().disarm();
++            }
++            (r, inner.recovery.attempts())
++        };
++        #[cfg(feature = "lifecycle-diagnostics")]
++        diag::diag_store().record_event(
++            if do_recover {
++                "recovery_start"
++            } else {
++                "recovery_exhausted"
++            },
++            u64::from(attempts),
++            0,
++            true,
++            !do_recover,
++            None,
++        );
++        let _ = attempts;
++        do_recover
 +    }
 +
 +    #[cfg(target_os = "android")]
@@ -2119,6 +2276,21 @@
 +    ) -> EditFlushPoll {
 +        let mut self_mut = self.inner.borrow_mut();
 +        if !self_mut.document_ready {
++            // Do not allow a stalled reload/initialize to remain in Recovering forever.
++            if self_mut.recovery.state() == RecoveryState::Recovering
++                && self_mut.recovery_started_ms != 0
++            {
++                let now = edits_now_ms();
++                if visible_age_ms(self_mut.recovery_started_ms, now)
++                    >= EDIT_ACK_TIMEOUT.as_millis() as u64
++                {
++                    ack_timer().disarm();
++                    #[cfg(feature = "lifecycle-diagnostics")]
++                    diag::diag_store().record_event("edit_timeout", 0, 1, true, true, None);
++                    return EditFlushPoll::Failed(EditFailure::Timeout);
++                }
++                ack_timer().arm(self_mut.recovery_started_ms, cx.waker().clone());
++            }
 +            #[cfg(feature = "lifecycle-diagnostics")]
 +            diag::diag_store().mark_poll_blocked(1, 0);
 +            return EditFlushPoll::DocNotReady;
@@ -2128,14 +2300,31 @@
 +        if let Some(receiver) = self_mut.edits_in_progress.as_mut() {
 +            match receiver.poll_unpin(cx) {
 +                std::task::Poll::Ready(Ok(EditDeliveryOutcome::Applied)) => {
++                    ack_timer().disarm();
++                    let was_recovering = self_mut.recovery.state() == RecoveryState::Recovering;
 +                    self_mut.edits_in_progress = None;
 +                    self_mut.edits_in_progress_since_ms = 0;
++                    self_mut.recovery_started_ms = 0;
 +                    self_mut.recovery.mark_healthy();
 +                    #[cfg(feature = "lifecycle-diagnostics")]
-+                    diag::diag_store().clear_poll_blocked();
++                    {
++                        diag::diag_store().clear_poll_blocked();
++                        if was_recovering {
++                            diag::diag_store().record_event(
++                                "recovery_ok",
++                                active_seq,
++                                self_mut.document_seq,
++                                true,
++                                false,
++                                None,
++                            );
++                        }
++                    }
++                    let _ = was_recovering;
 +                    EditFlushPoll::Ready
 +                }
 +                std::task::Poll::Ready(Ok(EditDeliveryOutcome::Failed(failure))) => {
++                    ack_timer().disarm();
 +                    self_mut.edits_in_progress = None;
 +                    self_mut.edits_in_progress_since_ms = 0;
 +                    #[cfg(feature = "lifecycle-diagnostics")]
@@ -2143,6 +2332,7 @@
 +                    EditFlushPoll::Failed(failure)
 +                }
 +                std::task::Poll::Ready(Err(_canceled)) => {
++                    ack_timer().disarm();
 +                    // Never treat a canceled/dropped sender as Applied on Android (F03).
 +                    self_mut.edits_in_progress = None;
 +                    self_mut.edits_in_progress_since_ms = 0;
@@ -2153,12 +2343,26 @@
 +                std::task::Poll::Pending => {
 +                    if visible_age_ms(sent_ms, edits_now_ms()) >= EDIT_ACK_TIMEOUT.as_millis() as u64
 +                    {
++                        ack_timer().disarm();
 +                        self_mut.edits_in_progress = None;
 +                        self_mut.edits_in_progress_since_ms = 0;
 +                        #[cfg(feature = "lifecycle-diagnostics")]
-+                        diag::diag_store().clear_poll_blocked();
++                        {
++                            diag::diag_store().clear_poll_blocked();
++                            diag::diag_store().record_event(
++                                "edit_timeout",
++                                active_seq,
++                                self_mut.document_seq,
++                                true,
++                                true,
++                                None,
++                            );
++                        }
 +                        EditFlushPoll::Failed(EditFailure::Timeout)
 +                    } else {
++                        // Arm independent timeout wakeup so recovery fires even with zero
++                        // further input, snapshots, or WebSocket traffic.
++                        ack_timer().arm(sent_ms, cx.waker().clone());
 +                        #[cfg(feature = "lifecycle-diagnostics")]
 +                        diag::diag_store().mark_poll_blocked(2, active_seq);
 +                        let _ = active_seq;
@@ -2167,6 +2371,7 @@
 +                }
 +            }
 +        } else {
++            ack_timer().disarm();
 +            #[cfg(feature = "lifecycle-diagnostics")]
 +            diag::diag_store().clear_poll_blocked();
 +            EditFlushPoll::Ready
@@ -2198,7 +2403,7 @@
              std::task::Poll::Ready(())
          }
      }
-@@ -79,6 +1538,10 @@
+@@ -79,6 +1743,10 @@
          cx: &mut std::task::Context<'_>,
      ) -> std::task::Poll<()> {
          let mut self_mut = self.inner.borrow_mut();
@@ -2209,7 +2414,7 @@
          let poll = self_mut
              .server_location_changed_future
              .as_mut()
-@@ -89,6 +1552,22 @@
+@@ -89,6 +1757,22 @@
                  owned_notify_future(self_mut.server_location_changed.clone());
          }
          poll
@@ -2232,7 +2437,7 @@
      }
  
      /// Get the websocket path that the webview should connect to in order to receive edits
-@@ -115,11 +1594,31 @@
+@@ -115,11 +1799,33 @@
      location: WebviewWebsocketLocation,
      websocket: EditWebsocket,
      // If this webview is currently waiting for an edit to be flushed. We don't run the virtual dom while this is true to avoid running effects before the dom has been updated
@@ -2254,6 +2459,8 @@
 +    document_seq: u64,
 +    #[cfg(target_os = "android")]
 +    recovery: RecoveryController,
++    #[cfg(target_os = "android")]
++    recovery_started_ms: u64,
 +}
 +
 +impl WryQueueInner {
@@ -2265,7 +2472,7 @@
  }
  
  /// The location of a webview websocket connection. This is used to identify the webview and the port it is connected to.
-@@ -132,6 +1631,8 @@
+@@ -132,6 +1838,8 @@
  
  #[derive(Clone, Copy, PartialEq, Eq, Hash)]
  pub(crate) struct ServerLocation {
@@ -2274,7 +2481,7 @@
      /// The port the websocket is on
      port: u16,
      /// A key that every websocket connection that originates from this application will use to identify itself.
-@@ -149,6 +1650,7 @@
+@@ -149,6 +1857,7 @@
          .expect("Failed to bind local TCP listener for edit socket");
      let port = server.local_addr().unwrap().port();
      let location = ServerLocation {
@@ -2282,7 +2489,7 @@
          port,
          client_key,
          server_key,
-@@ -163,6 +1665,7 @@
+@@ -163,6 +1872,7 @@
  pub(crate) struct EditWebsocket {
      current_location: Arc<Mutex<ServerLocation>>,
      max_webview_id: Arc<AtomicU32>,
@@ -2290,7 +2497,7 @@
      connections: Arc<RwLock<HashMap<u32, WebviewConnectionState>>>,
      server_location: Arc<Notify>,
  }
-@@ -174,17 +1677,26 @@
+@@ -174,17 +1884,26 @@
          let notify = Arc::new(Notify::new());
          let (location, server) = start_server();
          let current_location = Arc::new(Mutex::new(location));
@@ -2318,7 +2525,7 @@
              current_location,
              server_location: notify,
          }
-@@ -192,29 +1704,54 @@
+@@ -192,29 +1911,54 @@
  
      /// Accepts incoming websocket connections and handles them in a loop.
      ///
@@ -2383,7 +2590,7 @@
              server = new_server;
          }
      }
-@@ -223,8 +1760,13 @@
+@@ -223,8 +1967,13 @@
          stream: TcpStream,
          server_location: Arc<Mutex<ServerLocation>>,
          connections: Arc<RwLock<HashMap<u32, WebviewConnectionState>>>,
@@ -2397,7 +2604,7 @@
  
          let current_server_location = { *server_location.lock().unwrap() };
          let hex_encoded_client_key = encode_key_string(&current_server_location.client_key);
-@@ -284,10 +1826,16 @@
+@@ -284,10 +2033,16 @@
              }
          };
  
@@ -2418,7 +2625,7 @@
  
          let location = match location {
              Some(loc) => loc,
-@@ -301,52 +1849,216 @@
+@@ -301,52 +2056,216 @@
          let (edits_outgoing, edits_incoming_rx) = std::sync::mpsc::channel::<MsgPair>();
  
          let connections_ = connections.clone();
@@ -2653,7 +2860,7 @@
          let mut connections = connections.write().unwrap();
          match connections.remove(&location.webview_id) {
              // If there are pending edits, send them to the new connection
-@@ -358,12 +2070,8 @@
+@@ -358,12 +2277,8 @@
  
              // If the webview was already connected, never send edits from the old connection to
              // the new connection. This should never happen
@@ -2668,7 +2875,7 @@
              }
  
              None => {}
-@@ -371,7 +2079,11 @@
+@@ -371,7 +2286,11 @@
  
          connections.insert(
              location.webview_id,
@@ -2681,7 +2888,7 @@
          );
      }
  
-@@ -380,6 +2092,7 @@
+@@ -380,6 +2299,7 @@
              .max_webview_id
              .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
          let server = self.current_location.clone();
@@ -2689,7 +2896,7 @@
          let server_location = self.server_location.clone();
          WryQueue {
              inner: Rc::new(RefCell::new(WryQueueInner {
-@@ -388,15 +2101,33 @@
+@@ -388,15 +2308,35 @@
                  location: WebviewWebsocketLocation { webview_id, server },
                  websocket: self.clone(),
                  edits_in_progress: None,
@@ -2706,6 +2913,8 @@
 +                document_seq: 0,
 +                #[cfg(target_os = "android")]
 +                recovery: RecoveryController::new(MAX_RECOVERY_ATTEMPTS),
++                #[cfg(target_os = "android")]
++                recovery_started_ms: 0,
              })),
          }
      }
@@ -2725,7 +2934,7 @@
      }
  }
  
-@@ -408,6 +2139,8 @@
+@@ -408,6 +2348,8 @@
      },
      Connected {
          edits_outgoing: std::sync::mpsc::Sender<MsgPair>,
@@ -2734,7 +2943,7 @@
      },
  }
  
-@@ -422,11 +2155,18 @@
+@@ -422,11 +2364,18 @@
  impl WebviewConnectionState {
      /// Add a message to the active connection or queue and return a receiver that will be resolved
      /// when the webview has applied the edits.
@@ -2754,7 +2963,7 @@
          };
          self.add_message_pair(pair);
          response_receiver
-@@ -439,7 +2179,7 @@
+@@ -439,7 +2388,7 @@
              WebviewConnectionState::Pending { pending: queue } => {
                  queue.push_back(pair);
              }
@@ -2763,7 +2972,7 @@
                  _ = edits_outgoing.send(pair);
              }
          }
-@@ -448,7 +2188,9 @@
+@@ -448,7 +2397,9 @@
  
  struct MsgPair {
      edits: Vec<u8>,
@@ -2774,7 +2983,7 @@
  }
  
  const KEY_SIZE: usize = 256;
-@@ -485,6 +2227,127 @@
+@@ -485,6 +2436,170 @@
      }
  }
  
@@ -2863,8 +3072,16 @@
 +        assert!(rc.can_send_incremental());
 +    }
 +
++    fn fg_test_guard() -> std::sync::MutexGuard<'static, ()> {
++        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
++        LOCK.get_or_init(|| std::sync::Mutex::new(()))
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++    }
++
 +    #[test]
 +    fn visible_age_pauses_in_background_and_grants_fresh_grace_on_resume() {
++        let _fg = fg_test_guard();
 +        set_edits_foreground_flag(false);
 +        assert_eq!(visible_age_ms(0, 60_000), 0);
 +
@@ -2897,12 +3114,47 @@
 +            std::task::Poll::Ready(Err(_))
 +        ));
 +    }
++
++    #[test]
++    fn ack_timer_wakes_independently_when_foreground_and_disarms_cleanly() {
++        let _fg = fg_test_guard();
++        struct CountWake(std::sync::atomic::AtomicUsize);
++        impl std::task::Wake for CountWake {
++            fn wake(self: Arc<Self>) {
++                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++            }
++        }
++
++        set_edits_foreground_flag(true);
++        let counter = Arc::new(CountWake(std::sync::atomic::AtomicUsize::new(0)));
++        let waker = std::task::Waker::from(counter.clone());
++        let timer = AckTimer::with_timeout(std::time::Duration::from_millis(60));
++
++        // Arm with current timestamp -> wakes after ~60ms without any external Poll.
++        let now_ms = edits_now_ms();
++        timer.arm(now_ms, waker.clone());
++        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
++        while counter.0.load(std::sync::atomic::Ordering::SeqCst) == 0
++            && std::time::Instant::now() < deadline
++        {
++            std::thread::sleep(std::time::Duration::from_millis(5));
++        }
++        assert_eq!(counter.0.load(std::sync::atomic::Ordering::SeqCst), 1);
++
++        // Background mode suppresses wakeup even after timeout elapses.
++        set_edits_foreground_flag(false);
++        timer.arm(edits_now_ms(), waker);
++        std::thread::sleep(std::time::Duration::from_millis(90));
++        assert_eq!(counter.0.load(std::sync::atomic::Ordering::SeqCst), 1);
++        timer.disarm();
++        set_edits_foreground_flag(true);
++    }
 +}
 +
  // Take an Arc<Notify> and create a future that waits for the notify to be triggered.
  fn owned_notify_future(notify: Arc<Notify>) -> Pin<Box<dyn Future<Output = ()>>> {
      let mut notify_owned = Box::pin(async move {
-@@ -499,3 +2362,183 @@
+@@ -499,3 +2614,183 @@
      _ = (&mut notify_owned).now_or_never();
      notify_owned
  }
@@ -3296,7 +3548,7 @@
      // Load a custom index file if provided
      let mut index = custom_index.unwrap_or_else(|| DEFAULT_INDEX.to_string());
  
-@@ -149,6 +210,298 @@
+@@ -149,6 +210,254 @@
  fn module_loader(root_id: &str, headless: bool, edit_state: &WebviewEdits) -> String {
      let edits_path = edit_state.wry_queue.edits_path();
      let expected_key = edit_state.wry_queue.required_server_key();
@@ -3316,6 +3568,15 @@
 +        var MAX_RECONNECTS = 3;
 +        var activeSession = null;
 +        var reconnectTimer = null;
++        var nextSockId = 0;
++
++        function dAck(kind, rs, sock, force) {
++            try {
++                if (typeof window.__r7DiagAck === "function") {
++                    window.__r7DiagAck(kind, rs, sock, !!force);
++                }
++            } catch (_) {}
++        }
 +
 +        function encodeAck(docLo, docHi, connLo, connHi, editLo, editHi, status) {
 +            var buf = new ArrayBuffer(ACK_BYTES);
@@ -3333,11 +3594,18 @@
 +        function sendAck(session, batch, status) {
 +            if (!session || session !== activeSession || !session.active) return false;
 +            var ws = session.ws;
-+            if (!ws || ws.readyState !== 1) return false;
++            var rs = (ws && typeof ws.readyState === "number") ? ws.readyState : 9;
++            if (!ws || rs !== 1) {
++                dAck("ack_closed", rs, session.sockId, true);
++                return false;
++            }
++            dAck("ack_send", rs, session.sockId, false);
 +            try {
 +                ws.send(encodeAck(batch.docLo, batch.docHi, batch.connLo, batch.connHi, batch.editLo, batch.editHi, status));
++                dAck("ack_ok", ws.readyState, session.sockId, false);
 +                return true;
 +            } catch (_) {
++                dAck("ack_fail", ws.readyState, session.sockId, true);
 +                try { ws.close(); } catch (__) {}
 +                return false;
 +            }
@@ -3364,9 +3632,13 @@
 +            for (var i = 0; i < batches.length; i++) {
 +                if (!session.active || session !== activeSession) return;
 +                var batch = batches[i];
++                var rs = (session.ws && typeof session.ws.readyState === "number") ? session.ws.readyState : 9;
++                dAck("flush_start", rs, session.sockId, false);
 +                try {
 +                    interp.run_from_bytes(batch.payload);
++                    dAck("flush_done", rs, session.sockId, false);
 +                } catch (e) {
++                    dAck("run_err", rs, session.sockId, true);
 +                    sendAck(session, batch, ACK_APPLY_FAILED);
 +                    session.active = false;
 +                    try { if (session.ws && session.ws.readyState < 2) session.ws.close(); } catch (_) {}
@@ -3378,8 +3650,10 @@
 +
 +        function openSession(editsPath, requiredKey, attempt) {
 +            retireActiveSession();
++            var sockId = ++nextSockId;
 +            var ws = new WebSocket(editsPath);
 +            var session = {
++                sockId: sockId,
 +                ws: ws,
 +                url: editsPath,
 +                authenticated: false,
@@ -3390,8 +3664,11 @@
 +            };
 +            activeSession = session;
 +            interp.edits = ws;
++            dAck("ws_open", ws.readyState, sockId, true);
++            try { ws.addEventListener("error", function() { dAck("ws_err", ws.readyState, sockId, true); }); } catch (_) {}
 +
 +            ws.onclose = function() {
++                dAck("ws_close", ws.readyState, sockId, true);
 +                if (session !== activeSession || session.ws !== ws) return;
 +                session.active = false;
 +                session.queued = [];
@@ -3413,20 +3690,25 @@
 +                    if (data === requiredKey) {
 +                        session.authenticated = true;
 +                        session.attempt = 0;
++                        dAck("ws_auth", ws.readyState, sockId, true);
 +                    } else {
++                        dAck("ws_auth_fail", ws.readyState, sockId, true);
 +                        session.active = false;
 +                        try { ws.close(); } catch (_) {}
 +                    }
 +                    return;
 +                }
 +                if (!(data instanceof Blob)) return;
++                dAck("blob_rx", ws.readyState, sockId, false);
 +                if (!session.authenticated) {
 +                    session.active = false;
 +                    try { ws.close(); } catch (_) {}
 +                    return;
 +                }
++                dAck("conv_start", ws.readyState, sockId, false);
 +                data.arrayBuffer().then(
 +                    function(buffer) {
++                        dAck("conv_done", ws.readyState, sockId, false);
 +                        if (session !== activeSession || !session.active || session.ws !== ws) return;
 +                        if (!buffer || buffer.byteLength < HEADER_BYTES) {
 +                            session.active = false;
@@ -3451,6 +3733,7 @@
 +                        session.queued.push(batch);
 +                        if (!session.rafScheduled) {
 +                            session.rafScheduled = true;
++                            dAck("raf_sched", ws.readyState, sockId, false);
 +                            requestAnimationFrame(function() {
 +                                session.rafScheduled = false;
 +                                if (session !== activeSession || !session.active || session.ws !== ws) return;
@@ -3459,6 +3742,7 @@
 +                        }
 +                    },
 +                    function(err) {
++                        dAck("conv_err", ws.readyState, sockId, true);
 +                        if (session === activeSession && session.active && session.ws === ws) {
 +                            session.active = false;
 +                            try { ws.close(); } catch (_) {}
@@ -3491,10 +3775,9 @@
 +    let android_transport_script = "";
 +    #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
 +    let diag_script = r#"
-+    // Diagnostic-only acknowledgement tracing (bounded, numeric-only, never swallows errors or alters scheduling).
-+    (function(interp) {
++    // Diagnostic-only acknowledgement tracing wired directly into the active Android transport.
++    (function() {
 +        var _dSeq = 0;
-+        var _dSockSeq = 0;
 +        var _dKindCount = Object.create(null);
 +        var _dStart = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
 +        function dNow() { return Math.floor(((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()) - _dStart); }
@@ -3507,100 +3790,25 @@
 +            var r = (typeof rs === "number" && rs >= 0) ? rs : 9;
 +            try { console.log("R7DIAG_ACK seq=" + _dSeq + " kind=" + kind + " rs=" + r + " sock=" + s + " mono_ms=" + dNow()); } catch (_) {}
 +        }
-+        function wsRs() { return (interp.edits && typeof interp.edits.readyState === "number") ? interp.edits.readyState : 9; }
-+        var _activeSock = 0;
++        window.__r7DiagAck = dLog;
 +        try {
 +            document.addEventListener("visibilitychange", function() {
-+                dLog("vis_chg", document.hidden ? 1 : 0, _activeSock, true);
++                dLog("vis_chg", document.hidden ? 1 : 0, 0, true);
 +            });
 +        } catch (_) {}
-+        var origWait = interp.waitForRequest.bind(interp);
-+        interp.waitForRequest = function(path, key) {
-+            var sockId = ++_dSockSeq;
-+            _activeSock = sockId;
-+            var authSeen = false;
-+            var res = origWait(path, key);
-+            try {
-+                var ws = interp.edits;
-+                if (ws) {
-+                    dLog("ws_open", ws.readyState, sockId, true);
-+                    var origOnClose = ws.onclose;
-+                    ws.onclose = function(ev) {
-+                        dLog("ws_close", ws.readyState, sockId, true);
-+                        if (origOnClose) return origOnClose.call(ws, ev);
-+                    };
-+                    ws.addEventListener("error", function() { dLog("ws_err", ws.readyState, sockId, true); });
-+                    var origOnMsg = ws.onmessage;
-+                    ws.onmessage = function(ev) {
-+                        if (typeof ev.data === "string") {
-+                            if (ev.data === key) { authSeen = true; dLog("ws_auth", ws.readyState, sockId, true); }
-+                            else dLog("ws_auth_fail", ws.readyState, sockId, true);
-+                        } else if (ev.data instanceof Blob) {
-+                            dLog("blob_rx", ws.readyState, sockId, false);
-+                            if (authSeen && typeof ev.data.arrayBuffer === "function") {
-+                                var origAb = ev.data.arrayBuffer.bind(ev.data);
-+                                ev.data.arrayBuffer = function() {
-+                                    dLog("conv_start", ws.readyState, sockId, false);
-+                                    return origAb().then(
-+                                        function(buf) { dLog("conv_done", ws.readyState, sockId, false); return buf; },
-+                                        function(err) { dLog("conv_err", ws.readyState, sockId, true); throw err; }
-+                                    );
-+                                };
-+                            }
-+                        }
-+                        if (origOnMsg) return origOnMsg.call(ws, ev);
-+                    };
-+                }
-+            } catch (_) {}
-+            return res;
-+        };
-+        var origRaf = interp.rafEdits.bind(interp);
-+        interp.rafEdits = function(bytes) {
-+            dLog("raf_sched", wsRs(), _activeSock, false);
-+            return origRaf(bytes);
-+        };
-+        var origFlush = interp.flushQueuedBytes.bind(interp);
-+        interp.flushQueuedBytes = function() {
-+            dLog("flush_start", wsRs(), _activeSock, false);
-+            try {
-+                var out = origFlush();
-+                dLog("flush_done", wsRs(), _activeSock, false);
-+                return out;
-+            } catch (e) {
-+                dLog("run_err", wsRs(), _activeSock, true);
-+                throw e;
-+            }
-+        };
-+        var origMark = interp.markEditsFinished.bind(interp);
-+        interp.markEditsFinished = function() {
-+            var rs = wsRs();
-+            if (rs !== 1) {
-+                dLog("ack_closed", rs, _activeSock, true);
-+                return origMark();
-+            }
-+            dLog("ack_send", rs, _activeSock, false);
-+            try {
-+                var out = origMark();
-+                dLog("ack_ok", wsRs(), _activeSock, false);
-+                return out;
-+            } catch (e) {
-+                dLog("ack_fail", wsRs(), _activeSock, true);
-+                throw e;
-+            }
-+        };
-+    })(window.interpreter);
++    })();
 +"#;
 +    #[cfg(not(all(target_os = "android", feature = "lifecycle-diagnostics")))]
 +    let diag_script = "";
  
      format!(
          r#"
-@@ -161,7 +514,7 @@
+@@ -161,7 +470,7 @@
  
      // The native interpreter extends the sledgehammer interpreter with a few extra methods that we use for IPC
      window.interpreter = new NativeInterpreter("{BASE_URI}", {headless});
 -
-+{android_transport_script}{diag_script}
++{diag_script}{android_transport_script}
      // Wait for the page to load before sending the initialize message
      window.onload = function() {{
          let root_element = window.document.getElementById("{root_id}");
@@ -3792,7 +4000,7 @@
  
          let mut webview = WebViewBuilder::new_with_web_context(&mut web_context)
              .with_bounds(wry::Rect {
-@@ -374,8 +438,21 @@
+@@ -374,8 +438,24 @@
                      || var.starts_with("https://dioxus.")
                  {
                      // After the page has loaded once, don't allow any more navigation
@@ -3804,6 +4012,9 @@
 +                    let generation = 1;
 +                    #[cfg(target_os = "android")]
 +                    if generation != 0
++                        && (var == "https://dioxus.index.html/"
++                            || var == "http://dioxus.index.html/"
++                            || var == "dioxus://index.html/")
 +                        && allow_recovery_reload_nav
 +                            .swap(false, std::sync::atomic::Ordering::SeqCst)
 +                    {
@@ -3816,7 +4027,7 @@
                  }
  
                  // External links always open somewhere else. Prevents the webview from navigating
-@@ -528,6 +605,8 @@
+@@ -528,6 +608,8 @@
              dom,
              edits,
              waker: tao_waker(shared.proxy.clone(), desktop_context.window.id()),
@@ -3825,7 +4036,7 @@
              desktop_context,
              _menu: menu,
              _web_context: web_context,
-@@ -535,6 +614,10 @@
+@@ -535,6 +617,10 @@
      }
  
      pub fn poll_vdom(&mut self) {
@@ -3836,7 +4047,7 @@
          let mut cx = std::task::Context::from_waker(&self.waker);
  
          // Continuously poll the virtualdom until it's pending
-@@ -546,46 +629,116 @@
+@@ -546,46 +632,116 @@
              // find the socket has been closed, we create a new socket and send it to
              // the webview to continue on
              // https://github.com/DioxusLabs/dioxus/issues/4374
@@ -3972,7 +4183,7 @@
          }
      }
  
-@@ -667,3 +820,96 @@
+@@ -667,3 +823,96 @@
          window
      }
  }
