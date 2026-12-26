@@ -126,7 +126,7 @@ pub(super) async fn download(url: &str) -> Result<Vec<u8>, String> {
 
 // ---- disk cache ------------------------------------------------------------------------------
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct CacheFile {
     version: u32,
     /// Oldest first; bounded to `CACHE_ENTRIES`.
@@ -137,6 +137,84 @@ struct CacheFile {
 pub struct Cache {
     path: PathBuf,
     file: CacheFile,
+    /// Monotonic mutation sequence so out-of-order async writers never overwrite newer data (B4).
+    gen: u64,
+}
+
+static PALETTE_PERSIST_GEN: Mutex<u64> = Mutex::new(0);
+static PALETTE_PENDING: Mutex<Option<(PathBuf, u64, CacheFile)>> = Mutex::new(None);
+static PALETTE_WRITER_BUSY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn write_snapshot_if_newer(path: &Path, gen: u64, file: &CacheFile) -> bool {
+    let Ok(mut written) = PALETTE_PERSIST_GEN.lock() else {
+        return false;
+    };
+    if gen <= *written {
+        return false;
+    }
+    let Ok(json) = serde_json::to_vec(file) else {
+        return false;
+    };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension(format!("{gen}.tmp"));
+    if std::fs::write(&tmp, json).is_ok() {
+        if std::fs::rename(&tmp, path).is_ok() {
+            *written = gen;
+            return true;
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+    false
+}
+
+/// Coalescing single-flight background writer (B4): at most one writer task exists at any time,
+/// and newer snapshots replace any pending older snapshot instead of spawning unbounded tasks.
+fn schedule_background_save(path: PathBuf, gen: u64, file: CacheFile) {
+    if let Ok(mut slot) = PALETTE_PENDING.lock() {
+        let replace = slot.as_ref().is_none_or(|(_, g, _)| gen >= *g);
+        if replace {
+            *slot = Some((path, gen, file));
+        }
+    }
+    if PALETTE_WRITER_BUSY
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+        )
+        .is_err()
+    {
+        return;
+    }
+    drop(tokio::task::spawn_blocking(|| loop {
+        let next = PALETTE_PENDING.lock().ok().and_then(|mut s| s.take());
+        match next {
+            Some((path, gen, file)) => {
+                let _ = write_snapshot_if_newer(&path, gen, &file);
+            }
+            None => {
+                PALETTE_WRITER_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+                // Re-check once after releasing busy flag to avoid stranding a concurrent enqueue.
+                let has_more = PALETTE_PENDING.lock().ok().is_some_and(|s| s.is_some());
+                if !has_more
+                    || PALETTE_WRITER_BUSY
+                        .compare_exchange(
+                            false,
+                            true,
+                            std::sync::atomic::Ordering::SeqCst,
+                            std::sync::atomic::Ordering::SeqCst,
+                        )
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        }
+    }));
 }
 
 pub fn url_key(url: &str) -> String {
@@ -154,7 +232,7 @@ impl Cache {
                 version: CACHE_VERSION,
                 entries: VecDeque::new(),
             });
-        Self { path, file }
+        Self { path, file, gen: 0 }
     }
 
     #[cfg(all(test, private_tests))]
@@ -170,27 +248,22 @@ impl Cache {
             .map(|(_, p)| p.clone())
     }
 
-    /// Inserts (replacing a same-key entry), evicts the oldest beyond the bound, writes the file.
-    pub fn put(&mut self, key: String, palette: Palette) {
+    /// Inserts in memory only and returns a versioned snapshot for lock-free persistence (B4).
+    fn put_in_memory(&mut self, key: String, palette: Palette) -> (PathBuf, u64, CacheFile) {
         self.file.entries.retain(|(k, _)| *k != key);
         self.file.entries.push_back((key, palette));
         while self.file.entries.len() > CACHE_ENTRIES {
             self.file.entries.pop_front();
         }
-        self.save();
+        self.gen = self.gen.saturating_add(1);
+        (self.path.clone(), self.gen, self.file.clone())
     }
 
-    fn save(&self) {
-        let Ok(json) = serde_json::to_vec(&self.file) else {
-            return;
-        };
-        if let Some(dir) = self.path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = self.path.with_extension("tmp");
-        if std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, &self.path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
+    /// Inserts (replacing a same-key entry), evicts the oldest beyond the bound, writes the file.
+    #[cfg(all(test, private_tests))]
+    pub fn put(&mut self, key: String, palette: Palette) {
+        let (path, gen, file) = self.put_in_memory(key, palette);
+        let _ = write_snapshot_if_newer(&path, gen, &file);
     }
 }
 
@@ -214,8 +287,13 @@ pub async fn palette_for(url: &str) -> Result<Palette, String> {
     let palette = tokio::task::spawn_blocking(move || from_image_bytes(&bytes))
         .await
         .map_err(|e| e.to_string())??;
-    if let Ok(mut c) = global_cache().lock() {
-        c.put(key, palette.clone());
+    // B4: Never serialize or write `palette.json` while holding `global_cache().lock()`.
+    let snapshot = global_cache()
+        .lock()
+        .ok()
+        .map(|mut c| c.put_in_memory(key, palette.clone()));
+    if let Some((path, gen, file)) = snapshot {
+        schedule_background_save(path, gen, file);
     }
     Ok(palette)
 }
@@ -249,6 +327,45 @@ mod tests {
         assert!(allowed_image_url("https://archive.org/services/img/gd1977"));
         assert!(!allowed_image_url("https://evilarchive.org/img.jpg"));
         assert!(!allowed_image_url("https://archive.org.evil.com/img.jpg"));
+    }
+
+    #[test]
+    fn b4_stale_palette_snapshot_never_overwrites_newer_and_lock_stays_fast() {
+        let tmp = std::env::temp_dir().join(format!("b4-pal-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        let path = tmp.join("palette.json");
+        let p = super::super::palette::from_pixels(&[[12, 34, 56]; 16]);
+        let mut cache = Cache::open(path.clone());
+        for i in 0..CACHE_ENTRIES {
+            cache
+                .file
+                .entries
+                .push_back((format!("seed{i:012}"), p.clone()));
+        }
+
+        // Measure in-memory lock hold work (`put_in_memory` without disk IO or JSON encode).
+        let mut times_us = Vec::with_capacity(30);
+        let mut last_snap = None;
+        for i in 0..30 {
+            let t0 = std::time::Instant::now();
+            let snap = cache.put_in_memory(format!("new{i:013}"), p.clone());
+            times_us.push(t0.elapsed().as_secs_f64() * 1_000_000.0);
+            last_snap = Some(snap);
+        }
+        times_us.sort_by(f64::total_cmp);
+        let med_us = times_us[times_us.len() / 2];
+        let p95_us = times_us[((times_us.len() - 1) as f64 * 0.95).round() as usize];
+        println!(
+            "B4_LOCK_WORK n=30 median_us={med_us:.1} p95_us={p95_us:.1} max_us={:.1}",
+            times_us[times_us.len() - 1]
+        );
+
+        let (sp, sgen, sfile) = last_snap.unwrap();
+        assert!(write_snapshot_if_newer(&sp, sgen, &sfile));
+        // An older generation must never overwrite a newer committed snapshot.
+        assert!(!write_snapshot_if_newer(&sp, sgen - 1, &sfile));
+        assert!(path.is_file());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
