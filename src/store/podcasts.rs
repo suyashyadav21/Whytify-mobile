@@ -214,6 +214,27 @@ impl Versioned for PodcastsStore {
     }
 }
 
+fn apply_feed_update(existing: &mut PodcastFeed, mut incoming: PodcastFeed) {
+    let prev_by_guid: HashMap<String, (u64, bool)> = existing
+        .episodes
+        .iter()
+        .map(|e| (e.guid.clone(), (e.resume_ms, e.played)))
+        .collect();
+    for ep in &mut incoming.episodes {
+        if let Some(&(resume_ms, played)) = prev_by_guid.get(&ep.guid) {
+            ep.resume_ms = resume_ms;
+            ep.played = played;
+        }
+    }
+    if incoming.cover_file.is_none() {
+        incoming.cover_file = existing.cover_file.clone();
+    }
+    if incoming.speed.is_none() {
+        incoming.speed = existing.speed;
+    }
+    *existing = incoming;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,25 +397,4 @@ mod tests {
         assert!(!resurrected);
         assert!(store.feeds.is_empty());
     }
-}
-
-fn apply_feed_update(existing: &mut PodcastFeed, mut incoming: PodcastFeed) {
-    let prev_by_guid: HashMap<String, (u64, bool)> = existing
-        .episodes
-        .iter()
-        .map(|e| (e.guid.clone(), (e.resume_ms, e.played)))
-        .collect();
-    for ep in &mut incoming.episodes {
-        if let Some(&(resume_ms, played)) = prev_by_guid.get(&ep.guid) {
-            ep.resume_ms = resume_ms;
-            ep.played = played;
-        }
-    }
-    if incoming.cover_file.is_none() {
-        incoming.cover_file = existing.cover_file.clone();
-    }
-    if incoming.speed.is_none() {
-        incoming.speed = existing.speed;
-    }
-    *existing = incoming;
 }
