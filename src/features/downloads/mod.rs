@@ -11,7 +11,7 @@ pub use button::DownloadAllButton;
 pub use queue::{QueuePanel, SidebarProgress};
 
 use std::collections::{HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -39,6 +39,60 @@ pub static FAILED: GlobalSignal<Vec<(Track, String)>> = Signal::global(Vec::new)
 pub static RUN_DONE: GlobalSignal<usize> = Signal::global(|| 0);
 /// The queue is paused: nothing new starts until [`resume`].
 pub static PAUSED: GlobalSignal<bool> = Signal::global(|| false);
+/// Operation-local cancellation reason for the in-flight download (U05).
+/// Captured at cancel time and never cleared by `resume()`, so a late `Err(cancelled)`
+/// after `pause() -> resume()` is requeued instead of misclassified as `Failed`.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CancelReason {
+    None = 0,
+    Pause = 1,
+    Skip = 2,
+    CancelAll = 3,
+}
+
+impl CancelReason {
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Pause,
+            2 => Self::Skip,
+            3 => Self::CancelAll,
+            _ => Self::None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ErrorOutcome {
+    RequeuePaused,
+    Skip,
+    CancelAll,
+    Failed,
+}
+
+fn classify_download_error(reason: CancelReason, paused: bool) -> ErrorOutcome {
+    match reason {
+        CancelReason::CancelAll => ErrorOutcome::CancelAll,
+        CancelReason::Skip => ErrorOutcome::Skip,
+        CancelReason::Pause => ErrorOutcome::RequeuePaused,
+        CancelReason::None if paused => ErrorOutcome::RequeuePaused,
+        CancelReason::None => ErrorOutcome::Failed,
+    }
+}
+
+static ACTIVE_CANCEL_REASON: AtomicU8 = AtomicU8::new(CancelReason::None as u8);
+
+fn record_cancel_reason(next: CancelReason) {
+    // Never downgrade CancelAll to Skip or Pause.
+    let _ = ACTIVE_CANCEL_REASON.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |cur| {
+        if cur == CancelReason::CancelAll as u8 {
+            None
+        } else {
+            Some(next as u8)
+        }
+    });
+}
+
 /// Set by [`cancel_active`] so the runner drops that one track instead of reporting it failed.
 static SKIP_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -172,26 +226,52 @@ async fn drain(ok: &mut usize, failed: &mut Option<String>) {
         };
         *ACTIVE.write() = Some(track.clone());
         SKIP_ACTIVE.store(false, Ordering::SeqCst);
+        ACTIVE_CANCEL_REASON.store(CancelReason::None as u8, Ordering::SeqCst);
         let quality = store::settings().get().quality();
         let result = api::download_track(&track, quality).await;
-        if result.is_err() && *PAUSED.peek() {
-            // Stopped by [`pause`]: it starts over first when the queue resumes.
-            PENDING.write().push_front(track);
-            break;
-        }
-        *RUN_DONE.write() += 1;
         match result {
             Ok(_) => {
+                *RUN_DONE.write() += 1;
                 *ok += 1;
                 if let Ok(list) = api::downloads().await {
                     *DOWNLOADS.write() = list;
                 }
             }
-            Err(_) if CANCELLED.load(Ordering::SeqCst) || SKIP_ACTIVE.load(Ordering::SeqCst) => {}
             Err(e) => {
-                let msg = e.user_message();
-                FAILED.write().push((track, msg.clone()));
-                *failed = Some(msg);
+                let reason = CancelReason::from_u8(
+                    ACTIVE_CANCEL_REASON.swap(CancelReason::None as u8, Ordering::SeqCst),
+                );
+                let outcome = classify_download_error(
+                    if SKIP_ACTIVE.load(Ordering::SeqCst) && reason == CancelReason::None {
+                        CancelReason::Skip
+                    } else {
+                        reason
+                    },
+                    *PAUSED.peek(),
+                );
+                match outcome {
+                    ErrorOutcome::RequeuePaused => {
+                        // Stopped by [`pause`]: put back at the front of the queue (even if
+                        // `resume()` already cleared `PAUSED` before this future returned).
+                        PENDING.write().push_front(track);
+                        if *PAUSED.peek() {
+                            break;
+                        }
+                    }
+                    ErrorOutcome::CancelAll => {
+                        *RUN_DONE.write() += 1;
+                        break;
+                    }
+                    ErrorOutcome::Skip => {
+                        *RUN_DONE.write() += 1;
+                    }
+                    ErrorOutcome::Failed => {
+                        *RUN_DONE.write() += 1;
+                        let msg = e.user_message();
+                        FAILED.write().push((track, msg.clone()));
+                        *failed = Some(msg);
+                    }
+                }
             }
         }
     }
@@ -244,6 +324,7 @@ pub fn remove_pending(id: &str) {
 /// Stop the track being downloaded right now; the queue goes on with the next one.
 pub fn cancel_active() {
     SKIP_ACTIVE.store(true, Ordering::SeqCst);
+    record_cancel_reason(CancelReason::Skip);
     crate::backend::media::cancel_downloads();
 }
 
@@ -251,6 +332,7 @@ pub fn cancel_active() {
 pub fn pause() {
     *PAUSED.write() = true;
     if ACTIVE.peek().is_some() {
+        record_cancel_reason(CancelReason::Pause);
         crate::backend::media::cancel_downloads();
     }
 }
@@ -278,6 +360,7 @@ pub fn dismiss_failed(id: &str) {
 /// Cancel everything: the queue and the track being downloaded right now.
 pub fn cancel_all() {
     CANCELLED.store(true, Ordering::SeqCst);
+    record_cancel_reason(CancelReason::CancelAll);
     PENDING.write().clear();
     *PAUSED.write() = false;
     if !RUNNING.load(Ordering::SeqCst) {
@@ -331,5 +414,43 @@ mod tests {
             .map(|t| t.id.to_string())
             .collect();
         assert_eq!(ids, ["aaaaaaaaaaa"]);
+    }
+
+    #[test]
+    fn u05_pause_resume_race_requeues_instead_of_failing() {
+        // Pause followed immediately by resume before the cancelled future resolves:
+        // `paused` is false now, yet the operation-local reason is still Pause -> RequeuePaused.
+        assert_eq!(
+            classify_download_error(CancelReason::Pause, false),
+            ErrorOutcome::RequeuePaused
+        );
+        assert_eq!(
+            classify_download_error(CancelReason::None, true),
+            ErrorOutcome::RequeuePaused
+        );
+        assert_eq!(
+            classify_download_error(CancelReason::Skip, false),
+            ErrorOutcome::Skip
+        );
+        assert_eq!(
+            classify_download_error(CancelReason::CancelAll, false),
+            ErrorOutcome::CancelAll
+        );
+        assert_eq!(
+            classify_download_error(CancelReason::None, false),
+            ErrorOutcome::Failed
+        );
+
+        // CancelAll must never be downgraded by a subsequent Skip or Pause.
+        ACTIVE_CANCEL_REASON.store(CancelReason::None as u8, Ordering::SeqCst);
+        record_cancel_reason(CancelReason::CancelAll);
+        record_cancel_reason(CancelReason::Pause);
+        record_cancel_reason(CancelReason::Skip);
+        assert_eq!(
+            CancelReason::from_u8(
+                ACTIVE_CANCEL_REASON.swap(CancelReason::None as u8, Ordering::SeqCst)
+            ),
+            CancelReason::CancelAll
+        );
     }
 }

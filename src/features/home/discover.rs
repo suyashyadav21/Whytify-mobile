@@ -79,6 +79,12 @@ impl DiscoverCache {
     }
 }
 
+fn discover_feed_for_region(cache: Option<&DiscoverCache>, wanted: &Region) -> Option<Discover> {
+    cache
+        .filter(|c| &c.region == wanted)
+        .map(|c| c.feed.clone())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Status {
     Loading,
@@ -95,11 +101,22 @@ pub fn DiscoverRows() -> Element {
     let mut nonce = use_signal(|| 0u32);
     // The picked mood: its label and rows (None = the main feed).
     let mut mood = use_signal(|| None::<(String, Option<Discover>)>);
+    let feed_guard = use_signal(crate::features::search::logic::RequestGuard::default);
+    let mood_guard = use_signal(crate::features::search::logic::RequestGuard::default);
     let wanted = region();
-    use_effect(use_reactive!(|wanted| {
+    let effect_wanted = wanted.clone();
+    use_effect(use_reactive!(|effect_wanted| {
+        let wanted = effect_wanted.clone();
         let _ = nonce();
+        let guard = feed_guard.peek().clone();
+        let ticket = guard.advance();
+        // Reset mood state when region changes so old-region chips/rows cannot linger.
+        mood_guard.peek().advance();
+        if mood.peek().is_some() {
+            mood.set(None);
+        }
         let dir = api::data_dir();
-        if FEED.peek().is_none() {
+        if FEED.peek().as_ref().is_none_or(|c| c.region != wanted) {
             let saved: DiscoverCache = cache::load(&dir, DISCOVER_FILE);
             if saved.region == wanted && !saved.feed.shelves.is_empty() {
                 *FEED.write() = Some(saved);
@@ -115,7 +132,11 @@ pub fn DiscoverRows() -> Element {
         }
         status.set(Status::Loading);
         spawn(async move {
-            match api::discover(wanted.hl.clone(), wanted.gl.clone(), None).await {
+            let res = api::discover(wanted.hl.clone(), wanted.gl.clone(), None).await;
+            if !guard.is_current(ticket) {
+                return;
+            }
+            match res {
                 Ok(feed) if !feed.shelves.is_empty() => {
                     let c = DiscoverCache {
                         saved_ms: now_ms(),
@@ -130,7 +151,7 @@ pub fn DiscoverRows() -> Element {
             }
         });
     }));
-    let feed = FEED.read().as_ref().map(|c| c.feed.clone());
+    let feed = discover_feed_for_region(FEED.read().as_ref(), &wanted);
     let failed_empty = status() == Status::Failed && feed.is_none();
     if failed_empty {
         return rsx! {
@@ -177,6 +198,8 @@ pub fn DiscoverRows() -> Element {
                                 "aria-pressed": "{on}",
                                 class: "inline-flex h-9 flex-none items-center rounded-full px-4 text-sm font-semibold transition-colors duration-(--ow-dur-hover) {chip_tone(on)}",
                                 onclick: move |_| {
+                                    let guard = mood_guard.peek().clone();
+                                    let ticket = guard.advance();
                                     if on {
                                         mood.set(None);
                                         return;
@@ -185,8 +208,8 @@ pub fn DiscoverRows() -> Element {
                                     let (label, params, region) = (label.clone(), params.clone(), region.clone());
                                     spawn(async move {
                                         let rows = api::discover(region.hl, region.gl, Some(params)).await;
-                                        // Only if this chip is still the picked one.
-                                        if mood.peek().as_ref().is_some_and(|(l, _)| *l == label) {
+                                        // U04: Bind completion to the exact request ticket (guards A->B->A).
+                                        if guard.is_current(ticket) {
                                             mood.set(rows.ok().map(|r| (label, Some(r))));
                                         }
                                     });
@@ -349,5 +372,30 @@ mod tests {
             1_001
         ));
         assert!(!DiscoverCache::default().is_fresh(&Region::default(), 0));
+    }
+
+    #[test]
+    fn u04_discover_cache_is_never_exposed_for_a_different_region() {
+        let us = Region {
+            hl: "en".into(),
+            gl: Some("US".into()),
+        };
+        let tr = Region {
+            hl: "tr".into(),
+            gl: Some("TR".into()),
+        };
+        let c = DiscoverCache {
+            saved_ms: 1_000,
+            region: us.clone(),
+            feed: Discover {
+                chips: vec![],
+                shelves: vec![Shelf {
+                    title: "US Top".into(),
+                    items: ShelfItems::Tracks(vec![]),
+                }],
+            },
+        };
+        assert!(discover_feed_for_region(Some(&c), &us).is_some());
+        assert!(discover_feed_for_region(Some(&c), &tr).is_none());
     }
 }

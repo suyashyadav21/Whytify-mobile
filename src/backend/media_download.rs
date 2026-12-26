@@ -222,7 +222,11 @@ impl Media {
 
     /// A SoundCloud download is a copy of the song fetched for playback (see `media_soundcloud`).
     async fn download_soundcloud(&self, key: &str, track: Value) -> Result<u64, MediaError> {
+        let epoch = CANCEL_EPOCH.load(std::sync::atomic::Ordering::SeqCst);
         let (cached, mime) = self.soundcloud_file(key).await?;
+        if cancelled_since(epoch) {
+            return Err(MediaError::Io("cancelled".into()));
+        }
         let part = self.downloads_dir().join(format!("{key}.part"));
         let bytes = match tokio::fs::copy(&cached, &part).await {
             Ok(n) => n,
@@ -231,6 +235,10 @@ impl Media {
                 return Err(e.into());
             }
         };
+        if cancelled_since(epoch) {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(MediaError::Io("cancelled".into()));
+        }
         self.keep_download(key, &part, &mime, bytes, track, None)
             .await?;
         Ok(bytes)
