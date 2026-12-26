@@ -114,26 +114,23 @@ impl PodcastsStore {
             incoming.episodes.truncate(MAX_EPISODES_PER_FEED);
         }
         if let Some(existing) = self.feeds.iter_mut().find(|f| f.url == incoming.url) {
-            let prev_by_guid: HashMap<String, (u64, bool)> = existing
-                .episodes
-                .iter()
-                .map(|e| (e.guid.clone(), (e.resume_ms, e.played)))
-                .collect();
-            for ep in &mut incoming.episodes {
-                if let Some(&(resume_ms, played)) = prev_by_guid.get(&ep.guid) {
-                    ep.resume_ms = resume_ms;
-                    ep.played = played;
-                }
-            }
-            if incoming.cover_file.is_none() {
-                incoming.cover_file = existing.cover_file.clone();
-            }
-            if incoming.speed.is_none() {
-                incoming.speed = existing.speed;
-            }
-            *existing = incoming;
+            apply_feed_update(existing, incoming);
         } else {
             self.feeds.push(incoming);
+        }
+    }
+
+    /// Update an *existing* subscribed feed only (N02). Never inserts a feed that was
+    /// unsubscribed while a refresh request was in flight. Returns `true` if updated.
+    pub fn refresh_feed_if_present(&mut self, mut incoming: PodcastFeed) -> bool {
+        if incoming.episodes.len() > MAX_EPISODES_PER_FEED {
+            incoming.episodes.truncate(MAX_EPISODES_PER_FEED);
+        }
+        if let Some(existing) = self.feeds.iter_mut().find(|f| f.url == incoming.url) {
+            apply_feed_update(existing, incoming);
+            true
+        } else {
+            false
         }
     }
 
@@ -332,4 +329,72 @@ mod tests {
         assert_eq!(restored_pod.feeds.len(), 1);
         assert_eq!(restored_pod.feeds[0].speed, Some(1.25));
     }
+
+    #[test]
+    fn n02_refresh_does_not_resurrect_unsubscribed_feed_and_preserves_state() {
+        let mut store = PodcastsStore::default();
+        store.upsert_feed(PodcastFeed {
+            url: "https://example.com/rss".into(),
+            title: "Show".into(),
+            speed: Some(1.5),
+            episodes: vec![PodcastEpisode {
+                id: "pod-1".into(),
+                guid: "ep-1".into(),
+                resume_ms: 42_000,
+                played: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+
+        // Refresh while subscribed updates metadata and preserves progress & speed.
+        let updated = store.refresh_feed_if_present(PodcastFeed {
+            url: "https://example.com/rss".into(),
+            title: "Show v2".into(),
+            episodes: vec![PodcastEpisode {
+                id: "pod-1".into(),
+                guid: "ep-1".into(),
+                title: "Renamed".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        assert!(updated);
+        assert_eq!(store.feeds[0].title, "Show v2");
+        assert_eq!(store.feeds[0].speed, Some(1.5));
+        assert_eq!(store.feeds[0].episodes[0].resume_ms, 42_000);
+        assert!(store.feeds[0].episodes[0].played);
+
+        // Refresh after unsubscribe must NOT recreate the feed.
+        store.unsubscribe("https://example.com/rss");
+        assert!(store.feeds.is_empty());
+        let resurrected = store.refresh_feed_if_present(PodcastFeed {
+            url: "https://example.com/rss".into(),
+            title: "Ghost".into(),
+            ..Default::default()
+        });
+        assert!(!resurrected);
+        assert!(store.feeds.is_empty());
+    }
+}
+
+fn apply_feed_update(existing: &mut PodcastFeed, mut incoming: PodcastFeed) {
+    let prev_by_guid: HashMap<String, (u64, bool)> = existing
+        .episodes
+        .iter()
+        .map(|e| (e.guid.clone(), (e.resume_ms, e.played)))
+        .collect();
+    for ep in &mut incoming.episodes {
+        if let Some(&(resume_ms, played)) = prev_by_guid.get(&ep.guid) {
+            ep.resume_ms = resume_ms;
+            ep.played = played;
+        }
+    }
+    if incoming.cover_file.is_none() {
+        incoming.cover_file = existing.cover_file.clone();
+    }
+    if incoming.speed.is_none() {
+        incoming.speed = existing.speed;
+    }
+    *existing = incoming;
 }

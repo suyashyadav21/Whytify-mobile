@@ -373,6 +373,9 @@ async fn open_pinned_stream_inner(
             .map_err(|_| MediaError::Network("timeout".into()))?
             .map_err(|_| MediaError::Network("upstream".into()))?;
 
+        if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+            return Ok((resp, current));
+        }
         if resp.status().is_redirection() {
             let loc = resp
                 .headers()
@@ -383,7 +386,7 @@ async fn open_pinned_stream_inner(
             current = next.into();
             continue;
         }
-        if !resp.status().is_success() && resp.status() != reqwest::StatusCode::NOT_MODIFIED {
+        if !resp.status().is_success() {
             return Err(MediaError::BadResponse);
         }
         return Ok((resp, current));
@@ -750,5 +753,63 @@ mod tests {
         drop(body);
         tokio::time::sleep(Duration::from_millis(80)).await;
         assert_eq!(closed.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn n01_conditional_304_without_location_returns_not_modified() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        async fn serve_once(raw: &'static [u8]) -> u16 {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                if let Ok((mut sock, _)) = listener.accept().await {
+                    let mut buf = [0u8; 512];
+                    let _ = sock.read(&mut buf).await;
+                    let _ = sock.write_all(raw).await;
+                    let _ = sock.shutdown().await;
+                }
+            });
+            port
+        }
+
+        // 304 Not Modified without Location header must succeed as NOT_MODIFIED.
+        let p304 = serve_once(b"HTTP/1.1 304 Not Modified\r\nContent-Length: 0\r\n\r\n").await;
+        let url_304 = format!("http://127.0.0.1:{p304}/feed.xml");
+        let (resp, final_url) =
+            open_pinned_stream_inner(&url_304, &[("If-None-Match", "\"abc\"")], true)
+                .await
+                .expect("304 without Location must not fail as BadResponse");
+        assert_eq!(resp.status(), reqwest::StatusCode::NOT_MODIFIED);
+        assert_eq!(final_url, url_304);
+
+        // 302 redirect without Location header must still fail with BadResponse.
+        let p302_bad = serve_once(b"HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n").await;
+        let url_302_bad = format!("http://127.0.0.1:{p302_bad}/feed.xml");
+        assert!(matches!(
+            open_pinned_stream_inner(&url_302_bad, &[], true).await,
+            Err(MediaError::BadResponse)
+        ));
+
+        // 302 redirect with valid Location must follow through to 200 OK.
+        let p200 = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK").await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let p302 = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 512];
+                let _ = sock.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{p200}/dest\r\nContent-Length: 0\r\n\r\n"
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        let (resp, final_url) =
+            open_pinned_stream_inner(&format!("http://127.0.0.1:{p302}/start"), &[], true)
+                .await
+                .expect("valid 302 must follow redirect");
+        assert_eq!(resp.status(), reqwest::StatusCode::OK);
+        assert_eq!(final_url, format!("http://127.0.0.1:{p200}/dest"));
     }
 }

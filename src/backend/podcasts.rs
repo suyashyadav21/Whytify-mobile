@@ -39,6 +39,7 @@ pub const MAX_XML_NODES: u32 = 100_000;
 pub const MAX_DESC_CHARS: usize = 2000;
 pub const MAX_OPML_FEEDS: usize = 500;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(600);
+pub const MAX_SEARCH_CACHE_ENTRIES: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PodcastSearchResult {
@@ -60,10 +61,80 @@ pub enum FeedFetchOutcome {
     Updated(Box<PodcastFeed>),
 }
 
-type SearchCache = HashMap<String, (Instant, Vec<PodcastSearchResult>)>;
-static SEARCH_CACHE: OnceLock<Mutex<SearchCache>> = OnceLock::new();
+/// Bounded TTL search cache preventing unbounded growth across distinct queries (N03).
+struct BoundedSearchCache {
+    entries: HashMap<String, (Instant, Vec<PodcastSearchResult>)>,
+    max_entries: usize,
+    ttl: Duration,
+}
+
+impl BoundedSearchCache {
+    fn new(max_entries: usize, ttl: Duration) -> Self {
+        Self {
+            entries: HashMap::new(),
+            max_entries: max_entries.max(1),
+            ttl,
+        }
+    }
+
+    fn prune_expired(&mut self, now: Instant) {
+        self.entries
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < self.ttl);
+    }
+
+    fn get_at(&mut self, key: &str, now: Instant) -> Option<Vec<PodcastSearchResult>> {
+        self.prune_expired(now);
+        self.entries.get(key).map(|(_, v)| v.clone())
+    }
+
+    fn insert_at(&mut self, key: String, results: Vec<PodcastSearchResult>, now: Instant) {
+        self.prune_expired(now);
+        if !self.entries.contains_key(&key) {
+            while self.entries.len() >= self.max_entries {
+                let oldest = self
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, (at, _))| *at)
+                    .map(|(k, _)| k.clone());
+                match oldest {
+                    Some(k) => {
+                        self.entries.remove(&k);
+                    }
+                    None => break,
+                }
+            }
+        }
+        self.entries.insert(key, (now, results));
+    }
+}
+
+static SEARCH_CACHE: OnceLock<Mutex<BoundedSearchCache>> = OnceLock::new();
 static EPISODE_REGISTRY: OnceLock<Mutex<HashMap<String, PodcastEpisode>>> = OnceLock::new();
 static NO_RANGE_PODCASTS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+static SUB_GENERATIONS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+
+/// Current monotonic lifetime generation for a podcast feed URL (N02).
+pub fn subscription_generation(feed_url: &str) -> u64 {
+    SUB_GENERATIONS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(feed_url)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// Advance the lifetime generation for a feed URL on subscribe/unsubscribe (N02).
+/// Invalidates any in-flight refresh started under an older subscription lifetime.
+pub fn bump_subscription_generation(feed_url: &str) -> u64 {
+    let mut map = SUB_GENERATIONS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let next = map.get(feed_url).copied().unwrap_or(0).saturating_add(1);
+    map.insert(feed_url.to_owned(), next);
+    next
+}
 
 pub fn is_no_range_podcast(track_id: &str) -> bool {
     NO_RANGE_PODCASTS
@@ -148,6 +219,21 @@ pub async fn serve_podcast_stream(
         .map_err(|_| MediaError::BadResponse)
 }
 
+fn reconcile_episode_map(
+    map: &mut HashMap<String, PodcastEpisode>,
+    feeds: &[PodcastFeed],
+    pinned_ids: &HashSet<String>,
+) {
+    let mut live = HashSet::new();
+    for feed in feeds {
+        for ep in &feed.episodes {
+            live.insert(ep.id.clone());
+            map.insert(ep.id.clone(), ep.clone());
+        }
+    }
+    map.retain(|id, _| live.contains(id) || pinned_ids.contains(id));
+}
+
 pub fn remember_episodes(feeds: &[PodcastFeed]) {
     let lock = EPISODE_REGISTRY.get_or_init(|| Mutex::new(HashMap::new()));
     let mut map = lock.lock().unwrap_or_else(PoisonError::into_inner);
@@ -156,6 +242,14 @@ pub fn remember_episodes(feeds: &[PodcastFeed]) {
             map.insert(ep.id.clone(), ep.clone());
         }
     }
+}
+
+/// Reconcile the in-memory episode registry to current subscribed feeds plus explicitly pinned
+/// IDs (active playback / offline downloads), evicting stale unsubscribed entries (N03).
+pub fn reconcile_episodes(feeds: &[PodcastFeed], pinned_ids: &HashSet<String>) {
+    let lock = EPISODE_REGISTRY.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut map = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    reconcile_episode_map(&mut map, feeds, pinned_ids);
 }
 
 pub fn registered_episode(id: &str) -> Option<PodcastEpisode> {
@@ -193,12 +287,15 @@ pub async fn search_itunes(query: &str) -> Result<Vec<PodcastSearchResult>, Medi
     }
     let key = q.to_lowercase();
     {
-        let lock = SEARCH_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-        let guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((at, cached)) = guard.get(&key) {
-            if at.elapsed() < SEARCH_CACHE_TTL {
-                return Ok(cached.clone());
-            }
+        let lock = SEARCH_CACHE.get_or_init(|| {
+            Mutex::new(BoundedSearchCache::new(
+                MAX_SEARCH_CACHE_ENTRIES,
+                SEARCH_CACHE_TTL,
+            ))
+        });
+        let mut guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(cached) = guard.get_at(&key, Instant::now()) {
+            return Ok(cached);
         }
     }
 
@@ -226,9 +323,14 @@ pub async fn search_itunes(query: &str) -> Result<Vec<PodcastSearchResult>, Medi
         })
         .collect();
 
-    let lock = SEARCH_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let lock = SEARCH_CACHE.get_or_init(|| {
+        Mutex::new(BoundedSearchCache::new(
+            MAX_SEARCH_CACHE_ENTRIES,
+            SEARCH_CACHE_TTL,
+        ))
+    });
     let mut guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-    guard.insert(key, (Instant::now(), results.clone()));
+    guard.insert_at(key, results.clone(), Instant::now());
     Ok(results)
 }
 
@@ -927,5 +1029,69 @@ mod tests {
         assert!(is_no_range_podcast(id));
         clear_no_range_podcast(id);
         assert!(!is_no_range_podcast(id));
+    }
+
+    #[test]
+    fn n03_search_cache_bounds_capacity_and_prunes_expired_entries() {
+        let t0 = Instant::now();
+        let mut cache = BoundedSearchCache::new(3, Duration::from_secs(60));
+        let item = |name: &str| {
+            vec![PodcastSearchResult {
+                title: name.into(),
+                author: String::new(),
+                feed_url: format!("https://example.com/{name}.xml"),
+                artwork_url: None,
+            }]
+        };
+        cache.insert_at("a".into(), item("a"), t0);
+        cache.insert_at("b".into(), item("b"), t0 + Duration::from_secs(1));
+        cache.insert_at("c".into(), item("c"), t0 + Duration::from_secs(2));
+        assert_eq!(cache.entries.len(), 3);
+
+        // Inserting a 4th distinct key evicts the oldest ("a").
+        cache.insert_at("d".into(), item("d"), t0 + Duration::from_secs(3));
+        assert_eq!(cache.entries.len(), 3);
+        assert!(cache.get_at("a", t0 + Duration::from_secs(4)).is_none());
+        assert!(cache.get_at("b", t0 + Duration::from_secs(4)).is_some());
+
+        // TTL expiration removes stale entries automatically.
+        assert!(cache.get_at("d", t0 + Duration::from_secs(64)).is_none());
+        assert!(cache.entries.is_empty());
+    }
+
+    #[test]
+    fn n03_episode_registry_reconciles_unsubscribed_while_keeping_pinned() {
+        let ep = |id: &str| PodcastEpisode {
+            id: id.into(),
+            guid: id.into(),
+            title: id.into(),
+            ..Default::default()
+        };
+        let mut map = HashMap::new();
+        map.insert("pod-old".into(), ep("pod-old"));
+        map.insert("pod-active".into(), ep("pod-active"));
+
+        let feeds = vec![PodcastFeed {
+            url: "https://example.com/rss".into(),
+            episodes: vec![ep("pod-live")],
+            ..Default::default()
+        }];
+        let mut pinned = HashSet::new();
+        pinned.insert("pod-active".into());
+
+        reconcile_episode_map(&mut map, &feeds, &pinned);
+        assert!(map.contains_key("pod-live"));
+        assert!(map.contains_key("pod-active"));
+        assert!(!map.contains_key("pod-old"));
+    }
+
+    #[test]
+    fn n02_subscription_generation_advances_monotonically() {
+        let url = "https://example.com/n02-gen-test.xml";
+        let g0 = subscription_generation(url);
+        let g1 = bump_subscription_generation(url);
+        let g2 = bump_subscription_generation(url);
+        assert!(g1 > g0);
+        assert!(g2 > g1);
     }
 }

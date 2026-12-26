@@ -1188,6 +1188,27 @@ pub async fn podcast_search(query: String) -> ApiResult<Vec<super::podcasts::Pod
     Ok(run(async move { super::podcasts::search_itunes(&query).await }).await??)
 }
 
+fn pinned_podcast_ids() -> std::collections::HashSet<String> {
+    let mut ids = std::collections::HashSet::new();
+    if let Some(cur) = crate::player::controller::current_track() {
+        if cur.id.starts_with("pod-") {
+            ids.insert(cur.id.to_string());
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(data_dir().join("downloads")) {
+        for entry in rd.flatten() {
+            if let Some(name) = entry.file_name().to_str() {
+                if let Some(id) = name.strip_suffix(".audio") {
+                    if id.starts_with("pod-") {
+                        ids.insert(id.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    ids
+}
+
 /// Subscribe to a podcast RSS/Atom feed, cache its cover art, and persist to `podcasts.json`.
 pub async fn podcast_subscribe(feed_url: String) -> ApiResult<crate::store::podcasts::PodcastFeed> {
     let b = backend_ref()?;
@@ -1204,31 +1225,58 @@ pub async fn podcast_subscribe(feed_url: String) -> ApiResult<crate::store::podc
         Ok::<_, super::error::MediaError>(feed)
     })
     .await??;
-    let _ = crate::store::podcasts().update(|s| {
-        let mut next = s.clone();
-        next.upsert_feed(outcome.clone());
-        next
-    });
-    super::podcasts::remember_episodes(&crate::store::podcasts().get().feeds);
+    super::podcasts::bump_subscription_generation(&outcome.url);
+    crate::store::podcasts()
+        .update(|s| {
+            let mut next = s.clone();
+            next.upsert_feed(outcome.clone());
+            next
+        })
+        .map_err(|e| ApiError::Media(super::error::MediaError::Io(e.to_string())))?;
+    super::podcasts::reconcile_episodes(
+        &crate::store::podcasts().get().feeds,
+        &pinned_podcast_ids(),
+    );
     Ok(outcome)
+}
+
+/// Unsubscribe from a podcast feed, invalidating any in-flight refresh (N02) and reconciling
+/// the in-memory episode registry while keeping pinned active/downloaded episodes (N03).
+pub fn podcast_unsubscribe(feed_url: &str) -> ApiResult<()> {
+    super::podcasts::bump_subscription_generation(feed_url);
+    crate::store::podcasts()
+        .update(|s| {
+            let mut next = s.clone();
+            next.unsubscribe(feed_url);
+            next
+        })
+        .map_err(|e| ApiError::Media(super::error::MediaError::Io(e.to_string())))?;
+    super::podcasts::reconcile_episodes(
+        &crate::store::podcasts().get().feeds,
+        &pinned_podcast_ids(),
+    );
+    Ok(())
 }
 
 /// Refresh a single subscribed podcast feed using conditional GET (`ETag` / `If-Modified-Since`).
 pub async fn podcast_refresh_feed(feed_url: String) -> ApiResult<bool> {
+    if !crate::store::settings().get().podcasts_enabled {
+        return Ok(false);
+    }
     let b = backend_ref()?;
     let covers_dir = b.media.covers_dir();
+    let sub_gen = super::podcasts::subscription_generation(&feed_url);
     let (etag, last_mod) = {
         let store = crate::store::podcasts().get();
-        store
-            .feeds
-            .iter()
-            .find(|f| f.url == feed_url)
-            .map(|f| (f.etag.clone(), f.last_modified.clone()))
-            .unwrap_or((None, None))
+        let Some(feed) = store.feeds.iter().find(|f| f.url == feed_url) else {
+            return Ok(false);
+        };
+        (feed.etag.clone(), feed.last_modified.clone())
     };
+    let fetch_url = feed_url.clone();
     let outcome = run(async move {
         let out =
-            super::podcasts::fetch_and_parse_feed(&feed_url, etag.as_deref(), last_mod.as_deref())
+            super::podcasts::fetch_and_parse_feed(&fetch_url, etag.as_deref(), last_mod.as_deref())
                 .await?;
         match out {
             super::podcasts::FeedFetchOutcome::NotModified => {
@@ -1248,13 +1296,24 @@ pub async fn podcast_refresh_feed(feed_url: String) -> ApiResult<bool> {
     let Some(feed) = outcome else {
         return Ok(false);
     };
-    let _ = crate::store::podcasts().update(|s| {
-        let mut next = s.clone();
-        next.upsert_feed(feed);
-        next
-    });
-    super::podcasts::remember_episodes(&crate::store::podcasts().get().feeds);
-    Ok(true)
+    let mut updated = false;
+    crate::store::podcasts()
+        .update(|s| {
+            let mut next = s.clone();
+            if crate::store::settings().get().podcasts_enabled
+                && super::podcasts::subscription_generation(&feed_url) == sub_gen
+                && next.refresh_feed_if_present(feed)
+            {
+                updated = true;
+            }
+            next
+        })
+        .map_err(|e| ApiError::Media(super::error::MediaError::Io(e.to_string())))?;
+    super::podcasts::reconcile_episodes(
+        &crate::store::podcasts().get().feeds,
+        &pinned_podcast_ids(),
+    );
+    Ok(updated)
 }
 
 /// Sequentially refresh all subscribed podcast feeds (one at a time, low priority).

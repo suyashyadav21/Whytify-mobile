@@ -417,11 +417,10 @@ pub fn PodcastsPage() -> Element {
                                             onclick: {
                                                 let fu = feed.url.clone();
                                                 move |_| {
-                                                    let _ = store::podcasts().update(|s| {
-                                                        let mut next = s.clone();
-                                                        next.unsubscribe(&fu);
-                                                        next
-                                                    });
+                                                    if let Err(e) = api::podcast_unsubscribe(&fu) {
+                                                        toast_error(e.user_message());
+                                                        return;
+                                                    }
                                                     selected_feed.set(None);
                                                     rev += 1;
                                                 }
