@@ -118,3 +118,56 @@ test('S01: initial_value cannot overwrite newer DOM input; set_input_value updat
     p.apply({ op: 'set_input_value', id: 'ow-mobile-search', value: 123 });
     assert.equal(input.value, 'R&B %41 🎵');
 });
+
+test('S01: every whytify-dom.js op is allowed by WhytifyAudioBridge.kt and set_input_value is ephemeral', () => {
+    const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');
+    const jsOps = [...dispatcher.matchAll(/case '([a-z_]+)':/g)].map(m => m[1]);
+    assert.ok(jsOps.length >= 12, 'expected all whytify-dom.js ops');
+    const ephMatch = kt.match(/domEphemeralOps\s*=\s*setOf\(([^)]+)\)/);
+    const appMatch = kt.match(/domAppearanceOps\s*=\s*setOf\(([^)]+)\)/);
+    assert.ok(ephMatch && appMatch, 'missing domEphemeralOps / domAppearanceOps in WhytifyAudioBridge.kt');
+    const ephOps = [...ephMatch[1].matchAll(/"([a-z_]+)"/g)].map(m => m[1]);
+    const appOps = [...appMatch[1].matchAll(/"([a-z_]+)"/g)].map(m => m[1]);
+    const allowed = new Set([...ephOps, ...appOps]);
+    for (const op of jsOps) {
+        assert.ok(allowed.has(op), `whytify-dom.js op '${op}' missing from WhytifyAudioBridge.kt allowlist`);
+    }
+    assert.ok(ephOps.includes('set_input_value'), 'set_input_value must be ephemeral (never replayed in appearance map)');
+    assert.equal(appOps.includes('set_input_value'), false);
+});
+
+test('S01: clear-button scenarios keep DOM input empty and prevent delayed overwrite', () => {
+    const os = require('node:os');
+    const path = require('node:path');
+    const reg = path.join(process.env.CARGO_HOME || path.join(os.homedir(), '.cargo'), 'registry/src');
+    const dir = fs.readdirSync(reg).map(x => path.join(reg, x, 'dioxus-interpreter-js-0.7.10/src/js')).find(fs.existsSync);
+    const setAttrJs = fs.readFileSync(path.join(dir, 'set_attribute.js'), 'utf8').replace(/export\{setAttributeInner\};?/, '');
+    const sandbox = vm.createContext({});
+    vm.runInContext(setAttrJs, sandbox);
+    const setAttributeInner = sandbox.setAttributeInner;
+
+    const p = page();
+    const input = { id: 'ow-mobile-search', tagName: 'INPUT', value: 'yellow', defaultValue: '' };
+    p.nodes.set('ow-mobile-search', input);
+
+    // Clear while focused / mid-search / misspelled / composing / no results.
+    p.apply({ op: 'set_input_value', id: 'ow-mobile-search', value: '' });
+    assert.equal(input.value, '');
+
+    // Delayed initial_value frame from previous query cannot restore 'yellow'.
+    setAttributeInner(input, 'initial_value', 'yellow');
+    assert.equal(input.value, '');
+
+    // Repeated clears are idempotent.
+    p.apply({ op: 'set_input_value', id: 'ow-mobile-search', value: '' });
+    assert.equal(input.value, '');
+
+    // Clear followed immediately by typing preserves exact new text.
+    input.value = 'Hello';
+    setAttributeInner(input, 'initial_value', '');
+    assert.equal(input.value, 'Hello');
+
+    // Explicit suggestion selection replaces draft cleanly.
+    p.apply({ op: 'set_input_value', id: 'ow-mobile-search', value: 'Yellow Submarine' });
+    assert.equal(input.value, 'Yellow Submarine');
+});

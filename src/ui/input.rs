@@ -164,6 +164,7 @@ pub fn SearchInput(
                     }
                     Key::Escape if has_value => {
                         e.stop_propagation();
+                        composing.set(false);
                         draft.set(String::new());
                         super::dom::apply(super::dom::Update::SetInputValue {
                             id: &id_for_esc,
@@ -180,6 +181,7 @@ pub fn SearchInput(
                     "aria-label": "{clear_label}",
                     class: "absolute right-0.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg",
                     onclick: move |_| {
+                        composing.set(false);
                         draft.set(String::new());
                         super::dom::apply(super::dom::Update::SetInputValue {
                             id: &id_for_clear,

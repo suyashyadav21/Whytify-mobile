@@ -809,15 +809,19 @@ object WhytifyAudioBridge {
     }
 
     private var domScript: String? = null
+    private val domEphemeralOps = setOf("capture", "menu_open", "menu_close", "eq_watch", "mini_observe", "set_input_value")
+    private val domAppearanceOps = setOf("theme", "blur", "palette", "clear_palette", "custom", "user_css")
+    private val domAllowedOps = domAppearanceOps + domEphemeralOps
 
     @JvmStatic
     fun applyDom(context: Context, payload: String) {
         if (payload.length > 262144) return
         mainHandler.post {
             registerLifecycle(context)
-            val op = try { JSONObject(payload).optString("op") } catch (_: Exception) { return@post }
-            if (op !in listOf("theme", "blur", "palette", "clear_palette", "custom", "user_css", "capture", "menu_open", "menu_close", "eq_watch", "mini_observe")) return@post
-            if (op !in listOf("capture", "menu_open", "menu_close", "eq_watch", "mini_observe")) appearance[if (op == "clear_palette") "palette" else op] = payload
+            val update = try { JSONObject(payload) } catch (_: Exception) { return@post }
+            val op = update.optString("op")
+            if (op !in domAllowedOps) return@post
+            if (op in domAppearanceOps) appearance[if (op == "clear_palette") "palette" else op] = payload
             val activity = activityRef.get() ?: return@post
             if (activity.isDestroyed || activity.isFinishing) return@post
             val webView = findWebView(activity.window?.decorView) ?: return@post
@@ -826,9 +830,6 @@ object WhytifyAudioBridge {
             if (page.scheme !in listOf("http", "https") || page.host != "dioxus.index.html" ||
                 page.port != -1 || page.userInfo != null) return@post
             try {
-                val update = JSONObject(payload)
-                val op = update.optString("op")
-                if (op !in listOf("theme", "blur", "palette", "clear_palette", "custom", "user_css", "capture", "menu_open", "menu_close", "eq_watch", "mini_observe")) return@post
                 if (op == "theme") {
                     applySystemBars(
                         activity,
