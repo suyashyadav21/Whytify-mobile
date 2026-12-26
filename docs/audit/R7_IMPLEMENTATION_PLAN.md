@@ -111,7 +111,7 @@ For TH01 measure src/theme/mod.rs use_ambient_theme, src/backend/palette_net.rs 
 
 ## 7.5 · UI/UX, Motion Design, and Performance Optimization (proposed; separate from 40-finding audit inventory)
 
-**Status.** **7.5A & 7.5B complete** (see [R7_PERFORMANCE_BASELINE_PLAN.md](R7_PERFORMANCE_BASELINE_PLAN.md)); 7.5C–D pending approval. Subphases: **7.5A** (Performance baseline & motion architecture audit), **7.5B** (Actual performance optimization — host-verified at `a047c7c`–`eac1d1d`), **7.5C** (Motion design & loading system), **7.5D** (Application-wide polish & comparative physical acceptance). Originated from R7.3I/R7.3J user feedback reporting Home, Search, Library, and More bottom navigation feels laggy and insufficiently smooth. No 7.5C/D implementation authorized yet.
+**Status.** **7.5A, 7.5B & 7.5C complete** (see [R7_PERFORMANCE_BASELINE_PLAN.md](R7_PERFORMANCE_BASELINE_PLAN.md)); **7.5D** pending approval. Subphases: **7.5A** (Performance baseline & motion architecture audit), **7.5B** (Actual performance optimization — `a047c7c`–`eac1d1d`, closure `1e59390`), **7.5C** (Motion design & loading system — `09755c5`), **7.5D** (Application-wide polish & comparative physical acceptance). No 7.5D build or Phase 8 implementation authorized yet.
 
 **Reference examples (user-supplied names; video files not accessible in workspace):**
 - Reference navigation/loading behavior: `WhatsApp Video 2026-12-26 at 08.48.06.mp4` (Spotify interaction quality reference — not copying Spotify branding or layout).

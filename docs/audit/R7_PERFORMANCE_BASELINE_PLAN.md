@@ -273,3 +273,26 @@ Do **not** modify system settings without explicit approval; capture pre/post se
 - **Immediate touch feedback:** Wire scoped `data-nav-pending` in `whytify-dom.js` (same `domEphemeralOps` pattern as `tab_scroll` / `set_input_value`) on `NavItem` `pointerdown`/`click`, reconciled cleanly against `aria-current="page"` while `use_route::<Route>()` remains the sole navigation authority.
 - **Unified motion tokens & loading system:** Upgrade tokens in `tools/tailwind.css` (`120–150 ms` nav accent, `100–180 ms` press/release, `150–220 ms` page entrance, `800 ms` circular loader, `150–200 ms` loading→content, `150–250 ms` artwork reveal; **retain `700 ms` Cover crossfade**), honoring reduced-motion, `data-no-motion`, and `data-low-power`.
 - **Blur cost profiling:** Glass `backdrop-filter` rules remain intact for 7.5D physical A/B comparison against the `R7.3K-Baseline` (`20.65%` jank / `p50=22 / p95=40 ms`).
+
+---
+
+## 15. Phase 7.5C Completed Work & Phase 7.5D Handoff
+
+### Phase 7.5B Closure Findings (`1e59390`, `09755c5`)
+- **B1:** Removing `Outlet` and `Library` `TabPanel` keys eliminates wrapper DOM teardown; Dioxus Router still swaps inner route component types. `LAST_SEARCH_CACHE` is now keyed by `(term, tab, lang)`.
+- **B2:** Confirmed `api::prefetch` is fire-and-forget (`b.media.prefetch(id, quality.as_str())`); `PREFETCH_SEEN` deduplicates speculative calls for 120 s TTL without blocking real playback `resolve`.
+- **B3:** Upgraded `has_track` in `MobileShell` to `use_memo(move || ctl::NOW_PLAYING.read().track_id.is_some())` so `playing`/metadata toggles never rerender `MobileShell`.
+- **B4:** Verified `SeqCst` re-check after `PALETTE_WRITER_BUSY.store(false)` prevents lost generations; added reopen entry-count check.
+- **B5:** Added monotonic `st.seq` in `whytify-dom.js` `tab_scroll` so rapid `A -> B -> A` `rAF` callbacks cannot overwrite newer targets.
+
+### Phase 7.5C (C1–C9) Implemented (`09755c5`)
+- **C1 (Tokens):** `--ow-dur-nav: 140ms`, `--ow-dur-press: 160ms`, `--ow-dur-page: 200ms`, `--ow-dur-reveal: 180ms`, `--ow-dur-art: 220ms`, `--ow-dur-dialog: 200ms`, `--ow-dur-panel: 260ms`, `--ow-dur-spin: 800ms`, **retained `--ow-dur-ambient: 700ms`**, `--ow-ease`, `--ow-ease-press`. All decorative durations zeroed under `prefers-reduced-motion`, `data-no-motion`, and `data-low-power`.
+- **C2 (Immediate nav feedback):** Scoped delegated listeners in `whytify-dom.js` (installed via `tab_scroll`, CSP-safe, zero eval) toggle `data-nav-press` on `pointerdown`, cancel on drag `>12px` / `pointercancel`, set `data-nav-pending` on clean `pointerup` (leaving `aria-current="page"` strictly Rust-owned), dim outgoing committed tab during pending window, auto-revert after 1500 ms if orphaned, and record bounded `window.__owNavPerf` (`<=64` numeric entries).
+- **C3–C9 (Transitions, loading, tactile, theme/a11y):** Updated `.ow-enter` (`200 ms`, subtle `translateY(6px)`), added `.ow-reveal` (`180 ms`), `.ow-press` (`160 ms`/`140 ms`), `Spinner { accent }`, `LoadingReveal`, and `TrackListSkeleton`; wired `LoadingReveal` + `TrackListSkeleton` into `Search` (keeping `SearchInput` permanently mounted, `S01` intact) and `.ow-press` into `MoreLink`; updated `.ow-cover-img` to `220 ms`. All accents derive from theme tokens across Gece/Kağıt/System/Preset/Custom/Cover.
+
+### Phase 7.5D Screen-by-Screen Physical Polish & Acceptance Checklist
+- **Home / Search / Library / More:** Compare `R7.3K-Baseline` (`20.65%` janky, `p50=22 / p95=40 ms`, `PROFILEDATA` med `30.80 / p95=60.35 ms`) vs optimized diagnostic APK on `SM_A176B` (90 Hz, `n=30` cycles, plus ordinary Release check); verify instant `data-nav-pending` highlight, drag-away cancel, rapid `A->B->A` scroll, `S01` regression pass, and `LoadingReveal` / `TrackListSkeleton` transitions.
+- **Album / Artist / Playlist / Radio / Podcasts / Downloads:** Verify loading→content smoothness, empty/offline/error retry states, zero spinner hang, and `U01`–`U05`/`N01`–`N03` regressions.
+- **Mini-player / Now Playing / Queue / Lyrics:** Verify `scaleX` progress smoothness, swipe-gesture cancel/commit, `NowPlayingSubtitle` radio ticks, artwork `220 ms` reveal, and **700 ms** dynamic Cover crossfade across dark/light/fixed/low-power/reduced-motion.
+- **Settings / Menus / Dialogs:** Verify tactile press, overlay entrance/exit (`200 ms`), Back dismissal, focus ring visibility, and large font scale.
+- **Blur A/B check:** Measure `backdrop-filter` impact on 90 Hz frame pacing before changing any glass surfaces.
