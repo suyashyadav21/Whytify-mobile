@@ -809,7 +809,7 @@ object WhytifyAudioBridge {
     }
 
     private var domScript: String? = null
-    private val domEphemeralOps = setOf("capture", "menu_open", "menu_close", "eq_watch", "mini_observe", "set_input_value")
+    private val domEphemeralOps = setOf("capture", "menu_open", "menu_close", "eq_watch", "mini_observe", "set_input_value", "tab_scroll")
     private val domAppearanceOps = setOf("theme", "blur", "palette", "clear_palette", "custom", "user_css")
     private val domAllowedOps = domAppearanceOps + domEphemeralOps
 

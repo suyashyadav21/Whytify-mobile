@@ -51,6 +51,9 @@ pub(crate) enum Update<'a> {
         id: &'a str,
         value: &'a str,
     },
+    TabScroll {
+        tab: &'a str,
+    },
 }
 
 pub(crate) fn apply(update: Update<'_>) {

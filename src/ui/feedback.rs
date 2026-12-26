@@ -48,8 +48,8 @@ pub fn ProgressBar(
             class: "relative h-1.5 w-full overflow-hidden rounded-full bg-press {class}",
             if let Some(p) = pct {
                 div {
-                    class: "ow-accent-fill h-full rounded-full transition-[width] duration-(--ow-dur-hover) ease-ow",
-                    style: "width:{p}%",
+                    class: "ow-accent-fill h-full w-full origin-left rounded-full transition-transform duration-(--ow-dur-hover) ease-ow",
+                    style: format!("transform:scaleX({:.4})", p / 100.0),
                 }
             } else {
                 div { class: "ow-indeterminate ow-accent-fill absolute inset-y-0 w-2/5 rounded-full" }

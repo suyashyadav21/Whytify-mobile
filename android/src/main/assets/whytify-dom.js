@@ -60,5 +60,16 @@
             if (inp && inp.tagName === 'INPUT' && inp.value !== d.value) inp.value = d.value;
         }
         break;
+    case 'tab_scroll':
+        if (typeof d.tab === 'string' && ['home', 'search', 'library', 'more'].includes(d.tab)) {
+            var main = document.getElementById('ow-main');
+            if (!main) break;
+            var st = window.__owMobileScroll || (window.__owMobileScroll = { tab: null, top: Object.create(null) });
+            if (st.tab !== null && st.tab !== d.tab) st.top[st.tab] = main.scrollTop;
+            st.tab = d.tab;
+            var target = Object.prototype.hasOwnProperty.call(st.top, d.tab) ? st.top[d.tab] : 0;
+            requestAnimationFrame(function() { if (st.tab === d.tab) main.scrollTop = target; });
+        }
+        break;
     }
 })

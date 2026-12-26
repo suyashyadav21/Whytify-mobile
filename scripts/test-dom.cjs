@@ -171,3 +171,35 @@ test('S01: clear-button scenarios keep DOM input empty and prevent delayed overw
     p.apply({ op: 'set_input_value', id: 'ow-mobile-search', value: 'Yellow Submarine' });
     assert.equal(input.value, 'Yellow Submarine');
 });
+
+test('B5: tab_scroll saves/restores per-tab scroll safely and ignores stale rAF callbacks', () => {
+    const p = page();
+    const rafs = [];
+    p.context.requestAnimationFrame = fn => rafs.push(fn);
+    const main = { id: 'ow-main', scrollTop: 320 };
+    p.nodes.set('ow-main', main);
+
+    // Seed initial tab 'home', then switch to 'search' (saves 320 for home).
+    p.apply({ op: 'tab_scroll', tab: 'home' });
+    rafs.shift()();
+    assert.equal(main.scrollTop, 0);
+    main.scrollTop = 480;
+    p.apply({ op: 'tab_scroll', tab: 'search' });
+    const staleSearchRaf = rafs.shift();
+    // Switch back to 'home' BEFORE search's rAF fires — stale callback must NOT overwrite home.
+    main.scrollTop = 999;
+    p.apply({ op: 'tab_scroll', tab: 'home' });
+    staleSearchRaf();
+    assert.equal(main.scrollTop, 999);
+    rafs.shift()();
+    assert.equal(main.scrollTop, 480);
+
+    // Unknown tab name is ignored.
+    p.apply({ op: 'tab_scroll', tab: 'javascript:alert(1)' });
+    assert.equal(rafs.length, 0);
+
+    // Verify tab_scroll is ephemeral in WhytifyAudioBridge.kt.
+    const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');
+    const ephMatch = kt.match(/domEphemeralOps\s*=\s*setOf\(([^)]+)\)/);
+    assert.ok(ephMatch && ephMatch[1].includes('"tab_scroll"'));
+});

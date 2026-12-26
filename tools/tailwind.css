@@ -773,13 +773,7 @@
 }
 
 /* ===== detail + library screens ===== */
-@keyframes ow-page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.ow-enter { animation: ow-page-in 220ms var(--ow-ease) backwards; }
 .ow-detail-scrim { background: transparent; }
-@media (prefers-reduced-motion: reduce) {
-  .ow-enter { animation: none; }
-}
-:root[data-low-power] .ow-enter { animation: none; }
 .ow-fade-edges::-webkit-scrollbar { display: none; }
 /* Light theme: dimmed lyric lines keep a readable floor on the pale panel (the fullscreen card is always dark). */
 :root[data-theme="light"] .ow-lyric:not([data-dark]) { opacity: calc(0.42 + var(--lo, 1) * 0.58); --ow-lyric-glow: transparent; }

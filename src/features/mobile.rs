@@ -181,12 +181,11 @@ pub fn MobileShell() -> Element {
         }
     }));
     use_effect(use_reactive!(|active| {
-        let tab = active.key();
-        document::eval(&format!(
-            "(function(){{var m=document.getElementById('ow-main');if(!m)return;var s=window.__owMobileScroll||(window.__owMobileScroll={{tab:null,top:Object.create(null)}});if(s.tab!==null&&s.tab!=='{tab}')s.top[s.tab]=m.scrollTop;s.tab='{tab}';if(Object.prototype.hasOwnProperty.call(s.top,'{tab}'))setTimeout(function(){{m.scrollTop=s.top['{tab}']}},0);}})()"
-        ));
+        crate::ui::dom::apply(crate::ui::dom::Update::TabScroll { tab: active.key() });
     }));
-    let has_track = ctl::current_track().is_some();
+    // B3: Subscribe only to track presence (`Option<Id>`), not full `QUEUE` mutations, so adding,
+    // removing, or shuffling upcoming tracks never rerenders the entire `MobileShell`.
+    let has_track = ctl::NOW_PLAYING.read().track_id.is_some();
     let home_link_source = route.clone();
     let settings_link_source = route.clone();
     let home_link_destination = Route::Home {};
@@ -240,7 +239,7 @@ pub fn MobileShell() -> Element {
                     class: if has_track { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-40" } else { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-24" },
                     "data-has-mini-player": if has_track { "true" } else { "false" },
                     "data-mobile-content": "true",
-                    div { key: "{active.key()}", class: "ow-enter min-h-full",
+                    div { class: "ow-enter min-h-full",
                         Outlet::<Route> {}
                     }
                 }
@@ -609,6 +608,28 @@ fn finish_mini_gesture(
     }
 }
 
+/// Isolated progress strip (B3 + B5): subscribes to 4 Hz `ctl::POSITION` ticks alone so the
+/// rest of `MiniPlayer` (artwork, title, controls, gestures) never rerenders on position updates,
+/// and uses compositor-only `scaleX` instead of layout-triggering `width`.
+#[component]
+fn MiniPlayerProgress() -> Element {
+    let pos = *ctl::POSITION.read();
+    let duration = ctl::display_duration();
+    let ratio = if duration > 0.0 {
+        (pos / duration).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    rsx! {
+        div { class: "absolute inset-x-2 bottom-0 h-[2px] overflow-hidden rounded-full bg-surface-2", "aria-hidden": "true",
+            div {
+                class: "h-full w-full origin-left bg-accent transition-transform duration-150 ease-linear",
+                style: format!("transform:scaleX({ratio:.4})"),
+            }
+        }
+    }
+}
+
 #[component]
 fn MiniPlayer() -> Element {
     let mini_id = use_hook(|| crate::ui::next_id("mini"));
@@ -644,13 +665,6 @@ fn MiniPlayer() -> Element {
             "player.like"
         })
     };
-    let pos = *ctl::POSITION.read();
-    let duration = ctl::display_duration();
-    let progress = if duration > 0.0 {
-        (pos / duration * 100.0).clamp(0.0, 100.0)
-    } else {
-        0.0
-    };
     let title = track.title.to_string();
     let artist = track.artists_label();
     let cover = track.cover.as_ref().map(|cover| cover.url.to_string());
@@ -662,9 +676,7 @@ fn MiniPlayer() -> Element {
             onmounted: move |_| crate::ui::dom::apply(crate::ui::dom::Update::MiniObserve { id: &mount_id, watch: true }),
             role: "region",
             "aria-label": t("player.mini"),
-            div { class: "absolute inset-x-2 bottom-0 h-[2px] overflow-hidden rounded-full bg-surface-2", "aria-hidden": "true",
-                div { class: "h-full bg-accent transition-[width] duration-150", style: "width:{progress}%" }
-            }
+            MiniPlayerProgress {}
             button {
                 r#type: "button",
                 id: "ow-mobile-mini-gesture",

@@ -55,7 +55,6 @@ pub fn Home() -> Element {
     let custom = crate::features::settings::boot::CUSTOM.read().clone();
     rsx! {
         Page { title: t("nav.home"),
-            div { class: "ow-enter",
             if !has_data && !dismissed() {
                 WelcomeCard {
                     on_skip: move |_| {
@@ -97,7 +96,6 @@ pub fn Home() -> Element {
             }
             if has_data && custom.home_import {
                 ImportCard {}
-            }
             }
         }
     }
