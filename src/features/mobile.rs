@@ -183,9 +183,10 @@ pub fn MobileShell() -> Element {
     use_effect(use_reactive!(|active| {
         crate::ui::dom::apply(crate::ui::dom::Update::TabScroll { tab: active.key() });
     }));
-    // B3: Subscribe only to track presence (`Option<Id>`), not full `QUEUE` mutations, so adding,
-    // removing, or shuffling upcoming tracks never rerenders the entire `MobileShell`.
-    let has_track = ctl::NOW_PLAYING.read().track_id.is_some();
+    // B3 closure: Memoize `has_track` to a boolean so `MobileShell` only rerenders when track
+    // presence actually flips (`false <-> true`), not on `playing` toggles or metadata ticks.
+    let has_track_memo = use_memo(move || ctl::NOW_PLAYING.read().track_id.is_some());
+    let has_track = has_track_memo();
     let home_link_source = route.clone();
     let settings_link_source = route.clone();
     let home_link_destination = Route::Home {};
@@ -313,6 +314,7 @@ fn NavItem(tab: Tab, active: bool, rail: bool) -> Element {
             "aria-label": tab.label(),
             "aria-current": active.then_some("page"),
             "data-mobile-tab": true,
+            "data-nav-key": tab.key(),
             onclick: move |_| {
                 remember_mobile_navigation(current_route.clone(), target_route.clone());
             },
@@ -416,7 +418,7 @@ fn MoreLink(
     rsx! {
         Link {
             to,
-            class: "ow-mobile-more-row flex min-h-16 items-center gap-4 rounded-xl border border-line bg-surface px-4 text-fg hover:bg-hover",
+            class: "ow-mobile-more-row ow-press flex min-h-16 items-center gap-4 rounded-xl border border-line bg-surface px-4 text-fg hover:bg-hover",
             onclick: move |_| remember_mobile_navigation(source.clone(), target_route.clone()),
             span { class: "flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-accent-tint text-accent-text",
                 Icon { name: icon, size: 21 }

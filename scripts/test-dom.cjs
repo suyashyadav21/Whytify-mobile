@@ -172,31 +172,80 @@ test('S01: clear-button scenarios keep DOM input empty and prevent delayed overw
     assert.equal(input.value, 'Yellow Submarine');
 });
 
-test('B5: tab_scroll saves/restores per-tab scroll safely and ignores stale rAF callbacks', () => {
+test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/cancel/pending/commit', () => {
     const p = page();
     const rafs = [];
+    const timers = [];
+    const listeners = {};
     p.context.requestAnimationFrame = fn => rafs.push(fn);
+    p.context.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+    p.context.clearTimeout = () => {};
+    p.context.document.addEventListener = (type, fn) => { listeners[type] = fn; };
+    p.context.document.querySelectorAll = () => [tabHome, tabSearch];
     const main = { id: 'ow-main', scrollTop: 320 };
     p.nodes.set('ow-main', main);
 
-    // Seed initial tab 'home', then switch to 'search' (saves 320 for home).
+    const mkTab = (key, current) => {
+        const attrs = { 'data-mobile-tab': '', 'data-nav-key': key };
+        if (current) attrs['aria-current'] = 'page';
+        return {
+            attrs,
+            getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+            setAttribute(k, v) { attrs[k] = v; },
+            removeAttribute(k) { delete attrs[k]; },
+            parentNode: p.context.document,
+        };
+    };
+    const tabHome = mkTab('home', true);
+    const tabSearch = mkTab('search', false);
+
+    // Rapid A -> B -> A: stale first 'home' rAF must NOT overwrite second 'home' scrollTop.
     p.apply({ op: 'tab_scroll', tab: 'home' });
-    rafs.shift()();
-    assert.equal(main.scrollTop, 0);
+    const staleHomeRaf = rafs.shift();
     main.scrollTop = 480;
     p.apply({ op: 'tab_scroll', tab: 'search' });
     const staleSearchRaf = rafs.shift();
-    // Switch back to 'home' BEFORE search's rAF fires — stale callback must NOT overwrite home.
-    main.scrollTop = 999;
+    main.scrollTop = 120;
     p.apply({ op: 'tab_scroll', tab: 'home' });
+    staleHomeRaf();
     staleSearchRaf();
-    assert.equal(main.scrollTop, 999);
+    assert.equal(main.scrollTop, 120, 'stale A or B rAF must not overwrite newer A');
     rafs.shift()();
     assert.equal(main.scrollTop, 480);
 
     // Unknown tab name is ignored.
     p.apply({ op: 'tab_scroll', tab: 'javascript:alert(1)' });
     assert.equal(rafs.length, 0);
+
+    // C2: drag-away cancels press without setting pending.
+    listeners.pointerdown({ button: 0, pointerId: 1, clientX: 10, clientY: 10, target: tabSearch });
+    assert.equal(tabSearch.getAttribute('data-nav-press'), 'true');
+    listeners.pointermove({ pointerId: 1, clientX: 40, clientY: 10 });
+    assert.equal(tabSearch.getAttribute('data-nav-press'), null);
+    listeners.pointerup({ pointerId: 1, clientX: 40, clientY: 10 });
+    assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
+
+    // C2: clean tap sets data-nav-pending without touching aria-current; commit clears it.
+    listeners.pointerdown({ button: 0, pointerId: 2, clientX: 10, clientY: 10, target: tabSearch });
+    listeners.pointerup({ pointerId: 2, clientX: 12, clientY: 11 });
+    assert.equal(tabSearch.getAttribute('data-nav-pending'), 'true');
+    assert.equal(tabSearch.getAttribute('aria-current'), null, 'aria-current stays Rust-owned');
+    p.apply({ op: 'tab_scroll', tab: 'home' }); // stale commit for home must NOT clear search pending
+    assert.equal(tabSearch.getAttribute('data-nav-pending'), 'true');
+    p.apply({ op: 'tab_scroll', tab: 'search' }); // matching commit clears pending
+    assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
+
+    // C2: repeated tap on active tab does not set data-nav-pending.
+    listeners.pointerdown({ button: 0, pointerId: 3, clientX: 10, clientY: 10, target: tabHome });
+    listeners.pointerup({ pointerId: 3, clientX: 10, clientY: 10 });
+    assert.equal(tabHome.getAttribute('data-nav-pending'), null);
+
+    // C2: orphaned pending navigation reverts via bounded safety timer.
+    listeners.pointerdown({ button: 0, pointerId: 4, clientX: 10, clientY: 10, target: tabSearch });
+    listeners.pointerup({ pointerId: 4, clientX: 10, clientY: 10 });
+    assert.equal(tabSearch.getAttribute('data-nav-pending'), 'true');
+    timers[timers.length - 1].fn();
+    assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
 
     // Verify tab_scroll is ephemeral in WhytifyAudioBridge.kt.
     const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');

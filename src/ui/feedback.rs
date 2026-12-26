@@ -19,13 +19,48 @@ pub fn Spinner(
     #[props(into, default)]
     label: Option<String>,
     #[props(default)] class: String,
+    /// Use the active theme accent color instead of muted text.
+    #[props(default)]
+    accent: bool,
 ) -> Element {
+    let tone = if accent {
+        "text-accent-text"
+    } else {
+        "text-muted"
+    };
     rsx! {
         span {
             role: "status",
             "aria-label": label,
-            class: "inline-flex text-muted {class}",
+            class: "inline-flex {tone} {class}",
             Icon { name: "loader-circle", size, class: "ow-spin" }
+        }
+    }
+}
+
+/// Seamless opacity reveal for loading-to-content transitions (Phase 7.5C C4).
+/// Zero artificial delay: renders children immediately and fades in over `--ow-dur-reveal`.
+#[component]
+pub fn LoadingReveal(#[props(default)] class: String, children: Element) -> Element {
+    rsx! { div { class: "ow-reveal {class}", {children} } }
+}
+
+/// Predictable bounded track-row skeleton minimizing layout shift during initial loads (C4).
+#[component]
+pub fn TrackListSkeleton(#[props(default = 6)] rows: usize) -> Element {
+    let count = rows.min(12);
+    rsx! {
+        div { class: "flex flex-col gap-2", "aria-busy": "true", "aria-hidden": "true",
+            for i in 0..count {
+                div { key: "sk-{i}", class: "flex h-14 items-center gap-3 px-2",
+                    Skeleton { class: "h-10 w-10 flex-none rounded-lg" }
+                    div { class: "flex min-w-0 flex-1 flex-col gap-1.5",
+                        Skeleton { class: "h-3.5 w-3/5" }
+                        Skeleton { class: "h-3 w-2/5" }
+                    }
+                    Skeleton { class: "h-3 w-10 flex-none" }
+                }
+            }
         }
     }
 }

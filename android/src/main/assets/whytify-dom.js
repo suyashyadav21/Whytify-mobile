@@ -62,13 +62,95 @@
         break;
     case 'tab_scroll':
         if (typeof d.tab === 'string' && ['home', 'search', 'library', 'more'].includes(d.tab)) {
+            // B5 closure: monotonic seq guards rapid A -> B -> A rAF ordering.
+            var st = window.__owMobileScroll || (window.__owMobileScroll = { tab: null, seq: 0, top: Object.create(null) });
+            var mySeq = ++st.seq;
             var main = document.getElementById('ow-main');
-            if (!main) break;
-            var st = window.__owMobileScroll || (window.__owMobileScroll = { tab: null, top: Object.create(null) });
-            if (st.tab !== null && st.tab !== d.tab) st.top[st.tab] = main.scrollTop;
-            st.tab = d.tab;
-            var target = Object.prototype.hasOwnProperty.call(st.top, d.tab) ? st.top[d.tab] : 0;
-            requestAnimationFrame(function() { if (st.tab === d.tab) main.scrollTop = target; });
+            if (main) {
+                if (st.tab !== null && st.tab !== d.tab) st.top[st.tab] = main.scrollTop;
+                st.tab = d.tab;
+                var target = Object.prototype.hasOwnProperty.call(st.top, d.tab) ? st.top[d.tab] : 0;
+                requestAnimationFrame(function() {
+                    if (st.seq === mySeq && st.tab === d.tab) main.scrollTop = target;
+                });
+            } else {
+                st.tab = d.tab;
+            }
+            // C2: reconcile pending visual tab highlight on authoritative Rust route commit.
+            if (window.__owNavFeedback && window.__owNavFeedback.onCommit) {
+                window.__owNavFeedback.onCommit(d.tab);
+            }
+            // Install scoped delegated pointer feedback listeners once (CSP-safe, zero eval).
+            if (!window.__owNavFeedback && typeof document.addEventListener === 'function') {
+                var activePtr = null, navSeq = 0, revertTimer = 0, pendingKey = null;
+                var perf = [];
+                function clearPress() {
+                    if (activePtr && activePtr.el) activePtr.el.removeAttribute('data-nav-press');
+                    activePtr = null;
+                }
+                function clearPending() {
+                    if (revertTimer) { clearTimeout(revertTimer); revertTimer = 0; }
+                    pendingKey = null;
+                    if (typeof document.querySelectorAll === 'function') {
+                        var els = document.querySelectorAll('[data-nav-pending]');
+                        for (var i = 0; i < els.length; i++) els[i].removeAttribute('data-nav-pending');
+                    }
+                }
+                function findTab(node) {
+                    while (node && node !== document) {
+                        if (node.getAttribute && node.getAttribute('data-mobile-tab') !== null) return node;
+                        node = node.parentNode;
+                    }
+                    return null;
+                }
+                function nowMs() {
+                    return (window.performance && performance.now) ? performance.now() : Date.now();
+                }
+                document.addEventListener('pointerdown', function(e) {
+                    if (e.button && e.button !== 0) return;
+                    var el = findTab(e.target);
+                    if (!el) return;
+                    clearPress();
+                    el.setAttribute('data-nav-press', 'true');
+                    activePtr = { id: e.pointerId, x: e.clientX || 0, y: e.clientY || 0, el: el, tDown: nowMs() };
+                }, true);
+                document.addEventListener('pointermove', function(e) {
+                    if (!activePtr || e.pointerId !== activePtr.id) return;
+                    var dx = (e.clientX || 0) - activePtr.x, dy = (e.clientY || 0) - activePtr.y;
+                    if (dx * dx + dy * dy > 144) clearPress();
+                }, true);
+                document.addEventListener('pointercancel', function(e) {
+                    if (!activePtr || e.pointerId !== activePtr.id) return;
+                    clearPress();
+                }, true);
+                document.addEventListener('pointerup', function(e) {
+                    if (!activePtr || e.pointerId !== activePtr.id) return;
+                    var info = activePtr;
+                    clearPress();
+                    if (info.el.getAttribute && info.el.getAttribute('aria-current') === 'page') return;
+                    var key = info.el.getAttribute && info.el.getAttribute('data-nav-key');
+                    if (!key) return;
+                    var myIntent = ++navSeq;
+                    clearPending();
+                    pendingKey = key;
+                    info.el.setAttribute('data-nav-pending', 'true');
+                    if (perf.length >= 64) perf.shift();
+                    perf.push({ seq: myIntent, tDown: info.tDown, tUp: nowMs(), tCommit: 0 });
+                    revertTimer = setTimeout(function() {
+                        if (navSeq === myIntent) clearPending();
+                    }, 1500);
+                }, true);
+                window.__owNavFeedback = {
+                    perf: perf,
+                    onCommit: function(tabKey) {
+                        if (perf.length > 0 && perf[perf.length - 1].tCommit === 0) {
+                            perf[perf.length - 1].tCommit = nowMs();
+                        }
+                        if (pendingKey === tabKey) clearPending();
+                    },
+                    cancel: clearPending
+                };
+            }
         }
         break;
     }

@@ -89,25 +89,6 @@ fn Cards(tab: Tab, results: std::sync::Arc<SearchResults>) -> Element {
     }
 }
 
-/// Loading placeholder for the songs tab: rows shaped like the real ones.
-#[component]
-fn SongSkeletons() -> Element {
-    rsx! {
-        div { class: "flex flex-col gap-1",
-            for i in 0..8 {
-                div { key: "{i}", class: "flex h-14 items-center gap-3 rounded-lg px-3",
-                    Skeleton { class: "h-10 w-10 flex-none rounded-md !bg-[color-mix(in_srgb,var(--ow-text)_9%,transparent)]" }
-                    div { class: "flex flex-1 flex-col gap-2",
-                        Skeleton { class: "h-3.5 w-1/3" }
-                        Skeleton { class: "h-3 w-1/5" }
-                    }
-                    Skeleton { class: "h-3 w-10" }
-                }
-            }
-        }
-    }
-}
-
 /// Loading placeholder for the card tabs; round for artists.
 #[component]
 fn CardPlaceholders(round: bool) -> Element {
@@ -164,7 +145,7 @@ fn ResultsBody(tab: Tab, phase: Phase, on_retry: EventHandler<()>) -> Element {
         Phase::Loading => rsx! {
             div { "aria-hidden": "true",
                 match tab {
-                    Tab::Songs | Tab::SoundCloud => rsx! { SongSkeletons {} },
+                    Tab::Songs | Tab::SoundCloud => rsx! { crate::ui::TrackListSkeleton { rows: 6 } },
                     _ => rsx! { CardPlaceholders { round: tab == Tab::Artists } },
                 }
             }

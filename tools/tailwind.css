@@ -193,18 +193,28 @@
   --ow-lyric-scale: 1;
 }
 
-/* ---------- motion tokens ---------- */
+/* ---------- motion tokens (Phase 7.5C centralized defaults) ---------- */
 :root {
-  --ow-dur-press: 100ms;
+  --ow-dur-nav: 140ms;
+  --ow-dur-press: 160ms;
   --ow-dur-hover: 180ms;
-  --ow-dur-panel: 280ms;
-  --ow-dur-dialog: 240ms;
+  --ow-dur-page: 200ms;
+  --ow-dur-reveal: 180ms;
+  --ow-dur-art: 220ms;
+  --ow-dur-panel: 260ms;
+  --ow-dur-dialog: 200ms;
+  --ow-dur-spin: 800ms;
   --ow-dur-ambient: 700ms;
   --ow-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ow-ease-press: cubic-bezier(0.2, 0, 0, 1);
 }
 :root[data-low-power] {
+  --ow-dur-nav: 0ms;
   --ow-dur-press: 0ms;
   --ow-dur-hover: 0ms;
+  --ow-dur-page: 0ms;
+  --ow-dur-reveal: 0ms;
+  --ow-dur-art: 0ms;
   --ow-dur-panel: 0ms;
   --ow-dur-dialog: 0ms;
   --ow-dur-ambient: 0ms;
@@ -212,8 +222,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --ow-dur-nav: 0ms;
     --ow-dur-press: 0ms;
     --ow-dur-hover: 0ms;
+    --ow-dur-page: 0ms;
+    --ow-dur-reveal: 0ms;
+    --ow-dur-art: 0ms;
     --ow-dur-panel: 0ms;
     --ow-dur-dialog: 0ms;
     --ow-dur-ambient: 0ms;
@@ -456,8 +470,16 @@
   .ow-toast-in { animation: ow-toast-in var(--ow-dur-dialog) var(--ow-ease) both; }
   .ow-menu-in { animation: ow-menu-in var(--ow-dur-hover) var(--ow-ease) both; }
   .ow-indeterminate { animation: ow-indeterminate 1.4s var(--ow-ease) infinite; }
-  .ow-spin { animation: ow-spin 800ms linear infinite; }
+  .ow-spin { animation: ow-spin var(--ow-dur-spin) linear infinite; }
   .ow-shimmer { animation: ow-shimmer 1.6s ease-in-out 8; will-change: opacity; }
+  .ow-reveal { animation: ow-fade-in var(--ow-dur-reveal) ease-out both; }
+  .ow-press {
+    transition:
+      transform var(--ow-dur-press) var(--ow-ease-press),
+      background-color var(--ow-dur-nav) var(--ow-ease),
+      color var(--ow-dur-nav) var(--ow-ease);
+  }
+  .ow-press:active { transform: scale(0.97); }
 
   /* Window controls and the search field must never start a window drag. */
   .ow-no-drag { -webkit-app-region: no-drag; }
@@ -710,12 +732,13 @@
 }
 
 /* ===== Home + Search (cinematic pass) ===== */
-@keyframes ow-page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.ow-enter { animation: ow-page-in 220ms var(--ow-ease) both; }
+@keyframes ow-page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.ow-enter { animation: ow-page-in var(--ow-dur-page) var(--ow-ease) both; }
 @media (prefers-reduced-motion: reduce) {
-  .ow-enter { animation: none; }
+  .ow-enter, .ow-reveal { animation: none; }
 }
-:root[data-low-power] .ow-enter { animation: none; }
+:root[data-low-power] .ow-enter,
+:root[data-low-power] .ow-reveal { animation: none; }
 
 /* Snapping card rows with faded edges and an accent glow under the hovered cover. */
 .ow-snap-row {
@@ -850,8 +873,12 @@
 body { zoom: var(--ow-ui-scale); }
 /* Animations off: the same as low power for motion, without dropping the blurred cover. */
 :root[data-no-motion] {
+  --ow-dur-nav: 0ms;
   --ow-dur-press: 0ms;
   --ow-dur-hover: 0ms;
+  --ow-dur-page: 0ms;
+  --ow-dur-reveal: 0ms;
+  --ow-dur-art: 0ms;
   --ow-dur-panel: 0ms;
   --ow-dur-dialog: 0ms;
   --ow-dur-ambient: 0ms;
@@ -1088,13 +1115,30 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 .ow-mobile-shell .ow-compact-tab {
   min-height: 44px;
   min-width: 0;
-  transition: background-color 180ms var(--ow-ease), color 180ms var(--ow-ease), transform 110ms var(--ow-ease);
+  transition:
+    background-color var(--ow-dur-nav) var(--ow-ease),
+    color var(--ow-dur-nav) var(--ow-ease),
+    transform var(--ow-dur-press) var(--ow-ease-press);
 }
 .ow-mobile-shell .ow-compact-tab:active { transform: scale(0.97); }
 .ow-mobile-shell .ow-mobile-nav-item {
-  transition: color 180ms var(--ow-ease), background-color 180ms var(--ow-ease), transform 110ms var(--ow-ease);
+  transition:
+    color var(--ow-dur-nav) var(--ow-ease),
+    background-color var(--ow-dur-nav) var(--ow-ease),
+    transform var(--ow-dur-press) var(--ow-ease-press);
 }
-.ow-mobile-shell .ow-mobile-nav-item:active { transform: scale(0.95); }
+.ow-mobile-shell .ow-mobile-nav-item:active,
+.ow-mobile-shell .ow-mobile-nav-item[data-nav-press="true"] {
+  transform: scale(0.95);
+}
+/* Phase 7.5C C2: immediate optimistic visual selection driven by scoped pointer intent.
+   `aria-current="page"` remains strictly owned by the authoritative Rust route commit. */
+.ow-mobile-shell .ow-mobile-nav-item[data-nav-pending="true"] {
+  color: var(--ow-accent-text);
+}
+.ow-mobile-shell nav:has([data-nav-pending="true"]) .ow-mobile-nav-item.ow-nav-active:not([data-nav-pending="true"]) {
+  color: var(--ow-muted);
+}
 /* Segmented controls never overflow horizontally on mobile viewports. */
 .ow-mobile-shell .ow-seg {
   max-width: 100%;
@@ -1161,7 +1205,7 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
     animation: ow-fade-in 200ms var(--ow-ease) both;
   }
   :root:not([data-low-power]):not([data-no-motion]) .ow-cover-img {
-    animation: ow-fade-in 200ms var(--ow-ease) both;
+    animation: ow-fade-in var(--ow-dur-art) ease-out both;
   }
   :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-shell button[aria-pressed="true"] svg,
   :root:not([data-low-power]):not([data-no-motion]) .ow-mobile-now-playing button[aria-pressed="true"] svg {
