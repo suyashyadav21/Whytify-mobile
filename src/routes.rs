@@ -52,6 +52,14 @@ pub enum Route {
 }
 
 impl Route {
+    /// Build a `Route::Search` that preserves literal `%XX` sequences across Dioxus's
+    /// query-string serializer/parser (which otherwise decodes `%41` into `A`).
+    pub fn search_route(raw: &str) -> Self {
+        Self::Search {
+            q: raw.replace('%', "%25"),
+        }
+    }
+
     /// Detail pages show a "← Geri" button and respond to Esc.
     pub fn is_detail(&self) -> bool {
         matches!(
@@ -91,10 +99,22 @@ mod tests {
 
     #[test]
     fn search_text_round_trips() {
-        for q in ["R&B", "a=b%c", "50% off", "a+b", "ç ğ ü", "", "a?b#c"] {
-            let route = Route::Search { q: q.into() };
+        for q in [
+            "R&B",
+            "R&B %41",
+            "%25",
+            "%2F",
+            "a=b%c",
+            "50% off",
+            "a+b",
+            "ç ğ ü",
+            "🎵 Hello",
+            "",
+            "a?b#c",
+        ] {
+            let route = Route::search_route(q);
             let back: Route = route.to_string().parse().expect("route");
-            assert_eq!(back, route, "{q:?}");
+            assert_eq!(back, Route::Search { q: q.into() }, "{q:?}");
         }
     }
 }

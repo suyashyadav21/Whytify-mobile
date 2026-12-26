@@ -16,7 +16,6 @@ use crate::features::tracks::state::remember_search;
 use crate::features::tracks::TrackList;
 use crate::i18n::t;
 use crate::player::controller;
-use crate::routes::Route;
 use crate::ui::{SearchInput, TabItem, TabPanel, Tabs};
 
 const GROUP: &str = "search";
@@ -121,15 +120,25 @@ fn LocalSearchResults(query: String) -> Element {
 
 #[component]
 pub fn Search(q: String) -> Element {
-    let nav = navigator();
     let mut picked = use_signal(Tab::default);
+    let mut raw_draft = use_signal(|| q.clone());
+    let mut last_route_q = use_signal(|| q.clone());
+    if *last_route_q.peek() != q {
+        last_route_q.set(q.clone());
+        raw_draft.set(q.clone());
+    }
+    let active_q = if cfg!(target_os = "android") {
+        raw_draft()
+    } else {
+        q.clone()
+    };
     // A pasted video link finds one song, so it always shows the Songs tab.
-    let link = youtube_video_id(&normalize_query(&q)).is_some();
+    let link = youtube_video_id(&normalize_query(&active_q)).is_some();
     let tab = move || if link { Tab::Songs } else { picked() };
     let mut nonce = use_signal(|| 0u64);
-    let phase = use_search(q.clone(), tab(), nonce());
+    let phase = use_search(active_q.clone(), tab(), nonce());
     let submit_tab = tab();
-    let idle = normalize_query(&q).is_empty();
+    let idle = normalize_query(&active_q).is_empty();
     let items: Vec<TabItem> = Tab::visible_for(cfg!(target_os = "android"))
         .iter()
         .map(|t_| TabItem::new(t_.value(), t(t_.label_key())))
@@ -140,7 +149,7 @@ pub fn Search(q: String) -> Element {
                 SearchInput {
                     id: "ow-mobile-search",
                     class: "mb-4",
-                    value: q.clone(),
+                    value: raw_draft(),
                     aria_label: t("search.aria_label"),
                     placeholder: t("search.placeholder"),
                     oninput: move |value: String| {
@@ -148,7 +157,8 @@ pub fn Search(q: String) -> Element {
                         if SUBMITTED_QUERY.peek().as_str() != normalized {
                             SUBMITTED_QUERY.write().clear();
                         }
-                        nav.replace(Route::Search { q: value });
+                        raw_draft.set(value.clone());
+                        *crate::features::mobile::MOBILE_SEARCH_QUERY.write() = value;
                     },
                     onsubmit: move |value: String| {
                         let term = normalize_query(&value);
@@ -172,7 +182,7 @@ pub fn Search(q: String) -> Element {
             }
             SearchStatus { tab: tab(), phase: phase() }
         if !idle {
-            LocalSearchResults { query: q.clone() }
+            LocalSearchResults { query: active_q.clone() }
         }
             if idle {
                 IdleView {}

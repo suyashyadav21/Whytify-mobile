@@ -44,11 +44,7 @@ pub fn BackButton() -> Element {
             class: "-ml-3 mb-2",
             onclick: move |_| {
                 if cfg!(target_os = "android") {
-                    if let Some(route) = crate::features::mobile::pop_mobile_back_route() {
-                        nav.replace(route);
-                    } else {
-                        nav.go_back();
-                    }
+                    crate::features::mobile::navigate_mobile_back(nav);
                 } else {
                     nav.go_back();
                 }

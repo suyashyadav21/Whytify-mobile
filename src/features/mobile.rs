@@ -13,6 +13,8 @@ use crate::ui::{Emblem, Icon};
 
 pub static MOBILE_SEARCH_QUERY: GlobalSignal<String> = Signal::global(String::new);
 static MOBILE_ROUTE_HISTORY: GlobalSignal<Vec<Route>> = Signal::global(Vec::new);
+static SKIP_NEXT_ROUTE_RECORD: GlobalSignal<bool> = Signal::global(|| false);
+const MAX_MOBILE_HISTORY: usize = 32;
 
 fn record_mobile_route(history: &mut Vec<Route>, route: Route) {
     if let Some(last) = history.last_mut() {
@@ -22,6 +24,10 @@ fn record_mobile_route(history: &mut Vec<Route>, route: Route) {
         }
     }
     history.push(route);
+    if history.len() > MAX_MOBILE_HISTORY {
+        let excess = history.len() - MAX_MOBILE_HISTORY;
+        history.drain(0..excess);
+    }
 }
 
 fn same_mobile_page(left: &Route, right: &Route) -> bool {
@@ -54,6 +60,20 @@ pub fn pop_mobile_back_route() -> Option<Route> {
     pop_route(&mut history)
 }
 
+/// Unified Android back dispatcher (U02): closes top overlay first, then pops the
+/// single authoritative `MOBILE_ROUTE_HISTORY` stack without re-recording the popped route.
+pub fn navigate_mobile_back(nav: dioxus::router::Navigator) {
+    if crate::features::player::state::close_top_overlay() {
+        return;
+    }
+    if let Some(target) = pop_mobile_back_route() {
+        *SKIP_NEXT_ROUTE_RECORD.write() = true;
+        nav.replace(target);
+    } else {
+        nav.go_back();
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Home,
@@ -68,9 +88,7 @@ impl Tab {
     fn route(self) -> Route {
         match self {
             Self::Home => Route::Home {},
-            Self::Search => Route::Search {
-                q: MOBILE_SEARCH_QUERY.peek().clone(),
-            },
+            Self::Search => Route::search_route(&MOBILE_SEARCH_QUERY.peek()),
             Self::Library => Route::Library {
                 tab: "playlists".into(),
             },
@@ -143,6 +161,10 @@ pub fn MobileShell() -> Element {
         .find(|tab| tab.matches(&route))
         .unwrap_or(Tab::Home);
     use_effect(use_reactive!(|route| {
+        if *SKIP_NEXT_ROUTE_RECORD.peek() {
+            *SKIP_NEXT_ROUTE_RECORD.write() = false;
+            return;
+        }
         let mut history = MOBILE_ROUTE_HISTORY.write();
         record_mobile_route(&mut history, route);
     }));
@@ -180,12 +202,7 @@ pub fn MobileShell() -> Element {
                 "aria-hidden": "true",
                 "data-mobile-back-dispatch": "true",
                 onclick: move |_| {
-                    if crate::features::player::state::close_top_overlay() {
-                        return;
-                    }
-                    if let Some(target) = pop_mobile_back_route() {
-                        back_nav.replace(target);
-                    }
+                    navigate_mobile_back(back_nav);
                 }
             }
             NavigationRail { active }
@@ -196,7 +213,7 @@ pub fn MobileShell() -> Element {
                             r#type: "button",
                             class: "flex h-12 w-12 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg",
                             "aria-label": t("common.back"),
-                            onclick: move |_| nav.go_back(),
+                            onclick: move |_| navigate_mobile_back(nav),
                             Icon { name: "arrow-left", size: 21 }
                         }
                     }
@@ -749,5 +766,41 @@ fn MiniPlayer() -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod u02_tests {
+    use super::*;
+
+    #[test]
+    fn history_collapses_search_edits_dedups_tabs_and_bounds_length() {
+        let mut h = Vec::new();
+        record_mobile_route(&mut h, Route::Home {});
+        record_mobile_route(&mut h, Route::Home {});
+        assert_eq!(h.len(), 1);
+
+        record_mobile_route(&mut h, Route::Search { q: "H".into() });
+        record_mobile_route(&mut h, Route::Search { q: "He".into() });
+        record_mobile_route(&mut h, Route::Search { q: "Hello".into() });
+        assert_eq!(h.len(), 2);
+        assert_eq!(h.last(), Some(&Route::Search { q: "Hello".into() }));
+
+        // Push detail page and pop cleanly back to Search (no loop).
+        record_mobile_route(&mut h, Route::Album { id: "a1".into() });
+        assert_eq!(pop_route(&mut h), Some(Route::Search { q: "Hello".into() }));
+        assert_eq!(pop_route(&mut h), Some(Route::Home {}));
+        assert_eq!(pop_route(&mut h), None);
+
+        // Alternating tab switches stay bounded by MAX_MOBILE_HISTORY.
+        for i in 0..100 {
+            let r = if i % 2 == 0 {
+                Route::Home {}
+            } else {
+                Route::More {}
+            };
+            record_mobile_route(&mut h, r);
+        }
+        assert!(h.len() <= MAX_MOBILE_HISTORY);
     }
 }

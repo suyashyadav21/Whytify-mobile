@@ -39,11 +39,18 @@ pub fn RadioPage() -> Element {
     let mut tag = use_signal(String::new);
     let mut country = use_signal(String::new);
     let mut language = use_signal(String::new);
+    let search_guard = use_signal(crate::features::search::logic::RequestGuard::default);
 
     let mut run_search = move |n: String, tg: String, c: String, lang: String| {
+        let guard = search_guard.peek().clone();
+        let ticket = guard.advance();
         loading.set(true);
         spawn(async move {
-            match api::radio_search(n, tg, c, lang).await {
+            let res = api::radio_search(n, tg, c, lang).await;
+            if !guard.is_current(ticket) {
+                return;
+            }
+            match res {
                 Ok(list) => stations.set(list),
                 Err(e) => toast_error(e),
             }
@@ -103,13 +110,21 @@ pub fn RadioPage() -> Element {
                     }
                     Button {
                         variant: if tab() == "search" { ButtonVariant::Primary } else { ButtonVariant::Secondary },
-                        onclick: move |_| tab.set("search"),
+                        onclick: move |_| {
+                            let _ = search_guard.peek().advance();
+                            loading.set(false);
+                            tab.set("search");
+                        },
                         {t("radio.tab.search")}
                     }
                 }
                 Button {
                     variant: if tab() == "favorites" { ButtonVariant::Primary } else { ButtonVariant::Secondary },
-                    onclick: move |_| tab.set("favorites"),
+                    onclick: move |_| {
+                        let _ = search_guard.peek().advance();
+                        loading.set(false);
+                        tab.set("favorites");
+                    },
                     {t_args("radio.tab.favorites", &[("count", &favs.len().to_string())])}
                 }
             }
@@ -124,24 +139,28 @@ pub fn RadioPage() -> Element {
                     TextInput {
                         aria_label: t("radio.filter.name"),
                         placeholder: t("radio.filter.name"),
+                        search_policy: true,
                         value: name(),
                         oninput: move |v| name.set(v),
                     }
                     TextInput {
                         aria_label: t("radio.filter.tag"),
                         placeholder: t("radio.filter.tag"),
+                        search_policy: true,
                         value: tag(),
                         oninput: move |v| tag.set(v),
                     }
                     TextInput {
                         aria_label: t("radio.filter.country"),
                         placeholder: t("radio.filter.country"),
+                        search_policy: true,
                         value: country(),
                         oninput: move |v| country.set(v),
                     }
                     TextInput {
                         aria_label: t("radio.filter.language"),
                         placeholder: t("radio.filter.language"),
+                        search_policy: true,
                         value: language(),
                         oninput: move |v| language.set(v),
                     }

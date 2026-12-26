@@ -63,13 +63,22 @@ pub fn PodcastsPage() -> Element {
         });
     };
 
+    let search_guard = use_signal(crate::features::search::logic::RequestGuard::default);
     let mut do_search = move |q: String| {
+        let guard = search_guard.peek().clone();
+        let ticket = guard.advance();
         if q.trim().is_empty() {
+            searching.set(false);
+            search_results.set(Vec::new());
             return;
         }
         searching.set(true);
         spawn(async move {
-            match api::podcast_search(q).await {
+            let res = api::podcast_search(q).await;
+            if !guard.is_current(ticket) {
+                return;
+            }
+            match res {
                 Ok(list) => search_results.set(list),
                 Err(e) => toast_error(e.user_message()),
             }
@@ -239,6 +248,7 @@ pub fn PodcastsPage() -> Element {
                         TextInput {
                             aria_label: t("podcasts.search_placeholder"),
                             placeholder: t("podcasts.search_placeholder"),
+                            search_policy: true,
                             value: search_input(),
                             oninput: move |v| search_input.set(v),
                         }

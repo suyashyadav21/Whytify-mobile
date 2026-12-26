@@ -14,7 +14,7 @@ const TILE_HUES: [&str; 6] = ["bg-surface"; 6];
 
 fn go(term: &str) {
     super::page::request_search_commit(term);
-    navigator().push(Route::Search { q: term.to_owned() });
+    navigator().push(Route::search_route(term));
 }
 
 #[component]

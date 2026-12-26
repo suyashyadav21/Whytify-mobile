@@ -30,6 +30,7 @@ pub fn TextInput(
     #[props(into, default = "text".to_string())] kind: String,
     #[props(default)] disabled: bool,
     #[props(into, default)] id: Option<String>,
+    #[props(default)] search_policy: bool,
     #[props(default)] onsubmit: EventHandler<()>,
     #[props(default)] class: String,
 ) -> Element {
@@ -59,6 +60,10 @@ pub fn TextInput(
                     value: "{value}",
                     placeholder,
                     disabled,
+                    autocomplete: search_policy.then_some("off"),
+                    "autocorrect": search_policy.then_some("off"),
+                    "autocapitalize": search_policy.then_some("none"),
+                    spellcheck: search_policy.then_some("false"),
                     "aria-label": aria_label,
                     "aria-invalid": error.is_some().then_some("true"),
                     "aria-describedby": described,
@@ -97,8 +102,21 @@ pub fn SearchInput(
     let auto = use_hook(|| next_id("search"));
     let id = id.unwrap_or(auto);
     let clear_label = clear_label.unwrap_or_else(|| crate::i18n::t("common.clear"));
-    let has_value = !value.is_empty();
-    let submit_value = value.clone();
+    let mut draft = use_signal(|| value.clone());
+    let mut focused = use_signal(|| false);
+    let mut composing = use_signal(|| false);
+    let mut last_prop = use_signal(|| value.clone());
+    // Sync external value changes (e.g. history/suggestion click or clear) only when the user
+    // is not actively composing or editing a newer draft in this field (S01).
+    if *last_prop.peek() != value {
+        let prev = last_prop.peek().clone();
+        last_prop.set(value.clone());
+        let matches_prev_draft = *draft.peek() == prev;
+        if (!*focused.peek() && !*composing.peek()) || matches_prev_draft {
+            draft.set(value.clone());
+        }
+    }
+    let has_value = !draft.read().is_empty();
     rsx! {
         div { class: "relative {class}", role: "search",
             Icon { name: "search", size: 18, class: "pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" }
@@ -106,17 +124,38 @@ pub fn SearchInput(
                 id: "{id}",
                 r#type: "search",
                 autocomplete: "off",
+                "autocorrect": "off",
+                "autocapitalize": "none",
                 spellcheck: "false",
                 class: "{FIELD} ow-panel h-11 rounded-full border-line pl-11 pr-10 [&::-webkit-search-cancel-button]:hidden",
-                value: "{value}",
+                value: "{draft}",
                 placeholder,
                 "aria-label": "{aria_label}",
-                oninput: move |e| oninput.call(e.value()),
-                onfocus: move |_| onfocus.call(()),
+                oncompositionstart: move |_| composing.set(true),
+                oncompositionend: move |_| composing.set(false),
+                oninput: move |e| {
+                    let next = e.value();
+                    draft.set(next.clone());
+                    oninput.call(next);
+                },
+                onfocus: move |_| {
+                    focused.set(true);
+                    onfocus.call(());
+                },
+                onblur: move |_| {
+                    focused.set(false);
+                    composing.set(false);
+                },
                 onkeydown: move |e| match e.key() {
-                    Key::Enter => onsubmit.call(submit_value.clone()),
+                    Key::Enter => {
+                        if *composing.peek() {
+                            return;
+                        }
+                        onsubmit.call(draft.peek().clone());
+                    }
                     Key::Escape if has_value => {
                         e.stop_propagation();
+                        draft.set(String::new());
                         oninput.call(String::new());
                     }
                     _ => {}
@@ -127,7 +166,10 @@ pub fn SearchInput(
                     r#type: "button",
                     "aria-label": "{clear_label}",
                     class: "absolute right-0.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg",
-                    onclick: move |_| oninput.call(String::new()),
+                    onclick: move |_| {
+                        draft.set(String::new());
+                        oninput.call(String::new());
+                    },
                     Icon { name: "x", size: 16 }
                 }
             }
