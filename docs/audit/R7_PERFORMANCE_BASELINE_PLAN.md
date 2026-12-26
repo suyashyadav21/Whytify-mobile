@@ -252,4 +252,24 @@ Do **not** modify system settings without explicit approval; capture pre/post se
 - `L04` controller command scope / JNI failure hypothesis.
 - Bluetooth silence investigation (live `AudioFlinger` capture before FX reset).
 - `L02` / `L03` Phase 8 security, backup eligibility, and artwork redirect privacy alignment.
-- `S01` clear-button regression fix (`0372c63`) remains host-verified, awaiting next APK physical check (original typing duplication bug is user-verified fixed on R7.3J).
+- **Preserved open requirements** (`D04`, `D06`, `D07`, `F07`, `TH01`, `L04`, Bluetooth silence, `L02`/`L03`).
+
+---
+
+## 14. Phase 7.5B Completed Work & Phase 7.5C Handoff
+
+### User-Confirmed Physical Acceptance (R7.3K-Baseline)
+- **Search (`S01`): `10/10 PASS` (`Accepted`)** — exact typing (`Hello`, `Yellow`, `This`), immediate `X` clear, suggestions return, keyboard-open & pending-search clear, immediate re-typing, repeated clear, suggestion selection, caret & backspace.
+- **Playback session: `8/8 PASS`** — playback, 4-tab nav during playback, next/prev, artwork & dynamic accent updates, screen-off continuation & natural next-track transition, post-unlock button responsiveness. *(Extended reliability monitoring remains open; does not auto-close all playback/freeze findings.)*
+
+### B1–B5 Optimizations Implemented (Host-Verified)
+- **B1 (`a047c7c`, `eac1d1d`):** Removed `key: "{active.key()}"` from `MobileShell`'s `Outlet` wrapper and `key: "{current}"` from `Library`'s `TabPanel`; added bounded 1-slot `LAST_SEARCH_CACHE` (term + tab exact match, invalidated on empty/different query or tab, zero impact on `S01` `initial_value` ownership).
+- **B2 (`1552044`):** Deduplicated `loader::prefetch_tracks` with `PREFETCH_SEEN` (cap `128`, TTL `120 s`, keyed by `(quality, track_id)`).
+- **B3 (`9ef64d7`, `eac1d1d`):** Narrowed `MobileShell` `has_track` to `ctl::NOW_PLAYING.read().track_id.is_some()` (ignores queue reorders/adds); extracted `MiniPlayerProgress` (4 Hz `POSITION` isolated from `MiniPlayer`); extracted `NowPlayingSubtitle` (4 Hz radio `POSITION` isolated from `NowPlaying`); removed full `Queue` clone in `QueuePanel`.
+- **B4 (`a91848e`):** Decoupled `palette_net::Cache` JSON serialization & atomic temp+rename from `global_cache().lock()` using a coalesced single-flight background writer (`PALETTE_PERSIST_GEN` monotonic guard rejects stale writes). Host dev benchmark (`n=30`, `256` entries): median lock-hold dropped from **9,670 µs (`9.67 ms`) → 105.3 µs** (**91.8× faster**; p95 `263.0 µs`, max `309.4 µs`).
+- **B5 (`eac1d1d`):** Replaced layout-triggering `width` transitions in `MiniPlayerProgress` and `ProgressBar` with compositor-only `transform: scaleX(...)` (`origin-left`); removed duplicate `@keyframes ow-page-in` / `.ow-enter` in `tools/tailwind.css` (rebuilt `assets/main.css` in 536 ms) and nested `.ow-enter` in `Home`; replaced `document::eval` + `setTimeout(..., 0)` scroll hack with scoped ephemeral `dom::Update::TabScroll` (`rAF` stale-tab guarded, Kotlin allowlist synced & tested).
+
+### Phase 7.5C Safe Integration Points
+- **Immediate touch feedback:** Wire scoped `data-nav-pending` in `whytify-dom.js` (same `domEphemeralOps` pattern as `tab_scroll` / `set_input_value`) on `NavItem` `pointerdown`/`click`, reconciled cleanly against `aria-current="page"` while `use_route::<Route>()` remains the sole navigation authority.
+- **Unified motion tokens & loading system:** Upgrade tokens in `tools/tailwind.css` (`120–150 ms` nav accent, `100–180 ms` press/release, `150–220 ms` page entrance, `800 ms` circular loader, `150–200 ms` loading→content, `150–250 ms` artwork reveal; **retain `700 ms` Cover crossfade**), honoring reduced-motion, `data-no-motion`, and `data-low-power`.
+- **Blur cost profiling:** Glass `backdrop-filter` rules remain intact for 7.5D physical A/B comparison against the `R7.3K-Baseline` (`20.65%` jank / `p50=22 / p95=40 ms`).
