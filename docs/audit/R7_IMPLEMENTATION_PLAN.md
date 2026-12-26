@@ -152,6 +152,15 @@ For TH01 measure src/theme/mod.rs use_ambient_theme, src/backend/palette_net.rs 
 - Measure median and p95 (not averages or impressions alone): tap-to-first-visible-feedback, tap-to-selected-nav-state, tap-to-first-destination-frame, tap-to-content-ready, 60/90 Hz frame pacing, janky frames (<10% target), CPU/memory overhead.
 - Cover cold & cached navigation, slow network, rapid navigation, dynamic Cover accent on, animations on/off, low-power mode, and ordinary vs diagnostic Release comparison. Do not claim reference-equivalent motion without physical comparison.
 
+### G. Phase 7 source handoff notes (read-only inspection completed)
+- **Active navigation path:** `src/features/mobile.rs` (`MobileShell`, `BottomNavigation`, `NavigationRail`, `NavItem`, `Tab::route`, `MOBILE_ROUTE_HISTORY`).
+- **Two confirmed architectural bottlenecks to measure first:**
+  1. `src/features/mobile.rs:243` wraps `Outlet::<Route> {}` in `div { key: "{active.key()}", class: "ow-enter min-h-full", ... }`, tearing down and remounting the entire tab DOM subtree (scroll position, local state, cached rows) on every tab switch.
+  2. `NavItem` derives `ow-nav-active text-accent-text` solely from `use_route::<Route>()` after router commit and VirtualDom edit ACK rather than immediate touch intent.
+- **Theme / artwork pipeline notes (`TH01`):** `src/theme/mod.rs::use_ambient_theme` → `src/backend/palette_net.rs::palette_for` (`MAX_DOWNLOAD = 1.5 MB`, `palette.json` 256 entries, **synchronous `save()` inside `global_cache().lock()`**) → `src/backend/palette.rs::from_image_bytes` (64×64 median-cut on `spawn_blocking`) → `src/theme/script.rs::THEME_JS` (`new Image()` preload, 7 CSS custom properties, 700 ms `#ow-bd-a`/`#ow-bd-b` opacity crossfade, `data-flat` under reduced motion / low power). `WhytifyAudioBridge.kt::prefetchArtwork` runs its own single-thread HTTP cache (`ArrayBlockingQueue(8)`, 48 files, 512 KB cap; redirect/allowlist tracked under `L03`).
+- **Diagnostic vs ordinary Release:** Always compare ordinary Release against `lifecycle-diagnostics` Release during Phase 7.5 baseline measurement so `R7DIAG_ACK` / `console.log` overhead is separated from app rendering cost.
+- **Physical baseline procedure:** Capture `dumpsys gfxinfo com.suyashyadav21.whytify.poc framestats` across representative cold/cached Home → Search → Library → More switches on 60 Hz and 90 Hz, recording median and p95 latencies before making any animation/retention changes.
+
 ## 8 · Verify release privacy and compatibility — L01–L05, D07 and all regression gates
 
 **Dependency and objective.** After relevant fixes. Resolve policy choices and verify both artifacts before any release decision.
