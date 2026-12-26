@@ -111,7 +111,7 @@ For TH01 measure src/theme/mod.rs use_ambient_theme, src/backend/palette_net.rs 
 
 ## 7.5 · UI/UX, Motion Design, and Performance Optimization (proposed; separate from 40-finding audit inventory)
 
-**Status.** **7.5A, 7.5B & 7.5C complete** (see [R7_PERFORMANCE_BASELINE_PLAN.md](R7_PERFORMANCE_BASELINE_PLAN.md)); **7.5D** pending approval. Subphases: **7.5A** (Performance baseline & motion architecture audit), **7.5B** (Actual performance optimization — `a047c7c`–`eac1d1d`, closure `1e59390`), **7.5C** (Motion design & loading system — `09755c5`), **7.5D** (Application-wide polish & comparative physical acceptance). No 7.5D build or Phase 8 implementation authorized yet.
+**Status.** **7.5A, 7.5B & 7.5C closed** (`04df9ac`); **`R7.3L` optimized comparative diagnostic APK built & offline-verified** (awaiting install approval for **7.5D**). Subphases: **7.5A** (Audit), **7.5B** (Perf — `a047c7c`–`eac1d1d`, `1e59390`), **7.5C** (Motion & loading — `09755c5`, `04df9ac`), **7.5D** (Comparative physical acceptance & polish). No ADB install or Phase 8 implementation authorized yet.
 
 **Reference examples (user-supplied names; video files not accessible in workspace):**
 - Reference navigation/loading behavior: `WhatsApp Video 2026-12-26 at 08.48.06.mp4` (Spotify interaction quality reference — not copying Spotify branding or layout).
