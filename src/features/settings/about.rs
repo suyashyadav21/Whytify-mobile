@@ -151,14 +151,16 @@ pub fn About() -> Element {
                 span { class: "text-sm text-muted", "{tagline}" }
             }
             Row { label: t("settings.about.source"), help: REPO_URL,
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    icon: "external-link",
-                    onclick: move |_| {
-                        #[cfg(not(target_os = "android"))]
-                        let _ = open::that(REPO_URL);
-                    },
-                    {t("settings.about.open_repo")}
+                if !cfg!(target_os = "android") {
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        icon: "external-link",
+                        onclick: move |_| {
+                            #[cfg(not(target_os = "android"))]
+                            let _ = open::that(REPO_URL);
+                        },
+                        {t("settings.about.open_repo")}
+                    }
                 }
             }
             if !cfg!(target_os = "android") {

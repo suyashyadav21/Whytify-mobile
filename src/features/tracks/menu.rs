@@ -116,7 +116,9 @@ pub fn TrackMenuItems(
                 MenuItem { icon: "download", label: t("downloads.menu.downloading"), disabled: true, onselect: move |_| {} }
             },
             Some(DlState::Done) => rsx! {
-                MenuItem { icon: "folder-open", label: t("downloads.menu.export"), onselect: move |_| downloads::export(vec![export_id.clone()]) }
+                if !cfg!(target_os = "android") {
+                    MenuItem { icon: "folder-open", label: t("downloads.menu.export"), onselect: move |_| downloads::export(vec![export_id.clone()]) }
+                }
                 MenuItem { icon: "trash-2", label: t("downloads.menu.delete"), onselect: move |_| downloads::delete(&dl_id) }
             },
             None => rsx! {},

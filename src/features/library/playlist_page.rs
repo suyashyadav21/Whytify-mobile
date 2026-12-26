@@ -151,10 +151,12 @@ fn PlaylistView(playlist: crate::model::Playlist) -> Element {
                             label: t("common.rename"),
                             onselect: move |()| after_menu_closes(move || start_edit.set(true)),
                         }
-                        MenuItem {
-                            icon: "image",
-                            label: t("playlist.cover.change"),
-                            onselect: move |()| change_cover(cover_id.clone()),
+                        if !cfg!(target_os = "android") {
+                            MenuItem {
+                                icon: "image",
+                                label: t("playlist.cover.change"),
+                                onselect: move |()| change_cover(cover_id.clone()),
+                            }
                         }
                         if has_cover {
                             MenuItem {
@@ -225,19 +227,21 @@ fn PlaylistView(playlist: crate::model::Playlist) -> Element {
                                 }
                             }
                         }
-                        MenuSeparator {}
-                        MenuItem {
-                            icon: "download",
-                            label: t("playlist.export.m3u8"),
-                            title: t("playlist.export.m3u8.note"),
-                            disabled: empty,
-                            onselect: move |()| export_playlist(export_m3u8_pl.clone(), ExportFormat::M3u8),
-                        }
-                        MenuItem {
-                            icon: "download",
-                            label: t("playlist.export.csv"),
-                            disabled: empty,
-                            onselect: move |()| export_playlist(export_csv_pl.clone(), ExportFormat::Csv),
+                        if !cfg!(target_os = "android") {
+                            MenuSeparator {}
+                            MenuItem {
+                                icon: "download",
+                                label: t("playlist.export.m3u8"),
+                                title: t("playlist.export.m3u8.note"),
+                                disabled: empty,
+                                onselect: move |()| export_playlist(export_m3u8_pl.clone(), ExportFormat::M3u8),
+                            }
+                            MenuItem {
+                                icon: "download",
+                                label: t("playlist.export.csv"),
+                                disabled: empty,
+                                onselect: move |()| export_playlist(export_csv_pl.clone(), ExportFormat::Csv),
+                            }
                         }
                         MenuSeparator {}
                         MenuItem {

@@ -116,12 +116,14 @@ pub fn Privacy() -> Element {
         p { class: "mt-3 text-sm text-muted", {t("settings.privacy.more")} }
         h3 { class: "mb-2 mt-6 text-base font-semibold text-fg", {t("settings.privacy.data_title")} }
         Card {
-            Row { label: t("settings.privacy.show_data"), help: t("settings.privacy.show_data.help"),
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    icon: "folder-open",
-                    onclick: move |_| open_data_folder(),
-                    {t("settings.privacy.show_data.button")}
+            if !cfg!(target_os = "android") {
+                Row { label: t("settings.privacy.show_data"), help: t("settings.privacy.show_data.help"),
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        icon: "folder-open",
+                        onclick: move |_| open_data_folder(),
+                        {t("settings.privacy.show_data.button")}
+                    }
                 }
             }
             Row { label: t("settings.privacy.wipe"), help: t("settings.privacy.wipe.help"),

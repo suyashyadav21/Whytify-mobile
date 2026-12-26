@@ -96,6 +96,10 @@ pub fn WatchedFoldersCard() -> Element {
     let mut folder_rev = use_signal(|| 0u64);
 
     use_effect(move || {
+        // U01: Desktop watched-folder scanning does not exist on Android; avoid idle 250ms polling.
+        if cfg!(target_os = "android") {
+            return;
+        }
         spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_millis(250)).await;
@@ -140,8 +144,13 @@ pub fn WatchedFoldersCard() -> Element {
         None => t("watched.never_scanned"),
     };
 
+    if cfg!(target_os = "android") && missing_count == 0 {
+        return rsx! {};
+    }
+
     rsx! {
         Card {
+            if !cfg!(target_os = "android") {
             Row {
                 label: t("watched.title"),
                 help: Some(t("watched.hint")),
@@ -242,6 +251,7 @@ pub fn WatchedFoldersCard() -> Element {
                     }
                 }
             }
+            }
 
             if missing_count > 0 {
                 Row {
@@ -257,6 +267,7 @@ pub fn WatchedFoldersCard() -> Element {
                     }
                 }
             }
+            if !cfg!(target_os = "android") {
             Row {
                 label: t("tag_editor.backup_setting_label"),
                 help: Some(t("tag_editor.backup_setting_help")),
@@ -267,6 +278,7 @@ pub fn WatchedFoldersCard() -> Element {
                             .update(|s| s.apply(SettingsChange::TagEditorBackup(v)));
                     },
                 }
+            }
             }
         }
 

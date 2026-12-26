@@ -45,11 +45,13 @@ pub fn Storage() -> Element {
                 {usage}
             }
             Row { label: t("settings.storage.folder"), help: t("settings.storage.folder.help"),
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    icon: "folder-open",
-                    onclick: move |_| api::open_cache_folder(),
-                    {t("settings.storage.open_folder")}
+                if !cfg!(target_os = "android") {
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        icon: "folder-open",
+                        onclick: move |_| api::open_cache_folder(),
+                        {t("settings.storage.open_folder")}
+                    }
                 }
                 Button {
                     variant: ButtonVariant::Danger,

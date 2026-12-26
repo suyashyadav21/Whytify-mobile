@@ -32,7 +32,9 @@ pub fn DownloadsTab() -> Element {
             div { class: "mb-5 flex flex-wrap items-center gap-3",
                 GradientPlayButton { size: PlaySize::Md, label: t("common.play"), onclick: move |_| play_all(&a) }
                 Button { variant: ButtonVariant::Secondary, icon: "shuffle", onclick: move |_| shuffle_all(&b), {t("common.shuffle")} }
-                Button { variant: ButtonVariant::Secondary, icon: "folder-open", onclick: move |_| downloads::export(ids.clone()), {t("downloads.export_all")} }
+                if !cfg!(target_os = "android") {
+                    Button { variant: ButtonVariant::Secondary, icon: "folder-open", onclick: move |_| downloads::export(ids.clone()), {t("downloads.export_all")} }
+                }
                 span { class: "ml-2 text-sm font-medium text-muted",
                     {t_args("downloads.summary", &[("songs", &t_count("common.songs", tracks.len())), ("size", &total)])}
                 }
