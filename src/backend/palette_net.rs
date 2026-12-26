@@ -364,6 +364,9 @@ mod tests {
         assert!(write_snapshot_if_newer(&sp, sgen, &sfile));
         // An older generation must never overwrite a newer committed snapshot.
         assert!(!write_snapshot_if_newer(&sp, sgen - 1, &sfile));
+        // Reopening loads the committed snapshot cleanly with all bounded entries intact.
+        let reopened = Cache::open(path.clone());
+        assert_eq!(reopened.file.entries.len(), CACHE_ENTRIES);
         assert!(path.is_file());
         let _ = std::fs::remove_dir_all(&tmp);
     }

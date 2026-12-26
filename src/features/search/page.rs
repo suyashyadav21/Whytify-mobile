@@ -23,11 +23,13 @@ static SUBMITTED_QUERY: GlobalSignal<String> = Signal::global(String::new);
 
 /// Bounded 1-slot search cache (B1) so switching away from Search and returning shows the
 /// matching completed results immediately without refetching or flashing `Loading`.
+/// Keyed by `(term, tab, lang)` so language/region changes never serve stale results.
 /// Never touches `SearchInput` DOM ownership (`S01`).
 #[derive(Clone)]
 struct CachedSearch {
     term: String,
     tab: Tab,
+    lang: crate::i18n::Lang,
     results: Arc<crate::model::SearchResults>,
 }
 
@@ -37,9 +39,10 @@ fn cached_search_for(
     cache: Option<&CachedSearch>,
     term: &str,
     tab: Tab,
+    lang: crate::i18n::Lang,
 ) -> Option<Arc<crate::model::SearchResults>> {
     cache
-        .filter(|c| !term.is_empty() && c.term == term && c.tab == tab)
+        .filter(|c| !term.is_empty() && c.term == term && c.tab == tab && c.lang == lang)
         .map(|c| c.results.clone())
 }
 
@@ -50,12 +53,13 @@ pub(super) fn request_search_commit(query: &str) {
 /// Runs the debounced, cancellable search; returns the phase the page should show.
 fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
     let term = normalize_query(&q);
+    let lang = crate::i18n::language();
     let link = youtube_video_id(&term).is_some();
     let mut phase = use_signal(|| {
         if term.is_empty() {
             Phase::Idle
         } else if let Some(cached) =
-            cached_search_for(LAST_SEARCH_CACHE.peek().as_ref(), &term, tab)
+            cached_search_for(LAST_SEARCH_CACHE.peek().as_ref(), &term, tab, lang)
         {
             Phase::Done(cached)
         } else {
@@ -64,7 +68,7 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
     });
     let guard = use_hook(RequestGuard::default);
     let mut task = use_signal(|| None::<Task>);
-    use_effect(use_reactive!(|term, tab, nonce, link| {
+    use_effect(use_reactive!(|term, tab, lang, nonce, link| {
         let ticket = guard.advance();
         if let Some(old) = task.write().take() {
             old.cancel();
@@ -75,7 +79,9 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
             return;
         }
         if nonce == 0 {
-            if let Some(cached) = cached_search_for(LAST_SEARCH_CACHE.peek().as_ref(), &term, tab) {
+            if let Some(cached) =
+                cached_search_for(LAST_SEARCH_CACHE.peek().as_ref(), &term, tab, lang)
+            {
                 phase.set(Phase::Done(cached));
                 return;
             }
@@ -101,6 +107,7 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
                     *LAST_SEARCH_CACHE.write() = Some(CachedSearch {
                         term: term.clone(),
                         tab,
+                        lang,
                         results: arc.clone(),
                     });
                     phase.set(Phase::Done(arc));
@@ -235,10 +242,12 @@ pub fn Search(q: String) -> Element {
                     on_change: move |v: String| picked.set(Tab::parse(&v)),
                 }
                 TabPanel { value: tab().value(), group: GROUP, focusable: false,
-                    SearchResultsView {
-                        tab: tab(),
-                        phase: phase(),
-                        on_retry: move |_| nonce += 1,
+                    crate::ui::LoadingReveal {
+                        SearchResultsView {
+                            tab: tab(),
+                            phase: phase(),
+                            on_retry: move |_| nonce += 1,
+                        }
                     }
                 }
                 }
@@ -252,15 +261,19 @@ mod b1_tests {
     use super::*;
 
     #[test]
-    fn b1_search_cache_matches_exact_term_and_tab_only() {
+    fn b1_search_cache_matches_exact_term_tab_and_language() {
+        let en = crate::i18n::Lang::En;
+        let tr = crate::i18n::Lang::Tr;
         let entry = CachedSearch {
             term: "hello".into(),
             tab: Tab::Songs,
+            lang: en,
             results: Arc::new(crate::model::SearchResults::default()),
         };
-        assert!(cached_search_for(Some(&entry), "hello", Tab::Songs).is_some());
-        assert!(cached_search_for(Some(&entry), "hello", Tab::Albums).is_none());
-        assert!(cached_search_for(Some(&entry), "yellow", Tab::Songs).is_none());
-        assert!(cached_search_for(Some(&entry), "", Tab::Songs).is_none());
+        assert!(cached_search_for(Some(&entry), "hello", Tab::Songs, en).is_some());
+        assert!(cached_search_for(Some(&entry), "hello", Tab::Songs, tr).is_none());
+        assert!(cached_search_for(Some(&entry), "hello", Tab::Albums, en).is_none());
+        assert!(cached_search_for(Some(&entry), "yellow", Tab::Songs, en).is_none());
+        assert!(cached_search_for(Some(&entry), "", Tab::Songs, en).is_none());
     }
 }
