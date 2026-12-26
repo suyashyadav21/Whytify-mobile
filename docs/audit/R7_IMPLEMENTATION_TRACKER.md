@@ -15,7 +15,7 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (Phase 5 complete; host-verified; R7.3J APK build awaiting approval)
+## Summary counts (R7.3J consolidated diagnostic APK built & offline-verified; installation awaiting approval)
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
@@ -24,6 +24,11 @@ Severity and confidence classifications preserve the audited baseline unless new
   - `Implemented — host verified`: **5** (`L01`, `L05`, `D01`, `D03`, `P08`)
   - `Pending`: **13** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
   - `Hypothesis — unresolved`: **3** (`F07`, `TH01`, `L04`)
+
+> **R7.3J closure & APK (`target/r7-evidence/r7-3j-consolidated-apk/app-release-dev-signed.apk`, commit `5304cf4`):**
+> - Closed `S01` actual DOM input ownership: `SearchInput` now uses `initial_value` (never reactive `value:`) so VirtualDom diffs cannot emit `setAttributeInner("value", ...)` during typing/IME; added scoped `dom::Update::SetInputValue` (`whytify-dom.js` `case 'set_input_value'`) for Clear/Escape/external changes only. Reproduced and fixed in `scripts/test-dom.cjs` (`13/13` JS PASS).
+> - Closed `U02` route skip guard (`SKIP_NEXT_ROUTE_TARGET: Option<Route>` checks `same_mobile_page`) and `P05` native failure observability (`audio_param_err` warning in `WhytifyAudioBridge.kt`).
+> - Built under Temurin JDK 17 with Release lint PASS (no exclusions), 8m 53s total (1m 8s Gradle). Size: **20,172,716 bytes**, SHA-256 `BBAE24617682DB34158D4B9BFD1BA7114729AB2D71467BE3F6ABB8C1DD82CFA2`, cert `2edeaecb1371f5698716765b7a162b1971156526ac8ea47dffab8a67b20feb6a`, `zipalign -c 4` PASS, `R4SafGrantRevocationReceiver` absent. R7.3I APK preserved untouched. Install/ADB/Phase 6 await explicit approval.
 
 > **R7.3I closure & APK (`target/r7-evidence/r7-3i-consolidated-apk/app-release-dev-signed.apk`):**
 > - Added independent lazy-parked `AckTimer` (`dx-edit-timeout`) in `edits.rs` for 5 s foreground ACK timeout and stalled `Recovering` reload deadline (works with `lifecycle-diagnostics` disabled).
