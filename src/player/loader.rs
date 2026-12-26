@@ -363,12 +363,71 @@ pub(super) fn prefetch_next() {
     }
 }
 
+/// Bounded deduplication cache for speculative `prefetch_tracks` requests (B2).
+const MAX_PREFETCH_SEEN: usize = 128;
+const PREFETCH_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+static PREFETCH_SEEN: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<(String, String), std::time::Instant>>,
+> = std::sync::OnceLock::new();
+
+fn select_prefetch_ids(
+    cache: &mut std::collections::HashMap<(String, String), std::time::Instant>,
+    ids: Vec<String>,
+    quality: &str,
+    now: std::time::Instant,
+    ttl: std::time::Duration,
+    cap: usize,
+) -> Vec<String> {
+    cache.retain(|_, at| now.saturating_duration_since(*at) < ttl);
+    let mut fresh = Vec::new();
+    for id in ids {
+        let key = (quality.to_owned(), id.clone());
+        if cache.contains_key(&key) {
+            continue;
+        }
+        while cache.len() >= cap.max(1) {
+            let oldest = cache
+                .iter()
+                .min_by_key(|(_, at)| *at)
+                .map(|(k, _)| k.clone());
+            match oldest {
+                Some(k) => {
+                    cache.remove(&k);
+                }
+                None => break,
+            }
+        }
+        cache.insert(key, now);
+        fresh.push(id);
+    }
+    fresh
+}
+
 /// Look up stream addresses for songs the user is likely to play next (Home "continue" and the
 /// first cards). Only the address is fetched, never audio; at most [`PREFETCH_HOME`] songs.
+/// Deduplicated across Home remounts within [`PREFETCH_TTL`] (B2).
 pub fn prefetch_tracks(tracks: &[Track]) {
     let ids = online_ids(tracks.iter(), PREFETCH_HOME);
-    if !ids.is_empty() {
-        api::prefetch(&ids, store::settings().get().quality());
+    if ids.is_empty() {
+        return;
+    }
+    let quality = store::settings().get().quality();
+    let quality_key = format!("{quality:?}");
+    let fresh = {
+        let lock =
+            PREFETCH_SEEN.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+        let mut cache = lock.lock().unwrap_or_else(|e| e.into_inner());
+        select_prefetch_ids(
+            &mut cache,
+            ids,
+            &quality_key,
+            std::time::Instant::now(),
+            PREFETCH_TTL,
+            MAX_PREFETCH_SEEN,
+        )
+    };
+    if !fresh.is_empty() {
+        api::prefetch(&fresh, quality);
     }
 }
 
@@ -409,6 +468,48 @@ mod tests {
             vec!["aaaaaaaaaaa".to_owned(), "bbbbbbbbbbb".to_owned()]
         );
         assert!(online_ids(tracks[..1].iter(), 3).is_empty());
+    }
+
+    #[test]
+    fn b2_prefetch_deduplicates_respects_quality_ttl_and_capacity() {
+        let mut cache = std::collections::HashMap::new();
+        let t0 = std::time::Instant::now();
+        let ttl = std::time::Duration::from_secs(60);
+
+        let first =
+            select_prefetch_ids(&mut cache, vec!["a".into(), "b".into()], "high", t0, ttl, 2);
+        assert_eq!(first, vec!["a", "b"]);
+        // Immediate remount skips identical requests.
+        let dup = select_prefetch_ids(
+            &mut cache,
+            vec!["a".into(), "b".into()],
+            "high",
+            t0 + std::time::Duration::from_secs(1),
+            ttl,
+            2,
+        );
+        assert!(dup.is_empty());
+        // Quality change is not suppressed (and evicts oldest to stay bounded at cap=2).
+        let qual = select_prefetch_ids(
+            &mut cache,
+            vec!["a".into()],
+            "economy",
+            t0 + std::time::Duration::from_secs(2),
+            ttl,
+            2,
+        );
+        assert_eq!(qual, vec!["a"]);
+        assert_eq!(cache.len(), 2);
+        // After TTL expires, retry is allowed.
+        let after_ttl = select_prefetch_ids(
+            &mut cache,
+            vec!["a".into()],
+            "high",
+            t0 + std::time::Duration::from_secs(65),
+            ttl,
+            2,
+        );
+        assert_eq!(after_ttl, vec!["a"]);
     }
 
     #[test]
