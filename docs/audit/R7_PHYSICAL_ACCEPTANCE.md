@@ -81,3 +81,10 @@ One record per build and scenario with fixture class, prerequisites, run count, 
 - **Phase 4 playback & audio:** Verify disconnect recovery after prepared transition (`P01`), staged music vs podcast (`P02`), cancel during resolve / task removal (`P03`), restored opposite `stop_on_task_removed` (`P04`), null-controller audio param replay & live AudioFlinger capture before FX reset on Bluetooth silence (`P05`), `isPlaying` suppression readiness (`P06`), and long background session (`P07`).
 - **Phase 3 backup & persistence (synthetic fixtures only — no personal restore):** Verify picker cancellation, non-config destroy, export write/close failure vs success, and restore transaction safety.
 - **Monitoring:** Continue natural-use monitoring of the historical UI freeze (protected `Service.dump()` if frozen) and preliminary bottom navigation responsiveness observations (`PERF-01` baseline deferred to proposed Phase 7.5).
+
+## 8 · Phase 6 library & storage acceptance addendum
+
+- **Safe non-destructive checks:** Verify existing playlists, likes, history, and local tracks display cleanly; verify `S01` clear button (`X`) empties visible DOM input immediately across focus/open-keyboard/active-search/composition flows on the next diagnostic APK.
+- **Synthetic fixture tests:** Same-length list reorder clears bulk selection (`U03`); duplicate merge undo preserves intervening likes/queue (`D05`); read-only/failed library save keeps Add-to-Playlist dialog open and avoids false success toast (`D06`); `android-uris.json` uses atomic write+sync (`D07`).
+- **Device-state-change tests (explicit permission required):** Real SAF grant acquisition/revocation, missing-media reauthorization without duplicates, and API 26–37 permission policy verification (`D07`).
+- **Destructive tests (explicit approval required; synthetic profile only):** Data reset refusal leaves stores usable, accepted wipe removes `android-uris.json` and known app-owned files while keeping foreign files untouched (`D04`). Never run wipe or grant revocation against personal data.

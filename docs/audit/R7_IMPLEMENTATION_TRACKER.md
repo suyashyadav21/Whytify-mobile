@@ -15,14 +15,14 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (R7.3J consolidated diagnostic APK built & offline-verified; installation awaiting approval)
+## Summary counts (Phase 6 complete; host-verified; Phase 7 awaiting approval)
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
 - Current statuses:
-  - `Implemented — device verification pending`: **19** (`F01`, `F02`, `F03`, `F04`, `F05`, `F06`, `F08`, `D02`, `D08`, `P01`, `P02`, `P03`, `P04`, `P05`, `P06`, `P07`, `S01`, `S02`, `U02`)
-  - `Implemented — host verified`: **5** (`L01`, `L05`, `D01`, `D03`, `P08`)
-  - `Pending`: **13** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
+  - `Implemented — device verification pending`: **21** (`F01`, `F02`, `F03`, `F04`, `F05`, `F06`, `F08`, `D02`, `D04`, `D07`, `D08`, `P01`, `P02`, `P03`, `P04`, `P05`, `P06`, `P07`, `S01`, `S02`, `U02`)
+  - `Implemented — host verified`: **8** (`L01`, `L05`, `D01`, `D03`, `D05`, `D06`, `P08`, `U03`)
+  - `Pending`: **8** (`N01`, `N02`, `N03`, `U01`, `U04`, `U05`, `L02`, `L03` Phase 8)
   - `Hypothesis — unresolved`: **3** (`F07`, `TH01`, `L04`)
 
 > **R7.3J closure & APK (`target/r7-evidence/r7-3j-consolidated-apk/app-release-dev-signed.apk`, commit `5304cf4`):**
@@ -65,11 +65,11 @@ Severity and confidence classifications preserve the audited baseline unless new
 | P05 | Output parameters lost or ignored | P1 | Confirmed | 4c | Implemented — device verification pending | Cached `pendingSpeed`, `pendingPitch`, and `pendingVolume` in `WhytifyAudioBridge.kt` (finite-clamped) and replayed them on `ensureController` attach. Bluetooth silence remains open/unconfirmed pending live AudioFlinger capture. |
 | P07 | Unbounded queued effects | P1 | Confirmed | 4d | Implemented — device verification pending | Skipped `UiEffect::RefreshFxOverlay` on Android (desktop-only overlay) and coalesced via `fx_overlay_pending: Arc<AtomicBool>` elsewhere (`src/player/runtime.rs`). Verified via `p07_one_hour_of_ticks_never_accumulates_unbounded_overlay_effects`. |
 | D03 | Podcast store omitted from shutdown and health | P1 | Confirmed | 3 | Implemented — host verified | Included `PODCASTS` in `store::health()`, `flush_all()`, `flush_all_checked()`, `flush_all_locked()`, and `halt_all()` (`src/store/mod.rs`). Verified consistent snapshot + post-restore save via `d03_podcasts_restore_preserves_subscriptions_progress_and_subsequent_saves`. |
-| D04 | Premature and incomplete wipe | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
-| D05 | Undo overwrites unrelated changes | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
-| D06 | Failed saves reported as successful | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
-| D07 | Unreliable grants and URI durability | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
-| U03 | Selection retargeted on reorder | P1 | Confirmed | 6 | Pending | Awaiting Phase 6. |
+| D04 | Premature and incomplete wipe | P1 | Confirmed | 6 | Implemented — device verification pending | Validated `datadir::check_wipe_target(&target)` BEFORE calling `quiesce()` in `src/features/settings/privacy.rs::WipeDialog` so refusal leaves stores usable. Added `"android-uris.json"` to `OWN_FILES` in `src/store/datadir.rs` (`wipe.rs` test now asserts 21 deleted files). Destructive wipe check requires explicit approval on synthetic profile only. |
+| D05 | Undo overwrites unrelated changes | P1 | Confirmed | 6 | Implemented — host verified | Checked `write_pre_merge_backup` error before applying merge in `src/features/library/duplicates.rs`; added `try_undo_merge(current, before, after)` so Undo refuses and preserves newer intervening likes/queue/playlist edits instead of clobbering them. Verified via `d05_undo_rejects_intervening_edits_and_preserves_newer_state`. |
+| D06 | Failed saves reported as successful | P1 | Confirmed | 6 | Implemented — host verified | Added `try_update_library(f) -> bool` in `src/features/tracks/state.rs` (keeping `update_library` returning `()`). Gated `toast_success` and dialog dismissal in `playlist_dialog.rs` (`add_tracks_to`, `create_playlist_with`, `AddToPlaylistDialog`), `album/page.rs`, `duplicates.rs`, and `backup.rs` (pre-merge restore). |
+| D07 | Unreliable grants and URI durability | P1 | Confirmed | 6 | Implemented — device verification pending | Added `try_register_android_uris` in `src/player/loader.rs` using `store::persist::write_atomic` (temp + `sync_all` + rename) before updating the in-memory `ANDROID_URIS` map. Existing `READ_MEDIA_AUDIO` / SAF policy reconciliation deferred to Phase 8 owner decision. |
+| U03 | Selection retargeted on reorder | P1 | Confirmed | 6 | Implemented — host verified | Replaced length-only selection reset in `src/features/tracks/list.rs` with `selection_signature(&tracks)` hashing ordered `(idx, track.id)` so same-length reorders or replacements clear selections instead of retargeting bulk actions. Verified via `u03_tests::selection_signature_changes_on_same_length_reorder_and_replacement`. |
 | N01 | Conditional 304 rejected | P1 | Confirmed | 7 | Pending | Awaiting Phase 7. |
 | N02 | Late refresh restores subscription | P1 | Confirmed | 7 | Pending | Awaiting Phase 7. |
 | L01 | Six vendor hashes differ | P1 | Confirmed | 0 | Implemented — host verified | All 6 files reviewed against Git history and upstream `.crate`; `webview.rs` and `protocol.rs` detached `gen == 0` guard fixed; reviewed patches and `sources.json` reconciled; `verify-native-host.py` passes. |
