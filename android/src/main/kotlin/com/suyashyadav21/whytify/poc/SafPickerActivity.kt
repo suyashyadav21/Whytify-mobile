@@ -193,16 +193,19 @@ class SafPickerActivity : Activity() {
                     if (uri == null) {
                         report(emptyList(), complete = true)
                     } else {
-                        persistGrant(uri, data.flags)
-                        LocalLibraryScanner.rememberTree(this, uri)
+                        val persisted = persistGrant(uri, data.flags)
+                        if (persisted) {
+                            LocalLibraryScanner.rememberTree(this, uri)
+                        }
                         LocalLibraryScanner.scanSelectedTree(applicationContext, requestId, uri)
                     }
                 }
                 ACTION_FILES -> {
                     val uris = selectedUris(data)
                     uris.forEach { uri ->
-                        persistGrant(uri, data.flags)
-                        LocalLibraryScanner.rememberFile(this, uri)
+                        if (persistGrant(uri, data.flags)) {
+                            LocalLibraryScanner.rememberFile(this, uri)
+                        }
                     }
                     LocalLibraryScanner.scanSelectedFiles(applicationContext, requestId, uris)
                 }
@@ -231,15 +234,17 @@ class SafPickerActivity : Activity() {
         return values.toList()
     }
 
-    private fun persistGrant(uri: Uri, returnedFlags: Int) {
+    private fun persistGrant(uri: Uri, returnedFlags: Int): Boolean {
         val flags = returnedFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION
         if (flags == 0) {
-            return
+            return false
         }
-        try {
+        return try {
             contentResolver.takePersistableUriPermission(uri, flags)
+            true
         } catch (_: SecurityException) {
-            // Keep the current selection usable; refresh will report the lost grant if it was not persisted.
+            // Keep the current session usable without recording a non-durable source reference.
+            false
         }
     }
 

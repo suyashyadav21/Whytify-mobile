@@ -176,10 +176,13 @@ pub fn TrackList(
     // U03: Any change in ordered track identities (including same-length reorder or replacement)
     // invalidates row indices so bulk actions can never retarget a different item.
     let list_sig = selection_signature(&tracks);
+    let mut selected_sig = use_signal(|| list_sig);
     use_effect(use_reactive!(|list_sig| {
-        let _ = list_sig;
-        if !selected.peek().is_empty() {
-            selected.write().clear();
+        if *selected_sig.peek() != list_sig {
+            selected_sig.set(list_sig);
+            if !selected.peek().is_empty() {
+                selected.write().clear();
+            }
         }
     }));
     let mut drag_from = use_signal(|| None::<usize>);
@@ -289,11 +292,15 @@ pub fn TrackList(
         ""
     };
     let rows_pad = if framed { "p-2" } else { "" };
-    let picked: Vec<Track> = selected
-        .read()
-        .iter()
-        .filter_map(|&i| tracks.get(i).cloned())
-        .collect();
+    let picked: Vec<Track> = if *selected_sig.read() == list_sig {
+        selected
+            .read()
+            .iter()
+            .filter_map(|&i| tracks.get(i).cloned())
+            .collect()
+    } else {
+        Vec::new()
+    };
     let (queue_set, playlist_set, download_set) = (picked.clone(), picked.clone(), picked.clone());
     rsx! {
         if toolbar_leading.is_some() || (sortable && len > 1) {
@@ -328,17 +335,43 @@ pub fn TrackList(
                     }
                 },
                 on_all: move |_| {
-                    let next = if selected.peek().len() == len { BTreeSet::new() } else { (0..len).collect() };
+                    let next = if *selected_sig.peek() == list_sig && selected.peek().len() == len {
+                        BTreeSet::new()
+                    } else {
+                        (0..len).collect()
+                    };
+                    selected_sig.set(list_sig);
                     selected.set(next);
                 },
                 on_queue: move |_| {
+                    if *selected_sig.peek() != list_sig || queue_set.is_empty() {
+                        selected.write().clear();
+                        return;
+                    }
                     controller::add_last(&queue_set);
                     toast(crate::features::listen::queued_text("track.toast.last"));
                 },
-                on_playlist: move |_| dialog.set(Some(playlist_set.clone())),
-                on_download: move |_| crate::features::downloads::enqueue(&download_set),
+                on_playlist: move |_| {
+                    if *selected_sig.peek() != list_sig || playlist_set.is_empty() {
+                        selected.write().clear();
+                        return;
+                    }
+                    dialog.set(Some(playlist_set.clone()));
+                },
+                on_download: move |_| {
+                    if *selected_sig.peek() != list_sig || download_set.is_empty() {
+                        selected.write().clear();
+                        return;
+                    }
+                    crate::features::downloads::enqueue(&download_set);
+                },
                 on_remove: move |_| {
                     if let Some(cb) = remove_stored {
+                        if *selected_sig.peek() != list_sig {
+                            selected.write().clear();
+                            selecting.set(false);
+                            return;
+                        }
                         // Highest stored index first, so earlier removals do not shift later ones.
                         let mut stored: Vec<usize> =
                             selected.peek().iter().filter_map(|&i| stored_of.get(i).copied()).collect();
@@ -409,8 +442,12 @@ pub fn TrackList(
                                 on_play,
                                 on_double,
                                 selecting: selecting(),
-                                selected: selected.read().contains(&i),
+                                selected: *selected_sig.read() == list_sig && selected.read().contains(&i),
                                 on_select: move |i: usize| {
+                                    if *selected_sig.peek() != list_sig {
+                                        selected_sig.set(list_sig);
+                                        selected.write().clear();
+                                    }
                                     let mut set = selected.write();
                                     if !set.remove(&i) {
                                         set.insert(i);

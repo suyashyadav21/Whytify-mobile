@@ -1096,7 +1096,18 @@ impl PlaybackActor {
             }
         }
         #[cfg(target_os = "android")]
-        super::register_android_uris(&accumulated.uris);
+        let uri_error = if accumulated.uris.is_empty() {
+            None
+        } else {
+            super::try_register_android_uris(&accumulated.uris)
+                .err()
+                .map(|_| {
+                    eprintln!("D07: android-uris.json persist failed");
+                    "uri_persist_failed".to_owned()
+                })
+        };
+        #[cfg(not(target_os = "android"))]
+        let uri_error: Option<String> = None;
         #[cfg(all(target_os = "android", debug_assertions))]
         eprintln!(
             "R4Scan actor_emit request={request_id} tracks={} thread={:?}",
@@ -1112,7 +1123,7 @@ impl PlaybackActor {
             reconcile_groups: batch.reconcile_groups,
             complete: true,
             permission_denied: batch.permission_denied,
-            error: batch.error,
+            error: batch.error.or(uri_error),
         });
     }
 
