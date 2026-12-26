@@ -12,7 +12,7 @@ use super::rows::{Card, Row};
 use crate::features::library::duplicates::{
     list_pre_merge_backups, load_pre_merge_backup, PreMergeBackup,
 };
-use crate::features::tracks::state::{notify_library_changed, update_library};
+use crate::features::tracks::state::{notify_library_changed, try_update_library};
 use crate::i18n::{t, t_args};
 use crate::player::controller as ctl;
 use crate::store::backup::{self, BackupData, BackupError, ImportMode};
@@ -679,11 +679,12 @@ pub fn BackupCard() -> Element {
                                     match load_pre_merge_backup(&b.path) {
                                         Ok(restored) => {
                                             let queue = store::library().get().last_queue.clone();
-                                            update_library(|_| Library {
+                                            if try_update_library(|_| Library {
                                                 last_queue: queue.clone(),
                                                 ..restored.clone()
-                                            });
-                                            toast_success(t_args("backup.pre_merge.restored", &[("date", &date_confirm)]));
+                                            }) {
+                                                toast_success(t_args("backup.pre_merge.restored", &[("date", &date_confirm)]));
+                                            }
                                         }
                                         Err(e) => toast_error(e),
                                     }

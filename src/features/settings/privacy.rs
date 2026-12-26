@@ -164,9 +164,14 @@ fn WipeDialog(open: bool, on_close: EventHandler<()>) -> Element {
                 variant: ButtonVariant::Danger,
                 disabled: !ok,
                 onclick: move |_| {
-                    // Nothing may write the files again once they are gone.
+                    let target = api::data_dir();
+                    // D04: Validate directory ownership BEFORE halting stores or wiping state.
+                    if crate::store::datadir::check_wipe_target(&target).is_err() {
+                        state.set(Wiped::Refused);
+                        return;
+                    }
                     quiesce();
-                    match wipe_own_data(&api::data_dir()) {
+                    match wipe_own_data(&target) {
                         Ok(report) => {
                             outcome.set(report);
                             state.set(Wiped::Done);

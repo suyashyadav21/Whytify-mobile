@@ -23,10 +23,17 @@ pub fn library() -> Arc<Library> {
 
 /// Apply a pure library change, persist it, tell subscribers, and report a failed write.
 pub fn update_library(f: impl FnOnce(&Library) -> Library) {
-    if store::library().update(f).is_err() {
+    let _ = try_update_library(f);
+}
+
+/// Apply a pure library change, returning `true` only when the store accepted it without error (D06).
+pub fn try_update_library(f: impl FnOnce(&Library) -> Library) -> bool {
+    let ok = store::library().update(f).is_ok();
+    if !ok {
         toast_error(t("error.store.write"));
     }
     notify_library_changed();
+    ok
 }
 
 pub fn notify_library_changed() {

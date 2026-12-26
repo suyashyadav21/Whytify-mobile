@@ -86,8 +86,9 @@ fn Loaded(details: CollectionDetails) -> Element {
                     icon: if saved() { "check" } else { "plus" },
                     disabled: !has_tracks || saved(),
                     onclick: move |_| {
-                        create_playlist_with(&save_title, &save_set);
-                        saved.set(true);
+                        if create_playlist_with(&save_title, &save_set) {
+                            saved.set(true);
+                        }
                     },
                     if saved() { {t("detail.saved")} } else { {t("detail.save_to_library")} }
                 }

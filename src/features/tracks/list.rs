@@ -173,10 +173,11 @@ pub fn TrackList(
     let mut dialog = use_signal(|| None::<Vec<Track>>);
     let mut selecting = use_signal(|| false);
     let mut selected = use_signal(BTreeSet::<usize>::new);
-    // A changed list invalidates row indices: start the selection over.
-    let len_now = tracks.len();
-    use_effect(use_reactive!(|len_now| {
-        let _ = len_now;
+    // U03: Any change in ordered track identities (including same-length reorder or replacement)
+    // invalidates row indices so bulk actions can never retarget a different item.
+    let list_sig = selection_signature(&tracks);
+    use_effect(use_reactive!(|list_sig| {
+        let _ = list_sig;
         if !selected.peek().is_empty() {
             selected.write().clear();
         }
@@ -434,5 +435,43 @@ pub fn TrackList(
             }
         }
         AddToPlaylistDialog { tracks: dialog(), on_close: move |_| dialog.set(None) }
+    }
+}
+
+/// Deterministic signature of the ordered track identities displayed by `TrackList`.
+/// Used by U03 so same-length reorders, replacements, or duplicate-entry shifts invalidate
+/// row-index selections instead of silently retargeting bulk actions.
+pub(crate) fn selection_signature(tracks: &[Track]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tracks.len().hash(&mut h);
+    for (idx, t) in tracks.iter().enumerate() {
+        idx.hash(&mut h);
+        t.id.as_str().hash(&mut h);
+    }
+    h.finish()
+}
+
+#[cfg(test)]
+mod u03_tests {
+    use super::*;
+
+    fn tr(id: &str) -> Track {
+        Track {
+            id: id.into(),
+            title: id.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn selection_signature_changes_on_same_length_reorder_and_replacement() {
+        let a = vec![tr("t1"), tr("t2"), tr("t3")];
+        let reordered = vec![tr("t2"), tr("t1"), tr("t3")];
+        let replaced = vec![tr("t1"), tr("t2"), tr("t4")];
+        let same = vec![tr("t1"), tr("t2"), tr("t3")];
+        assert_eq!(selection_signature(&a), selection_signature(&same));
+        assert_ne!(selection_signature(&a), selection_signature(&reordered));
+        assert_ne!(selection_signature(&a), selection_signature(&replaced));
     }
 }

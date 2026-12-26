@@ -131,24 +131,34 @@ pub fn register_android_uri(track_id: &str, uri: &str) {
 
 #[cfg(target_os = "android")]
 pub fn register_android_uris(entries: &[(String, String)]) {
+    let _ = try_register_android_uris(entries);
+}
+
+/// Durably persist verified Android SAF `track_id -> content://` URI mappings using atomic
+/// temp+fsync+rename before updating the in-memory lookup map (D07).
+#[cfg(target_os = "android")]
+pub fn try_register_android_uris(entries: &[(String, String)]) -> Result<(), String> {
     let map = android_uri_map();
     let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    let mut next = guard.clone();
     for (track_id, uri) in entries {
         if (track_id.starts_with("local-android-") || track_id.starts_with("android-uri-"))
             && uri.starts_with("content://")
             && uri.len() <= 16_384
             && !uri.bytes().any(|b| b.is_ascii_control())
         {
-            guard.insert(track_id.clone(), uri.clone());
+            next.insert(track_id.clone(), uri.clone());
         }
     }
-    if let Ok(bytes) = serde_json::to_vec(&*guard) {
-        let path = android_uris_path();
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-            let _ = std::fs::remove_file(tmp);
-        }
-    }
+    let bytes = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
+    crate::store::persist::write_atomic(
+        &crate::backend::api::data_dir(),
+        "android-uris.json",
+        &bytes,
+    )
+    .map_err(|e| e.to_string())?;
+    *guard = next;
+    Ok(())
 }
 
 #[cfg(target_os = "android")]

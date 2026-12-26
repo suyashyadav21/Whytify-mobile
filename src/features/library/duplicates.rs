@@ -9,12 +9,12 @@ use crate::backend::fallback::{markers_compatible, normalize_text};
 use crate::backend::provider::{route_id, ProviderId};
 use crate::features::shell::pages::Page;
 use crate::features::tracks::common::IllustratedEmpty;
-use crate::features::tracks::state::{library, update_library};
+use crate::features::tracks::state::{library, try_update_library};
 use crate::i18n::{t, t_args};
 use crate::model::{Id, Playlist, Track, TrackStat};
 use crate::store::library::{now_ms, HistoryEntry, Library};
 use crate::store::versioned;
-use crate::ui::{toast_success, Button, ButtonVariant, Icon};
+use crate::ui::{toast_error, toast_success, Button, ButtonVariant, Icon};
 
 const DURATION_TOLERANCE_MS: u64 = 3_000;
 const MAX_PRE_MERGE_BACKUPS: usize = 5;
@@ -458,26 +458,47 @@ pub fn write_pre_merge_backup(data_dir: &Path, lib: &Library, now_ms: u64) -> st
     Ok(())
 }
 
+/// Conflict-safe undo for duplicate merge (D05): restores `before` only when `current` still
+/// matches the exact `after_merge` state, so intervening likes, queue updates, history, or
+/// playlist edits are never silently overwritten.
+pub fn try_undo_merge(
+    current: &Library,
+    before: &Library,
+    after_merge: &Library,
+) -> Option<Library> {
+    if current == after_merge {
+        Some(before.clone())
+    } else {
+        None
+    }
+}
+
 #[component]
 pub fn DuplicatesPage() -> Element {
     let lib = library();
     let groups = find_duplicates(&lib);
     let mut chosen: Signal<HashMap<String, usize>> = use_signal(HashMap::new);
-    let mut undo_lib: Signal<Option<Library>> = use_signal(|| None);
+    let mut undo_state: Signal<Option<(Library, Library)>> = use_signal(|| None);
 
     rsx! {
         Page { title: t("dup.title"), back: true,
-            if let Some(prev) = undo_lib() {
+            if let Some((before, after_merge)) = undo_state() {
                 div { class: "mb-4 flex items-center justify-between gap-3 rounded-xl border border-hairline bg-surface px-4 py-3",
                     span { class: "text-sm text-fg", {t("dup.merged_notice")} }
                     Button {
                         variant: ButtonVariant::Secondary,
                         icon: "refresh-cw",
                         onclick: move |_| {
-                            let restore = prev.clone();
-                            update_library(move |_| restore.clone());
-                            undo_lib.set(None);
-                            toast_success(t("dup.undone"));
+                            let cur = library();
+                            let Some(restored) = try_undo_merge(&cur, &before, &after_merge) else {
+                                undo_state.set(None);
+                                toast_error("Cannot undo merge because newer library changes exist. Use pre-merge backup in Settings if needed.");
+                                return;
+                            };
+                            if try_update_library(move |_| restored.clone()) {
+                                undo_state.set(None);
+                                toast_success(t("dup.undone"));
+                            }
                         },
                         {t("dup.undo")}
                     }
@@ -554,11 +575,16 @@ pub fn DuplicatesPage() -> Element {
                                                     if let Some(idx) = selected {
                                                         let snapshot = library();
                                                         let dir = crate::backend::data_dir();
-                                                        let _ = write_pre_merge_backup(&dir, &snapshot, now_ms());
-                                                        undo_lib.set(Some((*snapshot).clone()));
+                                                        if write_pre_merge_backup(&dir, &snapshot, now_ms()).is_err() {
+                                                            toast_error(t("error.store.write"));
+                                                            return;
+                                                        }
                                                         let g2 = g_merge.clone();
-                                                        update_library(move |l| apply_merge(l, &g2, idx));
-                                                        toast_success(t("dup.merged_notice"));
+                                                        let expected_after = apply_merge(&snapshot, &g2, idx);
+                                                        if try_update_library(move |l| apply_merge(l, &g2, idx)) {
+                                                            undo_state.set(Some(((*snapshot).clone(), expected_after)));
+                                                            toast_success(t("dup.merged_notice"));
+                                                        }
                                                     }
                                                 },
                                                 {t("dup.merge")}
@@ -802,5 +828,29 @@ mod tests {
             "Saved Before Merge"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn d05_undo_rejects_intervening_edits_and_preserves_newer_state() {
+        let before = Library::default().create_playlist("p1", "Original", 1);
+        let after = before.create_playlist("p2", "After Merge", 2);
+
+        // Exact match -> undo succeeds cleanly.
+        assert_eq!(
+            try_undo_merge(&after, &before, &after),
+            Some(before.clone())
+        );
+
+        // Intervening like / edit after merge -> undo must NOT clobber newer data.
+        let liked = after.toggle_like(&Track {
+            id: "new-like".into(),
+            title: "Liked After Merge".into(),
+            ..Default::default()
+        });
+        assert_eq!(try_undo_merge(&liked, &before, &after), None);
+        assert!(liked.is_liked("new-like"));
+
+        // Repeated undo after successful undo also refuses (before != after).
+        assert_eq!(try_undo_merge(&before, &before, &after), None);
     }
 }

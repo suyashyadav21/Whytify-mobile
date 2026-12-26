@@ -187,6 +187,7 @@ mod tests {
             "last-queue.json",
             "home_mixes.json",
             "local-files.json",
+            "android-uris.json",
             "watched-stamps.json",
             "scrobble-queue.json",
             "library.json.corrupt-123",
@@ -214,7 +215,7 @@ mod tests {
         touch(&d.join("cache/notes.txt"));
 
         let r = wipe_own_data(&d).expect("wipe");
-        assert_eq!(r.deleted, 20);
+        assert_eq!(r.deleted, 21);
         assert!(r.locked.is_empty());
         for gone in [
             "settings.json",

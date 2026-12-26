@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 
-use super::state::{library, update_library};
+use super::state::{library, try_update_library};
 use crate::i18n::{t, t_args};
 use crate::model::Track;
 use crate::store::library::{new_id, now_ms};
@@ -10,30 +10,36 @@ use crate::ui::{
     toast, toast_success, Button, ButtonSize, ButtonVariant, Dialog, DialogSize, Icon, TextInput,
 };
 
-/// Add `tracks` to the playlist `id` and tell the user where they went.
-pub fn add_tracks_to(id: &str, name: &str, tracks: &[Track]) {
+/// Add `tracks` to the playlist `id` and tell the user where they went (only on accepted save).
+pub fn add_tracks_to(id: &str, name: &str, tracks: &[Track]) -> bool {
     let merged_note = library().merged_target_title(tracks);
-    update_library(|lib| lib.add_to_playlist(id, tracks, now_ms()));
+    if !try_update_library(|lib| lib.add_to_playlist(id, tracks, now_ms())) {
+        return false;
+    }
     if let Some(title) = merged_note {
         toast(t_args("dup.merged_notice_target", &[("title", &title)]));
     } else {
         toast_success(t_args("playlist.added", &[("name", name)]));
     }
+    true
 }
 
-/// Create a playlist with `name` holding `tracks`.
-pub fn create_playlist_with(name: &str, tracks: &[Track]) {
+/// Create a playlist with `name` holding `tracks` (only reports success on accepted save).
+pub fn create_playlist_with(name: &str, tracks: &[Track]) -> bool {
     let id = new_id();
     let merged_note = library().merged_target_title(tracks);
-    update_library(|lib| {
+    if !try_update_library(|lib| {
         lib.create_playlist(&id, name, now_ms())
             .add_to_playlist(&id, tracks, now_ms())
-    });
+    }) {
+        return false;
+    }
     if let Some(title) = merged_note {
         toast(t_args("dup.merged_notice_target", &[("title", &title)]));
     } else {
         toast_success(t_args("playlist.added", &[("name", name.trim())]));
     }
+    true
 }
 
 /// Open when `tracks` is `Some`; closes through `on_close` after an add or Esc.
@@ -46,8 +52,7 @@ pub fn AddToPlaylistDialog(tracks: Option<Vec<Track>>, on_close: EventHandler<()
     let create_items = items.clone();
     let create = Callback::new(move |()| {
         let n = name();
-        if !n.trim().is_empty() {
-            create_playlist_with(&n, &create_items);
+        if !n.trim().is_empty() && create_playlist_with(&n, &create_items) {
             name.set(String::new());
             on_close.call(());
         }
@@ -74,8 +79,9 @@ pub fn AddToPlaylistDialog(tracks: Option<Vec<Track>>, on_close: EventHandler<()
                                             r#type: "button",
                                             class: "flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-sm text-fg hover:bg-hover",
                                             onclick: move |_| {
-                                                add_tracks_to(&id, &pname, &list);
-                                                on_close.call(());
+                                                if add_tracks_to(&id, &pname, &list) {
+                                                    on_close.call(());
+                                                }
                                             },
                                             Icon { name: "list-music", size: 18, class: "text-muted" }
                                             span { class: "min-w-0 flex-1 truncate", "{p.name}" }
