@@ -21,6 +21,28 @@ use crate::ui::{SearchInput, TabItem, TabPanel, Tabs};
 const GROUP: &str = "search";
 static SUBMITTED_QUERY: GlobalSignal<String> = Signal::global(String::new);
 
+/// Bounded 1-slot search cache (B1) so switching away from Search and returning shows the
+/// matching completed results immediately without refetching or flashing `Loading`.
+/// Never touches `SearchInput` DOM ownership (`S01`).
+#[derive(Clone)]
+struct CachedSearch {
+    term: String,
+    tab: Tab,
+    results: Arc<crate::model::SearchResults>,
+}
+
+static LAST_SEARCH_CACHE: GlobalSignal<Option<CachedSearch>> = Signal::global(|| None);
+
+fn cached_search_for(
+    cache: Option<&CachedSearch>,
+    term: &str,
+    tab: Tab,
+) -> Option<Arc<crate::model::SearchResults>> {
+    cache
+        .filter(|c| !term.is_empty() && c.term == term && c.tab == tab)
+        .map(|c| c.results.clone())
+}
+
 pub(super) fn request_search_commit(query: &str) {
     *SUBMITTED_QUERY.write() = normalize_query(query);
 }
@@ -32,6 +54,10 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
     let mut phase = use_signal(|| {
         if term.is_empty() {
             Phase::Idle
+        } else if let Some(cached) =
+            cached_search_for(LAST_SEARCH_CACHE.peek().as_ref(), &term, tab)
+        {
+            Phase::Done(cached)
         } else {
             Phase::Loading
         }
@@ -39,14 +65,20 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
     let guard = use_hook(RequestGuard::default);
     let mut task = use_signal(|| None::<Task>);
     use_effect(use_reactive!(|term, tab, nonce, link| {
-        let _ = nonce;
         let ticket = guard.advance();
         if let Some(old) = task.write().take() {
             old.cancel();
         }
         if term.is_empty() {
+            *LAST_SEARCH_CACHE.write() = None;
             phase.set(Phase::Idle);
             return;
+        }
+        if nonce == 0 {
+            if let Some(cached) = cached_search_for(LAST_SEARCH_CACHE.peek().as_ref(), &term, tab) {
+                phase.set(Phase::Done(cached));
+                return;
+            }
         }
         phase.set(Phase::Loading);
         let guard = guard.clone();
@@ -62,10 +94,16 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
             match result {
                 Ok(r) => {
                     let found = tab.count(&r) > 0;
+                    let arc = Arc::new(r);
                     if link && found {
-                        controller::play_now(&r.tracks, 0);
+                        controller::play_now(&arc.tracks, 0);
                     }
-                    phase.set(Phase::Done(Arc::new(r)));
+                    *LAST_SEARCH_CACHE.write() = Some(CachedSearch {
+                        term: term.clone(),
+                        tab,
+                        results: arc.clone(),
+                    });
+                    phase.set(Phase::Done(arc));
                     if SUBMITTED_QUERY.peek().as_str() == term.as_str() {
                         if should_remember_query(
                             SUBMITTED_QUERY.peek().as_str(),
@@ -206,5 +244,23 @@ pub fn Search(q: String) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod b1_tests {
+    use super::*;
+
+    #[test]
+    fn b1_search_cache_matches_exact_term_and_tab_only() {
+        let entry = CachedSearch {
+            term: "hello".into(),
+            tab: Tab::Songs,
+            results: Arc::new(crate::model::SearchResults::default()),
+        };
+        assert!(cached_search_for(Some(&entry), "hello", Tab::Songs).is_some());
+        assert!(cached_search_for(Some(&entry), "hello", Tab::Albums).is_none());
+        assert!(cached_search_for(Some(&entry), "yellow", Tab::Songs).is_none());
+        assert!(cached_search_for(Some(&entry), "", Tab::Songs).is_none());
     }
 }

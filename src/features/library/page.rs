@@ -72,7 +72,7 @@ pub fn Library(tab: String) -> Element {
             }
             {
                 rsx! {
-                    TabPanel { key: "{current}", value: current, group: GROUP, class: "ow-enter",
+                    TabPanel { value: current, group: GROUP, class: "ow-enter",
                         match current {
                             "liked" => rsx! { LikedTab {} },
                             "downloads" => rsx! { DownloadsTab {} },
