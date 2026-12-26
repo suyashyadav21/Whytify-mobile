@@ -33,20 +33,25 @@ pub fn QueuePanel(#[props(default)] hero: bool) -> Element {
         document::eval("window.__owQueueDrag && window.__owQueueDrag();");
     });
 
-    let queue = ctl::QUEUE.read().clone();
-    let Some(current) = queue.current().cloned() else {
-        return rsx! {
-            EmptyState {
-                icon: "list-music",
-                title: t("queue.empty.title"),
-                text: t("queue.empty.body"),
-            }
+    let (current, upcoming, shuffle, repeat) = {
+        let queue = ctl::QUEUE.read();
+        let Some(current) = queue.current().cloned() else {
+            return rsx! {
+                EmptyState {
+                    icon: "list-music",
+                    title: t("queue.empty.title"),
+                    text: t("queue.empty.body"),
+                }
+            };
         };
+        (
+            current,
+            queue.upcoming().to_vec(),
+            queue.shuffle(),
+            queue.repeat(),
+        )
     };
-    let upcoming: Vec<QueueEntry> = queue.upcoming().to_vec();
     let last = upcoming.len().saturating_sub(1);
-    let shuffle = queue.shuffle();
-    let repeat = queue.repeat();
     let (repeat_icon, repeat_label) = match repeat {
         Repeat::Off => ("repeat", t("player.repeat.off")),
         Repeat::All => ("repeat", t("player.repeat.all")),

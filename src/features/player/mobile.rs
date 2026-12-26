@@ -25,13 +25,7 @@ pub fn NowPlaying() -> Element {
     let artist = track.artists_label();
     let title = track.title.to_string();
     let is_radio = crate::backend::provider::is_radio_id(&track.id);
-    let icy_title = if is_radio {
-        let _ = *ctl::POSITION.read();
-        crate::backend::api::radio_now_playing(&track.id)
-    } else {
-        None
-    };
-    let subtitle = icy_title.unwrap_or(artist);
+    let track_id = track.id.clone();
     let liked = is_current_liked();
     let like_label = if is_radio {
         t(if liked {
@@ -106,7 +100,7 @@ pub fn NowPlaying() -> Element {
                                             {t("radio.live")}
                                         }
                                     }
-                                    p { class: "truncate text-sm text-muted sm:text-base", "{subtitle}" }
+                                    NowPlayingSubtitle { track_id, artist, is_radio }
                                 }
                             }
                         }
@@ -150,4 +144,17 @@ pub fn NowPlaying() -> Element {
             }
         }
     }
+}
+
+/// Isolated subtitle component (B3): reads `ctl::POSITION` (4 Hz) on live radio streams only so
+/// playback ticks never rebuild the full `NowPlaying` overlay, artwork, or backdrop blur.
+#[component]
+fn NowPlayingSubtitle(track_id: crate::model::Id, artist: String, is_radio: bool) -> Element {
+    let subtitle = if is_radio {
+        let _ = *ctl::POSITION.read();
+        crate::backend::api::radio_now_playing(&track_id).unwrap_or(artist)
+    } else {
+        artist
+    };
+    rsx! { p { class: "truncate text-sm text-muted sm:text-base", "{subtitle}" } }
 }
