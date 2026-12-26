@@ -222,29 +222,51 @@ test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/c
     assert.equal(tabSearch.getAttribute('data-nav-press'), 'true');
     listeners.pointermove({ pointerId: 1, clientX: 40, clientY: 10 });
     assert.equal(tabSearch.getAttribute('data-nav-press'), null);
-    listeners.pointerup({ pointerId: 1, clientX: 40, clientY: 10 });
+    listeners.pointerup({ pointerId: 1, clientX: 40, clientY: 10, target: tabSearch });
     assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
 
-    // C2: clean tap sets data-nav-pending without touching aria-current; commit clears it.
+    // C2: pointerup outside original target cancels without setting pending.
+    listeners.pointerdown({ button: 0, pointerId: 10, clientX: 10, clientY: 10, target: tabSearch });
+    listeners.pointerup({ pointerId: 10, clientX: 10, clientY: 10, target: tabHome });
+    assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
+
+    // C2: clean tap + click sets data-nav-pending without touching aria-current;
+    // stale commit or un-committed aria-current does NOT clear pending.
     listeners.pointerdown({ button: 0, pointerId: 2, clientX: 10, clientY: 10, target: tabSearch });
-    listeners.pointerup({ pointerId: 2, clientX: 12, clientY: 11 });
+    listeners.pointerup({ pointerId: 2, clientX: 12, clientY: 11, target: tabSearch });
+    listeners.click({ target: tabSearch, defaultPrevented: false });
     assert.equal(tabSearch.getAttribute('data-nav-pending'), 'true');
     assert.equal(tabSearch.getAttribute('aria-current'), null, 'aria-current stays Rust-owned');
     p.apply({ op: 'tab_scroll', tab: 'home' }); // stale commit for home must NOT clear search pending
     assert.equal(tabSearch.getAttribute('data-nav-pending'), 'true');
-    p.apply({ op: 'tab_scroll', tab: 'search' }); // matching commit clears pending
+    p.apply({ op: 'tab_scroll', tab: 'search' }); // aria-current not yet updated -> stays pending
+    assert.equal(tabSearch.getAttribute('data-nav-pending'), 'true');
+    tabSearch.setAttribute('aria-current', 'page');
+    tabHome.removeAttribute('aria-current');
+    p.apply({ op: 'tab_scroll', tab: 'search' }); // authoritative aria-current + matching commit clears pending
+    assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
+    // Reset for subsequent checks.
+    tabHome.setAttribute('aria-current', 'page');
+    tabSearch.removeAttribute('aria-current');
+
+    // C2: prevented click clears pending immediately.
+    listeners.pointerdown({ button: 0, pointerId: 11, clientX: 10, clientY: 10, target: tabSearch });
+    listeners.pointerup({ pointerId: 11, clientX: 10, clientY: 10, target: tabSearch });
+    listeners.click({ target: tabSearch, defaultPrevented: true });
     assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
 
     // C2: repeated tap on active tab does not set data-nav-pending.
     listeners.pointerdown({ button: 0, pointerId: 3, clientX: 10, clientY: 10, target: tabHome });
-    listeners.pointerup({ pointerId: 3, clientX: 10, clientY: 10 });
+    listeners.pointerup({ pointerId: 3, clientX: 10, clientY: 10, target: tabHome });
     assert.equal(tabHome.getAttribute('data-nav-pending'), null);
 
-    // C2: orphaned pending navigation reverts via bounded safety timer.
+    // C2: pointerup with no click clears rapidly via 120ms timer; orphaned click clears via 1500ms fallback.
     listeners.pointerdown({ button: 0, pointerId: 4, clientX: 10, clientY: 10, target: tabSearch });
-    listeners.pointerup({ pointerId: 4, clientX: 10, clientY: 10 });
+    listeners.pointerup({ pointerId: 4, clientX: 10, clientY: 10, target: tabSearch });
     assert.equal(tabSearch.getAttribute('data-nav-pending'), 'true');
-    timers[timers.length - 1].fn();
+    const fastTimer = timers.filter(t => t.ms === 120).pop();
+    assert.ok(fastTimer, 'expected 120ms missing-click revert timer');
+    fastTimer.fn();
     assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
 
     // Verify tab_scroll is ephemeral in WhytifyAudioBridge.kt.

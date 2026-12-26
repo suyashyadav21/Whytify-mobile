@@ -82,19 +82,31 @@
             }
             // Install scoped delegated pointer feedback listeners once (CSP-safe, zero eval).
             if (!window.__owNavFeedback && typeof document.addEventListener === 'function') {
-                var activePtr = null, navSeq = 0, revertTimer = 0, pendingKey = null;
+                var activePtr = null, navSeq = 0, revertTimer = 0, clickTimer = 0;
+                var pending = null;
                 var perf = [];
+                function clearTimers() {
+                    if (revertTimer) { clearTimeout(revertTimer); revertTimer = 0; }
+                    if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; }
+                }
                 function clearPress() {
                     if (activePtr && activePtr.el) activePtr.el.removeAttribute('data-nav-press');
                     activePtr = null;
                 }
                 function clearPending() {
-                    if (revertTimer) { clearTimeout(revertTimer); revertTimer = 0; }
-                    pendingKey = null;
+                    clearTimers();
+                    pending = null;
                     if (typeof document.querySelectorAll === 'function') {
                         var els = document.querySelectorAll('[data-nav-pending]');
                         for (var i = 0; i < els.length; i++) els[i].removeAttribute('data-nav-pending');
                     }
+                }
+                function isInside(parent, node) {
+                    while (node && node !== document) {
+                        if (node === parent) return true;
+                        node = node.parentNode;
+                    }
+                    return false;
                 }
                 function findTab(node) {
                     while (node && node !== document) {
@@ -127,26 +139,45 @@
                     if (!activePtr || e.pointerId !== activePtr.id) return;
                     var info = activePtr;
                     clearPress();
+                    if (e.target && !isInside(info.el, e.target)) return;
                     if (info.el.getAttribute && info.el.getAttribute('aria-current') === 'page') return;
                     var key = info.el.getAttribute && info.el.getAttribute('data-nav-key');
                     if (!key) return;
                     var myIntent = ++navSeq;
                     clearPending();
-                    pendingKey = key;
+                    pending = { seq: myIntent, key: key, el: info.el, clicked: false };
                     info.el.setAttribute('data-nav-pending', 'true');
                     if (perf.length >= 64) perf.shift();
                     perf.push({ seq: myIntent, tDown: info.tDown, tUp: nowMs(), tCommit: 0 });
+                    // Fast clear if pointerup never produced a click (e.g. gesture canceled).
+                    clickTimer = setTimeout(function() {
+                        if (navSeq === myIntent && pending && !pending.clicked) clearPending();
+                    }, 120);
+                    // Last-resort safety fallback for rejected/orphaned navigation.
                     revertTimer = setTimeout(function() {
                         if (navSeq === myIntent) clearPending();
                     }, 1500);
                 }, true);
+                document.addEventListener('click', function(e) {
+                    var el = findTab(e.target);
+                    if (!el || !pending) return;
+                    if (e.defaultPrevented) { clearPending(); return; }
+                    if (pending.el === el) {
+                        pending.clicked = true;
+                        if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; }
+                    }
+                }, true);
                 window.__owNavFeedback = {
                     perf: perf,
                     onCommit: function(tabKey) {
-                        if (perf.length > 0 && perf[perf.length - 1].tCommit === 0) {
+                        if (!pending) return;
+                        if (perf.length > 0 && perf[perf.length - 1].seq === pending.seq && perf[perf.length - 1].tCommit === 0) {
                             perf[perf.length - 1].tCommit = nowMs();
                         }
-                        if (pendingKey === tabKey) clearPending();
+                        if (pending.key === tabKey && pending.clicked &&
+                            pending.el.getAttribute && pending.el.getAttribute('aria-current') === 'page') {
+                            clearPending();
+                        }
                     },
                     cancel: clearPending
                 };

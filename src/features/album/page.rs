@@ -123,7 +123,7 @@ pub fn Album(id: String) -> Element {
         api::collection(collection_kind(&id), &id).await
     }));
     rsx! {
-        div { class: "ow-enter ow-page pb-10 pt-4",
+        div { class: "ow-page pb-10 pt-4",
             BackButton {}
             // A restarted resource keeps the old value: show the skeleton, not the previous page.
             match &*res.read_unchecked() {

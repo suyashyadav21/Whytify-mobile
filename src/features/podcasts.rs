@@ -264,7 +264,7 @@ pub fn PodcastsPage() -> Element {
 
                 if searching() {
                     div { class: "flex items-center gap-2 py-8 text-sm text-muted",
-                        Spinner {}
+                        Spinner { accent: true }
                         span { {t("podcasts.searching")} }
                     }
                 } else {

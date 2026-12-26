@@ -234,7 +234,7 @@ pub fn RadioPage() -> Element {
                                             }
                                             if is_connecting {
                                                 span { class: "flex items-center gap-1 rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent-text",
-                                                    Spinner {}
+                                                    Spinner { accent: true }
                                                     {t("radio.connecting")}
                                                 }
                                             }
