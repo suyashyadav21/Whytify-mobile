@@ -13,7 +13,7 @@ use crate::ui::{Emblem, Icon};
 
 pub static MOBILE_SEARCH_QUERY: GlobalSignal<String> = Signal::global(String::new);
 static MOBILE_ROUTE_HISTORY: GlobalSignal<Vec<Route>> = Signal::global(Vec::new);
-static SKIP_NEXT_ROUTE_RECORD: GlobalSignal<bool> = Signal::global(|| false);
+static SKIP_NEXT_ROUTE_TARGET: GlobalSignal<Option<Route>> = Signal::global(|| None);
 const MAX_MOBILE_HISTORY: usize = 32;
 
 fn record_mobile_route(history: &mut Vec<Route>, route: Route) {
@@ -67,7 +67,7 @@ pub fn navigate_mobile_back(nav: dioxus::router::Navigator) {
         return;
     }
     if let Some(target) = pop_mobile_back_route() {
-        *SKIP_NEXT_ROUTE_RECORD.write() = true;
+        *SKIP_NEXT_ROUTE_TARGET.write() = Some(target.clone());
         nav.replace(target);
     } else {
         nav.go_back();
@@ -161,9 +161,11 @@ pub fn MobileShell() -> Element {
         .find(|tab| tab.matches(&route))
         .unwrap_or(Tab::Home);
     use_effect(use_reactive!(|route| {
-        if *SKIP_NEXT_ROUTE_RECORD.peek() {
-            *SKIP_NEXT_ROUTE_RECORD.write() = false;
-            return;
+        if let Some(expected) = SKIP_NEXT_ROUTE_TARGET.peek().clone() {
+            *SKIP_NEXT_ROUTE_TARGET.write() = None;
+            if same_mobile_page(&expected, &route) {
+                return;
+            }
         }
         let mut history = MOBILE_ROUTE_HISTORY.write();
         record_mobile_route(&mut history, route);

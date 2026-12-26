@@ -79,3 +79,42 @@ test('visibility observers accept only fixed structured operations', () => {
     p.apply({ op: 'mini_observe', id: 'mini-1', watch: 1 });
     assert.deepEqual(calls, [['eq', 'eq-1', true], ['mini', 'mini-1', true]]);
 });
+
+test('S01: initial_value cannot overwrite newer DOM input; set_input_value updates only INPUT explicitly', () => {
+    const os = require('node:os');
+    const path = require('node:path');
+    const reg = path.join(process.env.CARGO_HOME || path.join(os.homedir(), '.cargo'), 'registry/src');
+    const dir = fs.readdirSync(reg).map(x => path.join(reg, x, 'dioxus-interpreter-js-0.7.10/src/js')).find(fs.existsSync);
+    const setAttrJs = fs.readFileSync(path.join(dir, 'set_attribute.js'), 'utf8').replace(/export\{setAttributeInner\};?/, '');
+    const sandbox = vm.createContext({});
+    vm.runInContext(setAttrJs, sandbox);
+    const setAttributeInner = sandbox.setAttributeInner;
+
+    const p = page();
+    const input = { id: 'ow-mobile-search', tagName: 'INPUT', value: '', defaultValue: '' };
+    const div = { id: 'not-input', tagName: 'DIV', value: 'keep' };
+    p.nodes.set('ow-mobile-search', input);
+    p.nodes.set('not-input', div);
+
+    // 1. Reproduce pre-fix HHello / YYellow / ThiThis failure with controlled `value`:
+    input.value = 'Hello';
+    setAttributeInner(input, 'value', 'H'); // delayed frame from keystroke 1
+    assert.equal(input.value, 'H', 'controlled value overwrites newer DOM input');
+
+    // 2. Verify fix with `initial_value`: delayed frames NEVER overwrite newer DOM input.
+    for (const [stale, live] of [['H', 'Hello'], ['Y', 'Yellow'], ['Thi', 'This']]) {
+        input.value = live;
+        setAttributeInner(input, 'initial_value', stale);
+        assert.equal(input.value, live, `initial_value must not overwrite ${live} with ${stale}`);
+    }
+
+    // 3. Explicit Clear / suggestion replacement via scoped `set_input_value` works only on INPUT.
+    p.apply({ op: 'set_input_value', id: 'ow-mobile-search', value: '' });
+    assert.equal(input.value, '');
+    p.apply({ op: 'set_input_value', id: 'ow-mobile-search', value: 'R&B %41 🎵' });
+    assert.equal(input.value, 'R&B %41 🎵');
+    p.apply({ op: 'set_input_value', id: 'not-input', value: 'evil' });
+    assert.equal(div.value, 'keep');
+    p.apply({ op: 'set_input_value', id: 'ow-mobile-search', value: 123 });
+    assert.equal(input.value, 'R&B %41 🎵');
+});

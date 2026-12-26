@@ -54,5 +54,11 @@
     case 'mini_observe':
         if (typeof d.id === 'string' && typeof d.watch === 'boolean' && window.ow) window.ow.miniObserve(d.id, d.watch);
         break;
+    case 'set_input_value':
+        if (typeof d.id === 'string' && typeof d.value === 'string') {
+            var inp = document.getElementById(d.id);
+            if (inp && inp.tagName === 'INPUT' && inp.value !== d.value) inp.value = d.value;
+        }
+        break;
     }
 })

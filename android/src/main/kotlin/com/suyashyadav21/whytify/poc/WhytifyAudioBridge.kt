@@ -454,8 +454,16 @@ object WhytifyAudioBridge {
                 val c = future.get()
                 controller = c
                 c.addListener(playerListener)
-                c.volume = pendingVolume
-                c.playbackParameters = androidx.media3.common.PlaybackParameters(pendingSpeed, pendingPitch)
+                try {
+                    c.volume = pendingVolume
+                } catch (t: Throwable) {
+                    android.util.Log.w("WhytifyBridge", "audio_param_err kind=volume type=${t.javaClass.simpleName}")
+                }
+                try {
+                    c.playbackParameters = androidx.media3.common.PlaybackParameters(pendingSpeed, pendingPitch)
+                } catch (t: Throwable) {
+                    android.util.Log.w("WhytifyBridge", "audio_param_err kind=params type=${t.javaClass.simpleName}")
+                }
                 val load = pendingLoad
                 pendingLoad = null
                 if (load != null) {
@@ -864,7 +872,11 @@ object WhytifyAudioBridge {
         pendingSpeed = s
         pendingPitch = p
         mainHandler.post {
-            controller?.playbackParameters = androidx.media3.common.PlaybackParameters(s, p)
+            try {
+                controller?.playbackParameters = androidx.media3.common.PlaybackParameters(s, p)
+            } catch (t: Throwable) {
+                android.util.Log.w("WhytifyBridge", "audio_param_err kind=params type=${t.javaClass.simpleName}")
+            }
         }
     }
 
@@ -873,7 +885,11 @@ object WhytifyAudioBridge {
         val g = if (gain.isFinite()) gain.coerceIn(0.0f, 1.0f) else 1.0f
         pendingVolume = g
         mainHandler.post {
-            controller?.volume = g
+            try {
+                controller?.volume = g
+            } catch (t: Throwable) {
+                android.util.Log.w("WhytifyBridge", "audio_param_err kind=volume type=${t.javaClass.simpleName}")
+            }
         }
     }
 

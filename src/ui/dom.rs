@@ -47,6 +47,10 @@ pub(crate) enum Update<'a> {
         id: &'a str,
         watch: bool,
     },
+    SetInputValue {
+        id: &'a str,
+        value: &'a str,
+    },
 }
 
 pub(crate) fn apply(update: Update<'_>) {

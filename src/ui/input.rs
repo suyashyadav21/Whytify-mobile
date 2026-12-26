@@ -102,20 +102,29 @@ pub fn SearchInput(
     let auto = use_hook(|| next_id("search"));
     let id = id.unwrap_or(auto);
     let clear_label = clear_label.unwrap_or_else(|| crate::i18n::t("common.clear"));
+    // Seed DOM `defaultValue` once on mount so VirtualDom diffs NEVER send `setAttributeInner("value", ...)`
+    // during typing or IME composition (mathematically prevents delayed overwrite -> HHello/YYellow/ThiThis).
+    let initial_seed = use_hook(|| value.clone());
     let mut draft = use_signal(|| value.clone());
     let mut focused = use_signal(|| false);
     let mut composing = use_signal(|| false);
     let mut last_prop = use_signal(|| value.clone());
-    // Sync external value changes (e.g. history/suggestion click or clear) only when the user
-    // is not actively composing or editing a newer draft in this field (S01).
+    // Intentional external value changes (e.g. clicking history/suggestion or navigation restore)
+    // update the DOM explicitly through the scoped `SetInputValue` bridge, never via reactive `value:`.
     if *last_prop.peek() != value {
         let prev = last_prop.peek().clone();
         last_prop.set(value.clone());
         let matches_prev_draft = *draft.peek() == prev;
         if (!*focused.peek() && !*composing.peek()) || matches_prev_draft {
             draft.set(value.clone());
+            super::dom::apply(super::dom::Update::SetInputValue {
+                id: &id,
+                value: &value,
+            });
         }
     }
+    let id_for_esc = id.clone();
+    let id_for_clear = id.clone();
     let has_value = !draft.read().is_empty();
     rsx! {
         div { class: "relative {class}", role: "search",
@@ -128,7 +137,7 @@ pub fn SearchInput(
                 "autocapitalize": "none",
                 spellcheck: "false",
                 class: "{FIELD} ow-panel h-11 rounded-full border-line pl-11 pr-10 [&::-webkit-search-cancel-button]:hidden",
-                value: "{draft}",
+                initial_value: "{initial_seed}",
                 placeholder,
                 "aria-label": "{aria_label}",
                 oncompositionstart: move |_| composing.set(true),
@@ -156,6 +165,10 @@ pub fn SearchInput(
                     Key::Escape if has_value => {
                         e.stop_propagation();
                         draft.set(String::new());
+                        super::dom::apply(super::dom::Update::SetInputValue {
+                            id: &id_for_esc,
+                            value: "",
+                        });
                         oninput.call(String::new());
                     }
                     _ => {}
@@ -168,6 +181,10 @@ pub fn SearchInput(
                     class: "absolute right-0.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg",
                     onclick: move |_| {
                         draft.set(String::new());
+                        super::dom::apply(super::dom::Update::SetInputValue {
+                            id: &id_for_clear,
+                            value: "",
+                        });
                         oninput.call(String::new());
                     },
                     Icon { name: "x", size: 16 }
