@@ -209,6 +209,15 @@ Do **not** modify system settings without explicit approval; capture pre/post se
   - Build duration: **1,412.8 s** total (**4m 40s** Gradle)
   - Zero extra instrumentation added so pre-7.5B navigation code remains unmodified. Note: exact JS `pointerdown` → first visible `data-nav-pending` paint stage is unavailable on this baseline until 7.5C introduces the pending attribute.
   - Preserved APKs untouched: R7.3I (`20,152,236 B`), R7.3J (`20,172,716 B`).
+- **Physical baseline captured on `SM_A176B` (Android 17 / API 37, 90 Hz, 1080×2340 @ 480 dpi override, 100% battery / 30.0–30.2 °C, `target/r7-evidence/r7-3k-physical-baseline/baseline-summary.json`):**
+  - In-place upgrade PASS (`firstInstallTime` unchanged `2026-12-15 21:15:23`, all 9 permissions preserved, PID `23487`, 0 crash/ANR/panic/JNI errors, `failures:` empty, `eq=298/298`, `tao=2058/2058 q=0`).
+  - **Cold first-visit (`n=82` frames):** `21.95%` janky (`18/82`), `gfxinfo` p50 `24 ms` / p95 `65 ms` / p99 `77 ms`, `PROFILEDATA` median `32.31 ms` / p95 `81.30 ms` / max `95.87 ms`. `cold_more_to_home` triggered **4** edit batches (`82 ms` last ACK); startup Home batch was **231,207 B**.
+  - **30-cycle cached nav (`Home→Search→Library→More × 30`, `120` taps, `2,644` frames):** **`20.65%` janky (`546/2,644`)**, `gfxinfo` p50 `22 ms` / p90 `34 ms` / p95 `40 ms` / p99 `57 ms`, `PROFILEDATA` (`n=120`) median `30.80 ms` / p95 `60.35 ms` / max `74.24 ms`, `Slow UI: 199`, `Slow bitmap: 13`, `Slow draw / missed deadline: 546`. Generated **246** edit batches (~2.05 batches/tap).
+  - **30 rapid alternating `Search ↔ Library` taps (no Home remount, `720` frames):** **`9.31%` janky (`67/720`)**, `gfxinfo` p50 `19 ms` / p95 `32 ms` / p99 `40 ms`, `PROFILEDATA` (`n=120`) median `23.94 ms` / p95 `40.27 ms` / max `56.13 ms` — proving **Home remounting cuts p95 frame time by 33% and doubles jank**.
+  - **JS `R7DIAG_ACK` stages (`n=3` rate-limited):** `conv` median `3.0 ms` (max `4`), **`flush` (DOM apply) median `40.0 ms` (max `43`)**, `blob_to_ack` median `57.0 ms` (max `58`).
+  - **Memory:** Main `23487` PSS `252,928 KB` (before) → `255,407 KB` (after 120 taps) → `199,613 KB` (after 10 s settle); `Views: 8`, `WebViews: 1`. WebView renderer `23556` PSS `140,023 KB` (`215,588 KB` RSS).
+  - **Lock stats:** `max_wait_us = 562 µs`, `max_hold_us = 51,294 µs`.
+  - **Settings diff:** `system/accelerometer_rotation` `0 -> 1` (untouched by scripts).
 - **Why:** Installed `R7.3J` lacks the `S01` clear-button fix, Phase 6, and Phase 7. One consolidated diagnostic APK gives a clean pre-7.5B baseline *and* lets the user verify `S01` clear-button + Phase 6/7 fixes on the same install (`com.suyashyadav21.whytify.poc`, same dev cert, in-place `adb install -r`).
 - **Ordinary vs diagnostic comparison:** Build an ordinary Release APK **once** during Phase 7.5D (final acceptance) — or earlier only if diagnostic `R7DIAG_ACK` logging shows measurable overhead during the baseline run.
 
