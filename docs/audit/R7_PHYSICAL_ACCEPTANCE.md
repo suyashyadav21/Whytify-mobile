@@ -72,3 +72,12 @@ Run the main Search, Radio and Podcasts fields separately on devices already usi
 ## Result to retain
 
 One record per build and scenario with fixture class, prerequisites, run count, pass/fail/skipped, worst visible catch-up, first failing boundary, PID continuity, generation changes, pending age, last confirmed stage, recovery count, side effects, settings comparison and local sanitized evidence path. Keep failures even after a later pass. Hold release on unresolved P0, repeat freeze, unintended playback, data mismatch, privacy regression or unknown mandatory acceptance. Do not publish as part of testing.
+
+## 7 · Consolidated Phase 3–5 acceptance addendum (R7.3J candidate)
+
+- **S01 video reproduction:** Verify exact text with no duplication (`Hello` not `HHello`, `Yellow` not `YYellow`, `This` not `ThiThis`) on **Samsung Keyboard** (and **Gboard** if already installed). Cover rapid typing, rapid backspace, middle-of-string caret edits, paste, Unicode/emoji, literal `%41`/`%25`/`%2F`, composition start/update/end, composing Enter, clear button, and explicit suggestion click.
+- **S02 music, radio, podcast searches:** Rapidly switch tabs (`Top`/`Search`/`Favorites`) and submit overlapping queries; verify stale responses/errors never overwrite newer results or clear active loading indicators.
+- **U02 navigation & Back:** Rapid Home/Search/Library/More switching, repeated active-tab taps, detail screen back (both header back and Android system Back — no looping back into Album), nested Settings back, Now Playing/overlay dismissal, notification tap to Now Playing (no autoplay), and Activity recreation without history pollution from search typing.
+- **Phase 4 playback & audio:** Verify disconnect recovery after prepared transition (`P01`), staged music vs podcast (`P02`), cancel during resolve / task removal (`P03`), restored opposite `stop_on_task_removed` (`P04`), null-controller audio param replay & live AudioFlinger capture before FX reset on Bluetooth silence (`P05`), `isPlaying` suppression readiness (`P06`), and long background session (`P07`).
+- **Phase 3 backup & persistence (synthetic fixtures only — no personal restore):** Verify picker cancellation, non-config destroy, export write/close failure vs success, and restore transaction safety.
+- **Monitoring:** Continue natural-use monitoring of the historical UI freeze (protected `Service.dump()` if frozen) and preliminary bottom navigation responsiveness observations (`PERF-01` baseline deferred to proposed Phase 7.5).

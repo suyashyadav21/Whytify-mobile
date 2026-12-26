@@ -15,14 +15,14 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (Phase 4A–4D complete; host-verified; Phase 5 awaiting approval)
+## Summary counts (Phase 5 complete; host-verified; R7.3J APK build awaiting approval)
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
 - Current statuses:
-  - `Implemented — device verification pending`: **16** (`F01`, `F02`, `F03`, `F04`, `F05`, `F06`, `F08`, `D02`, `D08`, `P01`, `P02`, `P03`, `P04`, `P05`, `P06`, `P07`)
+  - `Implemented — device verification pending`: **19** (`F01`, `F02`, `F03`, `F04`, `F05`, `F06`, `F08`, `D02`, `D08`, `P01`, `P02`, `P03`, `P04`, `P05`, `P06`, `P07`, `S01`, `S02`, `U02`)
   - `Implemented — host verified`: **5** (`L01`, `L05`, `D01`, `D03`, `P08`)
-  - `Pending`: **16** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
+  - `Pending`: **13** (includes `L03`, whose Phase 0 diagnostic gating is host-verified while Phase 8 artwork/redirect/APK checks remain open)
   - `Hypothesis — unresolved`: **3** (`F07`, `TH01`, `L04`)
 
 > **R7.3I closure & APK (`target/r7-evidence/r7-3i-consolidated-apk/app-release-dev-signed.apk`):**
@@ -51,7 +51,7 @@ Severity and confidence classifications preserve the audited baseline unless new
 | F06 | False foreground transitions | P1 | Confirmed | 1 | Implemented — device verification pending | Separated connectivity/Doze recovery (`action = 8`) from ordered Activity resume (`action = 6`) and stop (`action = 4`). Ignored late `onActivityStopped` from obsolete Activities when a replacement `MainActivity` is attached, guarded `onActivityResumed` against destroyed/finishing Activities, removed `SNAPSHOT_FOREGROUND = true` write from `UiEffect::ReconcileSnapshot`, and added `SNAPSHOT_FG_NOTIFY` to wake background snapshot waiters on resume. |
 | F07 | Lock contention or starvation | P1 | Hypothesis | 1 | Hypothesis — unresolved | Audited all `android_runtime_lock` sites; added `is_document_ready()` revalidation under Guard 2 (`wait_for_work`) and Guard 3 (`render_immediate` + `send_edits`) in `webview.rs::poll_vdom`. Physical lock wait/hold measurement still required before any mutex redesign. |
 | F08 | UI tasks starved downstream | P1 | Strongly supported | 1 | Implemented — device verification pending | Trace verified end-to-end (`PlaybackActor` -> `watch` / `SNAPSHOT_FG_NOTIFY` -> `tao_waker` -> Tao unconditional drain -> `poll_vdom`). F01 + F06 restore reliable wake delivery without redundant consumers or polling loops. |
-| S01 | Draft overwrite and escape decoding | P1 | Confirmed | 5 | Pending | Awaiting Phase 5. User 37s recording on R7.3I shows duplicated fragments (`HHello`, `YYellow`, `ThiThis`). Phase 5 acceptance must cover exact typed-text preservation, IME composition start/update/end, rapid typing/backspace, delayed controlled updates, cursor/selection preservation, explicit keyboard suggestions, paste/Unicode, stale search responses, and Samsung Keyboard/Gboard. |
+| S01 | Draft overwrite and escape decoding | P1 | Confirmed | 5 | Implemented — device verification pending | Added `autocorrect="off"`, `autocapitalize="none"`, IME `compositionstart`/`compositionend` guard, and local `draft` ownership in `src/ui/input.rs::SearchInput` (submits live draft, ignores composing Enter, never overwrites active focus/composition). Removed per-keystroke `nav.replace(Route::Search)` in `src/features/search/page.rs` (local `raw_draft` + `MOBILE_SEARCH_QUERY`). Added `Route::search_route` (`%` -> `%25`) in `src/routes.rs` (reproduced `"R&B %41"` -> `"R&B A"`, now PASS). Physical Samsung Keyboard / Gboard check for `HHello`/`YYellow`/`ThiThis` pending on R7.3J. |
 | P01 | Stale recovery after advance | P1 | Confirmed | 4b | Implemented — device verification pending | Added `nextRecoveryLoad: PendingLoad?` in `WhytifyAudioBridge.kt`: staged in `setNextItem`, promoted to `recoveryLoad` on `onMediaItemTransition`, cleared in `clearNextItem`/`applyLoad`. On-device disconnect recovery check pending. |
 | P02 | Staging skips track setup | P1 | Confirmed | 4b | Implemented — device verification pending | Skipped speculative lookahead in `maybe_prepare_next()` for podcasts and missing locals so resume/speed/missing-local semantics are preserved; initialized `duration` and emitted `RestoreTransientPreset` on consumed staged transitions. |
 | P03 | Old playback intent survives pause or removal | P1 | Confirmed | 4a | Implemented — device verification pending | Added `bump_generation()` (above `high_water_gen`) and `bump_play_request()` (`AtomicU64::fetch_add`) in `src/player/runtime.rs`. Used in `play_now`, `play_now_at`, `action = 6/7/8`, and `pause_from` (canceling `Loading`/`FindingSimilar`); `toggle_pause_from` now cancels active loads on Pause. Flaky `notification_tap_emits_open_now_playing_only_when_track_exists` fixed with bounded `drain_fx()` wait. |
@@ -75,12 +75,12 @@ Severity and confidence classifications preserve the audited baseline unless new
 | ID | Finding | Severity | Confidence | Phase | Status | Notes |
 |---|---|---|---|---|---|---|
 | TH01 | Artwork timing as a trigger | P2 | Hypothesis | 7 | Hypothesis — unresolved | Dynamic artwork-based theming retained. |
-| S02 | Inconsistent hints and stale results | P2 | Confirmed | 5 | Pending | Awaiting Phase 5. |
+| S02 | Inconsistent hints and stale results | P2 | Confirmed | 5 | Implemented — device verification pending | Added `search_policy` prop (`autocomplete="off"`, `autocorrect="off"`, `autocapitalize="none"`, `spellcheck="false"`) to `TextInput`, enabled on all 4 radio filter fields and podcast search. Added `use_signal(RequestGuard::default)` ticket gating to `RadioPage::run_search` (also invalidates on tab switch) and `PodcastsPage::do_search` (invalidates on empty clear/overlap). |
 | P06 | Readiness misstates playback | P2 | Confirmed | 4c | Implemented — device verification pending | Mapped `Player.STATE_READY` in `WhytifyAudioBridge.kt::emitState()` using `c.isPlaying` instead of `c.playWhenReady` so transient suppression/focus loss never reports false `STATE_PLAYING`. |
 | P08 | Repeated and stale lookahead attempts | P2 | Confirmed | 4b | Implemented — host verified | Added monotonic `lookahead_next_attempt` token on `NextPrepared` and `lookahead_failed_for: Option<(u64, String)>` in `src/player/runtime.rs` so stale completions cannot clear newer attempts and failed lookahead is not retried every tick. Fixed `playback_completion_advances_without_active_ui` assertion (`loads[1].0 > loads[0].0`). |
 | D08 | Picker wait and inconsistent export | P2 | Confirmed | 3 | Implemented — device verification pending | Replaced single `android_result_slot` with bounded per-request `PendingPickers` map (`MAX_PENDING_PICKERS = 16`), action matching, and RAII `PickerCleanupGuard`; added `SafPickerActivity.onDestroy()` cancellation delivery for non-config destroys; held `lock_persistence()` + checked `flush_all_locked()` across `build_export_bytes()`. Verified on host (`d08_picker_per_request_routing_rejects_stale_and_cleans_up_on_drop`). |
 | U01 | Inert Android actions | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
-| U02 | Conflicting back histories | P2 | Strongly supported | 5 | Pending | Awaiting Phase 5. |
+| U02 | Conflicting back histories | P2 | Strongly supported | 5 | Implemented — device verification pending | Added unified `navigate_mobile_back(nav)` (`close_top_overlay` -> `pop_mobile_back_route` -> `SKIP_NEXT_ROUTE_RECORD` -> `nav.replace`), bounded `MOBILE_ROUTE_HISTORY` (`MAX_MOBILE_HISTORY = 32`), and routed header back button, `BackButton`, and Android back dispatch through it. Verified via `u02_tests::history_collapses_search_edits_dedups_tabs_and_bounds_length`. |
 | U04 | Stale discovery and lyric results | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
 | U05 | Pause and completion race | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
 | N03 | Unbounded registry and search cache | P2 | Confirmed | 7 | Pending | Awaiting Phase 7. |
