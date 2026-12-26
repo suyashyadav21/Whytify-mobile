@@ -1,0 +1,238 @@
+# Whytify Mobile — Phase 7.5A Performance Baseline & Motion Architecture Audit
+
+Status: **7.5A complete (audit & measurement plan only; no optimization or motion code implemented).**
+Baseline source: `d652729` (branch `r7-release-hardening`, Phases 0–7 host-verified; R7.3J installed on `SM_A176B`).
+Reference video names (user-supplied; **files not accessible in workspace**, not claimed as inspected):
+- Spotify interaction quality reference: `WhatsApp Video 2026-12-26 at 08.48.06.mp4`
+- Current Whytify recording: `WhatsApp Video 2026-12-26 at 08.49.06.mp4`
+
+Preserves Whytify branding, dynamic artwork theming (`Cover`), ambient backgrounds, playback reliability, and all Phase 0–7 guarantees.
+
+---
+
+## 1. Phase 7.5 Subphase Structure
+
+- **7.5A** — Performance baseline and motion architecture audit *(this document; authorized now)*.
+- **7.5B** — Actual performance optimization (remove unnecessary remounts, decouple high-frequency signal subscriptions, eliminate layout-triggering animations & blocking cache writes, add bounded retention).
+- **7.5C** — Motion design and loading system (unified motion tokens, immediate touch feedback, reusable circular loader + skeletons, seamless loading-to-content transitions).
+- **7.5D** — Application-wide polish and comparative physical acceptance (60 Hz / 90 Hz median & p95 verification on `SM_A176B`, ordinary vs diagnostic Release comparison).
+
+---
+
+## 2. Actual Navigation Execution Path (Touch → First Visible Frame)
+
+```mermaid
+flowchart TD
+    A["Touch / pointerdown on BottomNavigation NavItem (WebView)"] --> B["CSS :active scale(0.95) over 110ms (immediate, compositor)"]
+    B --> C["pointerup / click fires Dioxus IPC event (Wry -> Tao drain)"]
+    C --> D["NavItem onclick: remember_mobile_navigation() mutates MOBILE_ROUTE_HISTORY"]
+    D --> E["Dioxus Router Link updates Route (use_route::<Route>())"]
+    E --> F["MobileShell re-renders (active, can_handle_back, has_track, header, nav, Outlet, MiniPlayer)"]
+    F --> G["div key='{active.key()}' UNMOUNTS old tab DOM & MOUNTS new tab subtree"]
+    G --> H["use_effect #1: MOBILE_ROUTE_HISTORY push"]
+    G --> I["use_effect #2: MOBILE_SEARCH_QUERY sync (Search only)"]
+    G --> J["use_effect #3: document::eval() scroll save + setTimeout(scrollTop, 0)"]
+    G --> K["Destination mount: cache reads, use_hook prefetch_tracks(), async spawns"]
+    K --> L["VirtualDom diff -> WebSocket 24B-header edit batch -> Blob -> apply -> 25B ACK"]
+    L --> M["WebView style recalc + layout + paint + composite -> First destination frame"]
+```
+
+### Source References
+- Shell & `Outlet`: `src/features/mobile.rs:154-262` (`MobileShell`), `src/features/mobile.rs:243` (`div { key: "{active.key()}", class: "ow-enter min-h-full", Outlet::<Route> {} }`)
+- Navigation items: `src/features/mobile.rs:285-320` (`BottomNavigation`, `NavItem`)
+- History & Back: `src/features/mobile.rs:15-75` (`MOBILE_ROUTE_HISTORY`, `SKIP_NEXT_ROUTE_TARGET`, `navigate_mobile_back`)
+- Routes: `src/routes.rs:18-62` (`Route::search_route`, `Route::is_detail`)
+- Scroll restore JS eval: `src/features/mobile.rs:176-183`
+- Edit transport & ACK: `vendor/dioxus-desktop-0.7.10/src/edits.rs` + `protocol.rs`
+
+### Key Structural Findings
+- **Does Header / BottomNav / Rail / MiniPlayer remount on tab switch?** No — they stay mounted inside `MobileShell`, **but** they still **rerender** whenever `MobileShell` re-executes (on route change, `MOBILE_ROUTE_HISTORY` write, `DRAWER`, `FULLSCREEN`, `SHORTCUTS_OPEN`, or `QUEUE` change via `ctl::current_track()`).
+- **Does the tab destination remount?** **Yes — 100% teardown and remount** on every tab switch because `div { key: "{active.key()}", ... }` forces Dioxus to destroy the old destination subtree and create a new one.
+- **Does selection depend on destination rendering?** **Yes.** `NavItem`'s active class (`ow-nav-active text-accent-text`) and `aria-current="page"` are derived solely from `use_route::<Route>()`, which only renders visually *after* the IPC round-trip, `MobileShell` rerender, destination mount, VirtualDom diff, WebSocket transport, and WebView paint complete.
+
+---
+
+## 3. Confirmed Bottlenecks vs Unmeasured Hypotheses
+
+### Confirmed Source Bottlenecks
+1. **Full tab subtree teardown (`src/features/mobile.rs:243`)**: `key: "{active.key()}"` destroys and remounts the entire destination DOM, resetting component signals, restarting CSS `.ow-enter`, and re-running `use_hook`/`use_effect` initialization on every switch.
+2. **Full Library sub-tab teardown (`src/features/library/page.rs:75`)**: `TabPanel { key: "{current}", ... }` remounts `PlaylistsTab`, `LikedTab`, `DownloadsTab`, `HistoryTab`, and `LocalTab` on every sub-tab tap.
+3. **Repeated `prefetch_tracks` on Home remount (`src/features/home/sections.rs:32`)**: `TrackCards` runs `controller::prefetch_tracks(&tracks)` inside `use_hook`; every Home visit re-triggers prefetch work for recent, liked, mixes, recommended, and discover rows.
+4. **Synchronous `document::eval` + `setTimeout(..., 0)` scroll hack (`src/features/mobile.rs:176-183`)**: fires an extra JS eval round-trip on every tab switch.
+5. **Double nested `.ow-enter` on Home (`src/features/mobile.rs:243` + `src/features/home/page.rs:58`)** and **duplicate `@keyframes ow-page-in` / `.ow-enter` CSS definitions (`tools/tailwind.css:720-726` vs `773-779`)**.
+6. **Layout-triggering `width` animations**:
+   - `MiniPlayer` progress bar (`src/features/mobile.rs:647`): `transition-[width] duration-150` updated at 4 Hz (`ctl::POSITION.read()`). Should use compositor-only `transform: scaleX(...)`.
+   - `ProgressBar` (`src/ui/feedback.rs:51`): `transition-[width]`.
+7. **High-frequency / broad signal subscriptions**:
+   - `MobileShell` reads `MOBILE_ROUTE_HISTORY`, `DRAWER`, `FULLSCREEN`, `SHORTCUTS_OPEN`, and `ctl::current_track()` (via `QUEUE.read()`).
+   - `NowPlaying` (`src/features/player/mobile.rs:30`) reads `*ctl::POSITION.read()` (4 Hz) on **radio** streams solely to poll `radio_now_playing`.
+   - `QueuePanel` (`src/features/player/queue_list.rs:38`) clones the full `QUEUE` and `upcoming().to_vec()` on every queue update.
+8. **Synchronous `palette.json` disk write under mutex (`src/backend/palette_net.rs:173-195`)**: `Cache::put` serializes ~75 KB JSON, writes temp, and renames while holding `global_cache().lock()` (host dev median **9.67 ms**, max **13.27 ms**).
+9. **Heavy blur filters on mobile WebView (`tools/tailwind.css:934-949`)**: `backdrop-filter: blur(8px–12px)` on sticky header, bottom nav, and floating mini-player plus `filter: blur(16px)` on `.ow-bd-layer` and `blur(10px)` on `NowPlaying` background image.
+
+### Unmeasured Hypotheses (Require Physical `SM_A176B` Baseline)
+- Exact ms share of IPC vs VirtualDom diff vs WebSocket edit transport vs WebView layout/paint on tab switch.
+- Whether `backdrop-filter` or `filter: blur()` causes measurable missed 90 Hz frames on `SM_A176B` GPU.
+- Whether `diagnostic` Release (`R7DIAG_ACK` + `console.log`) adds meaningful tab-switch latency vs ordinary Release.
+- Whether `TH01` dynamic artwork extraction/crossfade contributes to frame drops or UI stalls in real playback.
+- `F07` runtime mutex contention during rapid navigation + playback updates.
+
+---
+
+## 4. Recommended Immediate Touch-Feedback Architecture
+
+| Approach | Latency | Cancellation / Rapid Tap | Single Route Authority | Recovery Safe | Recommendation |
+|---|---|---|---|---|---|
+| CSS `:active` only | Instant (~1 frame) | Yes, only while finger down | Yes | Yes | Keep as baseline tactile press |
+| **CSS `:active` + Scoped local JS optimistic tab highlight (correlated by click intent / route)** | **Instant (<16–32 ms, zero IPC wait)** | High (overwrites previous pending tab, clears on route commit / `aria-current` change / recovery) | **Yes** (`use_route::<Route>()` remains sole truth) | Yes (DOM attribute cleared on remount/recovery) | **Recommended for 7.5B/C** |
+| Rust `NAV_INTENT` GlobalSignal | Waits for IPC → Rust → edit ACK | Good | Risk of split state | Requires reset | Only if JS-only highlight is insufficient |
+| Committed route-driven only *(current)* | Slowest (waits for full mount + ACK) | Perfect | Yes | Yes | Causes perceived lag reported by user |
+
+**Design contract for 7.5B/C:**
+- Keep **one** authoritative navigation state (`use_route::<Route>()` + `MOBILE_ROUTE_HISTORY`).
+- On `pointerdown` / `click` of a `NavItem`, a tiny scoped handler in `whytify-dom.js` (zero eval, strict allowlist, preserves CSP) immediately toggles `data-nav-pending` on the pressed tab (and clears any sibling's `data-nav-pending`) so icon and label transition toward `var(--ow-accent-text)` within 1–2 frames.
+- Once the real `aria-current="page"` commits from Rust (or on Back/cancel/remount/renderer recovery), `data-nav-pending` clears cleanly.
+- Respects `prefers-reduced-motion`, `data-low-power`, and `data-no-motion`.
+
+---
+
+## 5. Screen Retention & Caching Inventory
+
+| Screen | Current Retention | Lost on Tab Switch | Recommended Strategy (7.5B) |
+|---|---|---|---|
+| **Home** | Global signals (`GENRE_INDEX`, `RECS`, `FEED`, `MIXES`) survive; DOM & scroll reset | Component signals, scroll (JS eval workaround), re-runs `prefetch_tracks` | Keep lightweight global caches; deduplicate `prefetch_tracks`; avoid full remount if safe or preserve scroll natively |
+| **Search** | `MOBILE_SEARCH_QUERY` persists; `raw_draft`, `picked` tab, `phase` results reset on remount | Previous results, active tab, scroll | Retain last `(query, tab, Arc<Results>, scroll)` in bounded in-memory slot (1 entry) + keep `initial_value` / `S01` ownership intact |
+| **Library** | Store-backed data (`library()`); `TabPanel key` destroys sub-tab DOM | Sub-tab scroll, sort order, selection | Retain per-tab scroll + sort in lightweight map; never keep bulk selection across order changes (`U03`) |
+| **More** | Reads `settings()` + `QUEUE.len()` | Scroll only | Very cheap to mount; no DOM cache needed |
+| **Radio** | Local `stations`, `tab`, filters | Last search results & filter inputs | Optional bounded last-result cache keyed by query |
+| **Podcasts** | `store::podcasts()` persistent; `selected_feed`, `tab`, `search_results` local | Selected feed, search results | Retain `selected_feed` and `tab` in lightweight signal |
+| **Album / Artist** | Re-fetched from `api` on mount | Scroll, loaded details | Small bounded LRU (e.g. 8–12 entries) in backend/UI cache to make Back/revisit instant |
+| **Playlist** | Store-backed | Scroll, sort | Retain scroll/sort in lightweight map |
+| **Settings** | Store-backed | Scroll | Cheap; no DOM cache needed |
+| **Now Playing** | Presence-mounted overlay (`use_presence(..., 280)`) | Closed on dismiss | Keep overlay presence pattern; remove 4 Hz `POSITION` read when not needed |
+| **Queue** | Mounted when drawer open; clones full `QUEUE` | Scroll | Read slice/count carefully; avoid full clone on unrelated updates |
+| **Lyrics** | `LYRICS` global signal persists | Scroll | Keep existing global cache + `ACTIVE_LYRICS_REQ` guard (`U04`) |
+
+**Recommendation:** Prefer **lightweight bounded state retention** (last-results LRU + scroll/tab maps) over keeping every screen DOM subtree mounted indefinitely. Consider keeping at most the 4 primary tab roots mounted **only** after verifying `S01` input ownership, `use_effect` lifetimes, and renderer recovery behavior.
+
+---
+
+## 6. TH01 Artwork Pipeline & Host Benchmark Results
+
+**Hardware:** `12th Gen Intel(R) Core(TM) i7-12650H` (10 cores / 16 logical processors), Windows.
+**Build profile:** **dev / unoptimized** (`cargo test` default). **NOT Android ARM64 Release performance — host comparison only.**
+
+| Workload (`n = 30`, synthetic gradient PNG) | Payload | Median | p95 | Max |
+|---|---|---|---|---|
+| `from_image_bytes` 128×128 (Google `small_url` size) | 14,580 B | **18.26 ms** | **26.22 ms** | **26.58 ms** |
+| `from_image_bytes` 320×320 | 77,042 B | **55.66 ms** | **73.86 ms** | **76.23 ms** |
+| `from_image_bytes` 544×544 | 150,338 B | **141.92 ms** | **153.65 ms** | **161.88 ms** |
+| `from_image_bytes` 800×800 | 234,240 B | **281.28 ms** | **317.38 ms** | **542.19 ms** |
+| `Cache::put` (256 entries, sync JSON + tmp + rename under lock) | 75,289 B | **9.67 ms** | **11.93 ms** | **13.27 ms** |
+| `Cache::get` (256 entries, in-memory linear scan) | — | **5.80 µs** | **37.70 µs** | **74.00 µs** |
+
+**Limitations & Findings:**
+- `small_url()` requests 128px on Google CDN hosts, keeping decode cost modest; non-Google hosts (`sndcdn.com`, `audius.co`, etc.) can deliver larger images into `from_image_bytes`.
+- `Cache::put` holds `global_cache().lock()` across full JSON serialization and file rename. Moving `save()` off the lock onto `spawn_blocking` (debounced) removes that stall without disabling caching.
+- `THEME_JS` (`src/theme/script.rs`) retains the 700 ms registered CSS property interpolation and `#ow-bd-a`/`#ow-bd-b` opacity crossfade (`data-flat` under reduced motion / low power).
+- `WhytifyAudioBridge.kt::prefetchArtwork` runs separately with `instanceFollowRedirects = true` (already tracked under `L03`, Phase 8).
+- **Status:** `TH01` remains `Hypothesis — unresolved`; physical A/B grid (`R7_PHYSICAL_ACCEPTANCE.md` §4) is required.
+
+---
+
+## 7. Existing Motion & Loading Inventory (`tools/tailwind.css` & `src/ui/feedback.rs`)
+
+- **Existing CSS tokens (`tools/tailwind.css:197-203`)**:
+  - `--ow-dur-press: 100ms`, `--ow-dur-hover: 180ms`, `--ow-dur-panel: 280ms`, `--ow-dur-dialog: 240ms`, `--ow-dur-ambient: 700ms`, `--ow-ease: cubic-bezier(0.2, 0.8, 0.2, 1)`.
+  - Zeroed cleanly under `:root[data-low-power]`, `:root[data-no-motion]`, and `@media (prefers-reduced-motion: reduce)`.
+- **Compositor-friendly animations**: `ow-eq` (`scaleY`), `ow-spin` (`rotate`), `ow-shimmer` (`opacity`), `ow-fade-in/out` (`opacity`), `ow-pop-in/out` (`opacity` + `transform`), `ow-sheet-up/down` (`opacity` + `transform`), `ow-like-pop` (`scale`), `ow-bd-layer` (`opacity`), `ow-switch-thumb` (`translateX`), `ow-mini-content` (`translateX` + `opacity`).
+- **Issues found**:
+  - **Duplicate definitions**: `@keyframes ow-page-in` and `.ow-enter` defined twice (`720-726` `both` vs `773-779` `backwards`).
+  - **Double nested entrance**: `Home` renders `.ow-enter` inside `MobileShell`'s `.ow-enter`.
+  - **Layout-triggering transitions**: `MiniPlayer` progress bar (`width` at 4 Hz) and `ProgressBar` (`width`).
+  - **Unbounded spinner vs skeleton consistency**: `Spinner` (`800ms linear infinite`) exists, `Skeleton` (`ow-shimmer` 1.6s × 8) exists, **no** dedicated smooth circular indicator variant or unified loading-to-content crossfade wrapper yet.
+  - **Inconsistent press feedback**: `.ow-mobile-nav-item` uses `110ms` `scale(0.95)` and `180ms` color transition, `.ow-compact-tab` uses `scale(0.97)` — not yet unified across all cards, rows, and header buttons.
+
+---
+
+## 8. Proposed Phase 7.5C Motion Tokens (Targets — Not Measured)
+
+| Interaction | Proposed Target | Easing | Interruptible | Reduced / Low-Power |
+|---|---|---|---|---|
+| Visible touch feedback | `<= 50 ms` | Immediate press | Yes | Static tint |
+| Cached tab navigation | `<= 100 ms` | — | Yes | Immediate swap |
+| Nav icon & label accent | `120–150 ms` | `cubic-bezier(0.2, 0, 0, 1)` | Yes | `0 ms` |
+| Press / release | `100–180 ms` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | Yes | `0 ms` |
+| Page entrance | `150–220 ms` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | Yes | `0 ms` |
+| Circular loader revolution | `700–900 ms` (keep `800 ms`) | `linear` | — | Functional / static |
+| Loading → content reveal | `150–200 ms` | `ease-out` | Yes | `0 ms` |
+| Artwork appearance | `150–250 ms` | `ease-out` | Yes | `0 ms` |
+| Dynamic Cover theme crossfade | **Retain `700 ms`** | `ease-in-out` | Yes (seq-guarded) | Flat tint, `0 ms` |
+
+No artificial loading delays; no animation blocks immediate touch interaction.
+
+---
+
+## 9. Bounded Physical Instrumentation Design (Clock-Safe & Privacy-Safe)
+
+- **Separate clock domains explicitly** (never subtract across clocks):
+  - JS/WebView: `performance.now()` (`pointerdown` → `click` → `data-nav-pending` → `blob_rx` → `flush_done` → `rAF` paint commit).
+  - Rust host: existing `R7DiagHost` monotonic ms (`edit_seq`, `doc_seq`, `conn_seq`, `ack_ok`).
+  - Android system: `dumpsys gfxinfo com.suyashyadav21.whytify.poc framestats` (frame deadlines, GPU/draw/sync stages) and Perfetto FrameTimeline where supported.
+- **No per-frame disk writes, no raw queries/URLs/titles/media IDs**, strictly bounded numeric ring (existing 64-entry Kotlin ring + 128-entry Rust ring under `lifecycle-diagnostics`).
+- Distinguish DOM application (`flush_done` / `ack_ok`) from actual display presentation (`gfxinfo` / FrameTimeline).
+
+---
+
+## 10. Physical Baseline Measurement Protocol (`SM_A176B`, Android 17 / API 37)
+
+Do **not** modify system settings without explicit approval; capture pre/post settings diff every run.
+- **Navigation (`n >= 30` samples per key condition where practical)**:
+  - Cold Home → Search, Search → Library, Library → More.
+  - Repeated cached tab switching, rapid alternating tab taps, repeated active-tab taps.
+  - Tab switching during active playback, during artwork crossfade, and during slow provider loads.
+- **Frame pacing**: 60 Hz & 90 Hz (record actual active refresh rate without forcing changes unless approved): median, p95, missed deadlines, janky-frame % (`<10%` target), long stalls.
+- **Resources**: Main process PSS, WebView renderer PSS, CPU, thread count, memory trend across 30+ nav cycles.
+- **Motion matrix (compact, non-exhaustive)**: Cover accent on vs Fixed accent, animations on vs off, low-power mode on vs off.
+- **Loading matrix**: Cold, cached, slow network, offline, provider error, rapid switch away from pending load.
+
+---
+
+## 11. Recommended Baseline APK Strategy
+
+**Recommendation:** Build **one consolidated diagnostic Release baseline APK** (`.\scripts\build-android.ps1 -Release -LifecycleDiagnostics`) from current `r7-release-hardening` (`d652729`+) *when approved* — **not** three separate APKs yet.
+- **Why:** Installed `R7.3J` lacks the `S01` clear-button fix, Phase 6, and Phase 7. One consolidated diagnostic APK gives a clean pre-7.5B baseline *and* lets the user verify `S01` clear-button + Phase 6/7 fixes on the same install (`com.suyashyadav21.whytify.poc`, same dev cert, in-place `adb install -r`).
+- **Ordinary vs diagnostic comparison:** Build an ordinary Release APK **once** during Phase 7.5D (final acceptance) — or earlier only if diagnostic `R7DIAG_ACK` logging shows measurable overhead during the 7.5A baseline run.
+
+---
+
+## 12. Prioritized Phase 7.5B / 7.5C / 7.5D Sequence
+
+1. **7.5B — Performance Optimization (highest real-world impact first)**
+   1. Remove `div { key: "{active.key()}" }` full tab remount only after verifying `S01` / scroll / `use_effect` safety (or replace with bounded per-tab scroll/state retention).
+   2. Narrow signal subscriptions (`MobileShell`, `NowPlaying` radio `POSITION`, `QueuePanel` cloning).
+   3. Replace `MiniPlayer` and `ProgressBar` `width` transitions with compositor-only `transform: scaleX(...)`.
+   4. Deduplicate `TrackCards` `prefetch_tracks` and remove `MobileShell`'s `document::eval` scroll hack.
+   5. Move `palette_net::Cache::put` disk write off `global_cache().lock()` into debounced `spawn_blocking`.
+   6. Clean up duplicate `.ow-enter` CSS and nested Home `.ow-enter`; evaluate `backdrop-filter` blur cost from baseline measurements.
+2. **7.5C — Motion Design & Loading System**
+   1. Scoped instant `data-nav-pending` touch feedback in `whytify-dom.js` correlated with `aria-current="page"`.
+   2. Unified motion tokens (`tools/tailwind.css`), keeping `700 ms` dynamic Cover crossfade and full reduced-motion/low-power respect.
+   3. Reusable circular indicator + skeleton placeholders + seamless `150–200 ms` loading-to-content reveal tied strictly to real pending work.
+3. **7.5D — App-Wide Polish & Comparative Physical Acceptance**
+   1. Consistent press/release feedback across cards, rows, header buttons, controls, menus, sheets, and switches.
+   2. Full `SM_A176B` median/p95 + `gfxinfo` comparison against the 7.5A baseline (both diagnostic and ordinary Release).
+
+---
+
+## 13. Unresolved Release Requirements (Preserved — Not Silently Closed)
+
+- `D04` partial wipe failure recovery.
+- `D06` durable completion acknowledgement for operations claiming durable success.
+- `D07` physical SAF permission acquisition/revocation acceptance.
+- `F07` runtime lock-contention hypothesis.
+- `TH01` artwork-performance hypothesis.
+- `L04` controller command scope / JNI failure hypothesis.
+- Bluetooth silence investigation (live `AudioFlinger` capture before FX reset).
+- `L02` / `L03` Phase 8 security, backup eligibility, and artwork redirect privacy alignment.
+- `S01` clear-button regression fix (`0372c63`) remains host-verified, awaiting next APK physical check (original typing duplication bug is user-verified fixed on R7.3J).

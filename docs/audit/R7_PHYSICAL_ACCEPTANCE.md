@@ -96,3 +96,7 @@ One record per build and scenario with fixture class, prerequisites, run count, 
 - **U04 discovery & lyrics:** Verify region changes never display another region's cached shelves, mood chips handle rapid A→B→A switching without stale overwrites, and disabling lyrics mid-request blocks remote publication while keeping offline `.lrc` playback lyrics intact.
 - **U05 downloads:** Verify rapid pause → resume does not misclassify an in-flight canceled download as `Failed` (it requeues cleanly at the front of `PENDING`), and `cancel_all` suppresses failure toasts.
 - **TH01 controlled A/B grid:** Execute §4 above on-device before concluding whether dynamic Cover accents amplify or are independent of UI timing/jank. Do not remove dynamic artwork theming.
+
+## 10 · Phase 7.5A baseline measurement reference
+
+- Full navigation execution path, confirmed bottlenecks, host `TH01` dev-profile benchmark, recommended `data-nav-pending` architecture, motion tokens (retaining `700 ms` Cover crossfade), and reproducible `SM_A176B` baseline protocol (`n >= 30`, 60/90 Hz, `gfxinfo framestats` + Perfetto FrameTimeline, PSS/CPU, ordinary vs diagnostic Release) are defined in [R7_PERFORMANCE_BASELINE_PLAN.md](R7_PERFORMANCE_BASELINE_PLAN.md). No device changes or APK builds authorized under 7.5A.
