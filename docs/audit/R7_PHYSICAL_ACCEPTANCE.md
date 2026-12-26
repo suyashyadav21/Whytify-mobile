@@ -97,6 +97,7 @@ One record per build and scenario with fixture class, prerequisites, run count, 
 - **U05 downloads:** Verify rapid pause → resume does not misclassify an in-flight canceled download as `Failed` (it requeues cleanly at the front of `PENDING`), and `cancel_all` suppresses failure toasts.
 - **TH01 controlled A/B grid:** Execute §4 above on-device before concluding whether dynamic Cover accents amplify or are independent of UI timing/jank. Do not remove dynamic artwork theming.
 
-## 10 · Phase 7.5A baseline measurement reference
+## 10 · Phase 7.5A baseline measurement reference (`R7.3K-Baseline`)
 
-- Full navigation execution path, confirmed bottlenecks, host `TH01` dev-profile benchmark, recommended `data-nav-pending` architecture, motion tokens (retaining `700 ms` Cover crossfade), and reproducible `SM_A176B` baseline protocol (`n >= 30`, 60/90 Hz, `gfxinfo framestats` + Perfetto FrameTimeline, PSS/CPU, ordinary vs diagnostic Release) are defined in [R7_PERFORMANCE_BASELINE_PLAN.md](R7_PERFORMANCE_BASELINE_PLAN.md). No device changes or APK builds authorized under 7.5A.
+- **Built & offline-verified baseline APK (source `4b86a54`, awaiting install approval):** `target/r7-evidence/r7-3k-performance-baseline-apk/app-release-dev-signed.apk` (**20,168,620 bytes**, SHA-256 `F4752203BCC83AB6E9F019C6D170CA2EB2035E56B8E0FABD42F0BB150DC4F2EA`, cert `2edeaecb1371f5698716765b7a162b1971156526ac8ea47dffab8a67b20feb6a`, Release lint PASS).
+- Full navigation execution path, confirmed bottlenecks, host `TH01` dev-profile benchmark, recommended `data-nav-pending` architecture, motion tokens (retaining `700 ms` Cover crossfade), and reproducible `SM_A176B` baseline protocol (`n >= 30`, 60/90 Hz, `gfxinfo framestats` + Perfetto FrameTimeline, PSS/CPU, avoid screen recording during quantitative runs) are defined in [R7_PERFORMANCE_BASELINE_PLAN.md](R7_PERFORMANCE_BASELINE_PLAN.md). No ADB commands or device changes performed.

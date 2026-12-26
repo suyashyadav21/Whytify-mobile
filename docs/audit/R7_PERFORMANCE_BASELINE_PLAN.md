@@ -201,8 +201,16 @@ Do **not** modify system settings without explicit approval; capture pre/post se
 ## 11. Recommended Baseline APK Strategy
 
 **Recommendation:** Build **one consolidated diagnostic Release baseline APK** (`.\scripts\build-android.ps1 -Release -LifecycleDiagnostics`) from current `r7-release-hardening` (`d652729`+) *when approved* — **not** three separate APKs yet.
+- **Built & offline-verified (`R7.3K-Baseline`, source `4b86a54`):**
+  - Path: `target/r7-evidence/r7-3k-performance-baseline-apk/app-release-dev-signed.apk`
+  - Size: **20,168,620 bytes** (`libmain.so` `28,096,248 bytes`)
+  - SHA-256: `F4752203BCC83AB6E9F019C6D170CA2EB2035E56B8E0FABD42F0BB150DC4F2EA`
+  - Signing cert SHA-256: `2edeaecb1371f5698716765b7a162b1971156526ac8ea47dffab8a67b20feb6a` (v2/v3 verified, `zipalign -c 4` PASS, Release lint PASS, no exclusions)
+  - Build duration: **1,412.8 s** total (**4m 40s** Gradle)
+  - Zero extra instrumentation added so pre-7.5B navigation code remains unmodified. Note: exact JS `pointerdown` → first visible `data-nav-pending` paint stage is unavailable on this baseline until 7.5C introduces the pending attribute.
+  - Preserved APKs untouched: R7.3I (`20,152,236 B`), R7.3J (`20,172,716 B`).
 - **Why:** Installed `R7.3J` lacks the `S01` clear-button fix, Phase 6, and Phase 7. One consolidated diagnostic APK gives a clean pre-7.5B baseline *and* lets the user verify `S01` clear-button + Phase 6/7 fixes on the same install (`com.suyashyadav21.whytify.poc`, same dev cert, in-place `adb install -r`).
-- **Ordinary vs diagnostic comparison:** Build an ordinary Release APK **once** during Phase 7.5D (final acceptance) — or earlier only if diagnostic `R7DIAG_ACK` logging shows measurable overhead during the 7.5A baseline run.
+- **Ordinary vs diagnostic comparison:** Build an ordinary Release APK **once** during Phase 7.5D (final acceptance) — or earlier only if diagnostic `R7DIAG_ACK` logging shows measurable overhead during the baseline run.
 
 ---
 
