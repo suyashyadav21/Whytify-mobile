@@ -109,23 +109,48 @@ For TH01 measure src/theme/mod.rs use_ambient_theme, src/backend/palette_net.rs 
 
 **Gate, rollback and stop.** Require stable memory counts, no stale publication, no unintended requests, no inert actions and equal host progress across the theme matrix. Revert isolated provider or UI change on compatibility loss. Stop if a change needs new network approval, service, permission or UX decision.
 
-## 7.5 · UI/UX and Performance Optimization (proposed; separate from 40-finding audit inventory)
+## 7.5 · UI/UX, Motion Design, and Performance Optimization (proposed; separate from 40-finding audit inventory)
 
-**Status.** Proposed following R7.3I user feedback reporting Home, Search, Library, and More bottom navigation feels laggy and insufficiently smooth. Unmeasured performance observation — not classified as a confirmed source defect. No implementation or profiling authorized during Phase 3.
+**Status.** Proposed following R7.3I/R7.3J user feedback reporting Home, Search, Library, and More bottom navigation feels laggy and insufficiently smooth. Unmeasured performance observation — not classified as a confirmed source defect. No implementation or profiling authorized yet.
 
-**Scope.** Measure median and p95 latency (not averages or impressions alone) for:
-- Tap-to-feedback latency and tap-to-visible-content latency.
-- Cached and uncached navigation, screen remounting, and state retention.
-- Component rerender frequency, VirtualDom mutation size/frequency, and WebView layout/painting/compositing.
-- Artwork decoding/caching, dynamic theme performance, and animation frame pacing.
-- Search input responsiveness, scrolling/gesture smoothness, CPU and memory impact.
-- Diagnostic vs ordinary Release performance comparison.
+**Reference examples (user-supplied names; video files not accessible in workspace):**
+- Reference navigation/loading behavior: `WhatsApp Video 2026-12-26 at 08.48.06.mp4` (Spotify interaction quality reference — not copying Spotify branding or layout).
+- Current Whytify behavior: `WhatsApp Video 2026-12-26 at 08.49.06.mp4`.
+- Requirements below are derived from the user's explicit specifications; do not claim to have inspected unavailable video files.
 
-**Proposed targets (subject to physical baseline measurement).**
-- Visible tap feedback within 50 ms; cached navigation within 100 ms.
-- Smooth 60 Hz and 90 Hz frame pacing; <10% janky frames in defined representative interaction workloads.
-- No unnecessary blocking on network or storage operations during navigation.
-- Preserve dynamic artwork theming, ambient backgrounds, and animations.
+### A. Immediate navigation feedback
+- Home, Search, Library, and More must give immediate visible feedback on touch.
+- Separate visual navigation intent from destination content readiness (active icon/label transitions to theme accent without waiting for network, disk, artwork decode, destination mount, or large VirtualDom mutations).
+- Maintain one authoritative navigation state; correlate any optimistic local visual state with navigation intent and reconcile safely on rapid tab switches, rejected navigation, and renderer recovery.
+- Keep bottom navigation bar and mini-player stable across destination changes.
+
+### B. Motion design system
+- Define consistent tokens for duration, easing, press/release feedback, selection transitions, page/overlay entrances & exits, loading indicators, artwork appearance, and gesture transitions.
+- Proposed targets (not measured baselines):
+  - Visible touch feedback: <= 50 ms
+  - Cached navigation: <= 100 ms
+  - Icon color transition: 120–150 ms
+  - Press/release animation: 100–180 ms
+  - Page content entrance: 150–220 ms
+  - Circular loader rotation: 700–900 ms
+  - Loading-to-content transition: 150–200 ms
+  - Artwork appearance: 150–250 ms
+- Prefer interruptible compositor-friendly `transform`/`opacity` animations. Respect reduced motion, disabled animations, and low-power mode. Preserve dynamic artwork accent theming and Whytify's visual identity.
+
+### C. Loading presentation system
+- Reusable theme-aware components: smooth circular indicator (uncertain durations), skeleton placeholders (predictable song/album/artist/playlist layouts), cached-content presentation with subtle refresh feedback, smooth loading-to-content transitions, and clear empty/offline/error states with retry.
+- Tie indicators strictly to real pending work; avoid artificial delays, flashing loaders, stale loading states after rapid navigation, or blanking useful cached content.
+
+### D. Screen retention and actual performance
+- Investigate unnecessary destination remounts, redundant rerenders, route update overhead, repeated provider requests, artwork cache misses, image decode/palette extraction, large mutation batches, WebView layout/repaint costs, main-thread blocking, expensive blur/shadow/backdrop effects, and memory overhead from retained screens.
+- Use bounded caches and selective state retention (never unlimited mounted screens). Never sacrifice playback reliability or persistence correctness for animation performance.
+
+### E. Application-wide interaction audit
+- Apply consistent motion/feedback standards across bottom navigation, header buttons, search controls, song/album cards, play/pause/next/prev, like/unlike, mini-player gestures, Now Playing transitions, Queue/Lyrics, sliders/seek, settings switches, menus, dialogs, sheets, loading/error states, and library actions.
+
+### F. Physical performance acceptance
+- Measure median and p95 (not averages or impressions alone): tap-to-first-visible-feedback, tap-to-selected-nav-state, tap-to-first-destination-frame, tap-to-content-ready, 60/90 Hz frame pacing, janky frames (<10% target), CPU/memory overhead.
+- Cover cold & cached navigation, slow network, rapid navigation, dynamic Cover accent on, animations on/off, low-power mode, and ordinary vs diagnostic Release comparison. Do not claim reference-equivalent motion without physical comparison.
 
 ## 8 · Verify release privacy and compatibility — L01–L05, D07 and all regression gates
 
