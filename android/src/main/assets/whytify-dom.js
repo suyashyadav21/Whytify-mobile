@@ -195,5 +195,23 @@
             }
         }
         break;
+    case 'diag_exp':
+        if (Number.isInteger(d.mode) && d.mode >= 0 && d.mode <= 3) {
+            var old = document.getElementById('ow-diag-exp');
+            if (d.mode === 0) {
+                r.removeAttribute('data-diag-exp');
+                if (old && old.parentNode) old.parentNode.removeChild(old);
+            } else {
+                var css = d.mode === 1
+                    ? '.ow-mobile-shell .ow-mobile-nav-item{transition-property:transform,background-color !important;}'
+                    : d.mode === 2
+                    ? '.ow-mobile-header,.ow-mobile-nav-bottom,.ow-mobile-mini{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;}'
+                    : '.ow-enter,.ow-reveal{animation:none !important;}';
+                var tag = d.mode === 1 ? 'b' : d.mode === 2 ? 'c' : 'd';
+                r.setAttribute('data-diag-exp', tag);
+                style('ow-diag-exp', css);
+            }
+        }
+        break;
     }
 })

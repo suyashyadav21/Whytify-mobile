@@ -54,6 +54,10 @@ pub(crate) enum Update<'a> {
     TabScroll {
         tab: &'a str,
     },
+    #[cfg(feature = "lifecycle-diagnostics")]
+    DiagExp {
+        mode: u8,
+    },
 }
 
 pub(crate) fn apply(update: Update<'_>) {

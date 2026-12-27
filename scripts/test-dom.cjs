@@ -15,7 +15,7 @@ function page() {
         },
         getElementById: id => nodes.get(id),
         createElement: () => ({}),
-        head: { appendChild: node => nodes.set(node.id, node) },
+        head: { appendChild: node => { node.parentNode = context.document.head; nodes.set(node.id, node); }, removeChild: node => nodes.delete(node.id) },
     }, window: {} });
     const apply = data => vm.runInContext(`(${dispatcher})(${JSON.stringify(JSON.stringify(data))});`, context);
     return { apply, attrs, nodes, properties, context };
@@ -283,4 +283,33 @@ test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/c
     const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');
     const ephMatch = kt.match(/domEphemeralOps\s*=\s*setOf\(([^)]+)\)/);
     assert.ok(ephMatch && ephMatch[1].includes('"tab_scroll"'));
+});
+
+test('R7.3M: diag_exp cycles A->B->C->D->A with fixed CSS only and rejects invalid inputs', () => {
+    const p = page();
+    const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');
+    const ephMatch = kt.match(/domEphemeralOps\s*=\s*setOf\(([^)]+)\)/);
+    assert.ok(ephMatch && ephMatch[1].includes('"diag_exp"'), 'diag_exp must be ephemeral');
+
+    p.apply({ op: 'diag_exp', mode: '1' });
+    p.apply({ op: 'diag_exp', mode: 99 });
+    assert.equal(p.attrs.get('data-diag-exp'), undefined);
+    assert.equal(p.nodes.get('ow-diag-exp'), undefined);
+
+    p.apply({ op: 'diag_exp', mode: 1 });
+    assert.equal(p.attrs.get('data-diag-exp'), 'b');
+    assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('transition-property'));
+
+    p.apply({ op: 'diag_exp', mode: 2 });
+    assert.equal(p.attrs.get('data-diag-exp'), 'c');
+    assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('backdrop-filter:none'));
+    assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('.ow-mobile-header'));
+
+    p.apply({ op: 'diag_exp', mode: 3 });
+    assert.equal(p.attrs.get('data-diag-exp'), 'd');
+    assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('.ow-enter,.ow-reveal'));
+
+    p.apply({ op: 'diag_exp', mode: 0 });
+    assert.equal(p.attrs.get('data-diag-exp'), undefined);
+    assert.equal(p.nodes.get('ow-diag-exp'), undefined);
 });
