@@ -141,6 +141,19 @@ Secondary to `U02` and GPU regression. Likely contributors (unmeasured on-device
 
 ---
 
-## 7. Preserved Open Blockers & Requirements
+## 7. R7.3M Corrective Diagnostic APK Built & Offline-Verified (`bd5fd76`)
 
-All remain open until physically verified: `U02` (host-fixed; device acceptance pending), `PERF-01` GPU regression, WV renderer PSS (`<100 MiB`), main pre-nav PSS (`263.7 MiB` vs `<260 MiB`), `S01` regression check on optimized build, `D04`, `D06`, `D07`, `F07`, `TH01`, `L04`, Bluetooth silence, `L02`/`L03` (Phase 8), and extended freeze monitoring.
+- **Artifact:** `target/r7-evidence/r7-3m-corrective-diagnostic-apk/app-release-dev-signed.apk`
+- **Source revision:** `bd5fd76` (`r7-release-hardening`; includes `df78021`, `93cb2d7`, `50b26a0`, `bd5fd76`)
+- **Size / SHA-256:** **`20,193,196` bytes** (`libmain.so`: `28,155,184` B) / `0947DBA285804A0502A35E283A0BBAF10C0B1C820935E4E983B0FA08D83594FF`
+- **Signing cert SHA-256:** `2edeaecb1371f5698716765b7a162b1971156526ac8ea47dffab8a67b20feb6a` (v2 & v3 verified; matches R7.3H–L)
+- **Build:** `.\scripts\build-android.ps1 -Release -LifecycleDiagnostics` (Temurin JDK 17; **1,462.6 s** total / **1m 27s** Gradle; `lintVitalAnalyzeRelease` & `lintVitalRelease` PASS, zero exclusions; `zipalign -c 4` PASS).
+- **Offline verification:** `com.suyashyadav21.whytify.poc`, `versionCode=1`, `versionName=0.3.0`, `minSdk=26`, `targetSdk=35`, `arm64-v8a`, `MainActivity launchMode=singleTask`, permissions unchanged, `R4SafGrantRevocationReceiver` absent. `libmain.so` confirmed `android_sync_lock.rs` panic site **removed** (`True` in `R7.3L` → `False` in `R7.3M`), `diag_exp`, `Diagnostic Rendering Experiment (R7.3M)`, `data-nav-has-pending`, `.ow-enter`/`.ow-reveal` `backwards`, `set_input_value`, `tab_scroll`, `R7DiagHost`/`R7DiagRust`/`R7DIAG_ACK` all `True`, and old `nav:has([data-nav-pending` **absent**. `assets/whytify-dom.js` & DEX markers all `True`.
+- **Minor honest note:** `runtime_lock_poisoned` string was constant-folded away in Release because `edits.rs::host_diag` lacks a match arm for `"runtime_lock_poisoned"` (fail-closed `RUNTIME_LOCK_POISONED` behavior itself is compiled in; add the match arm in the next source pass without rebuilding `R7.3M`).
+- **Diagnostic-only A–D selector:** Located in **`Settings → About`** (invisible on `Home`/`Search`/`Library`/`More`, compiled out of non-diagnostic builds via `#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]`). Fixed enum `PerfExperiment { A=0, B=1, C=2, D=3 }`, in-memory only (resets to `A` on process start), emits `R7DIAG kind=diag_exp gen=<0..3>`, zero persistence, zero `eval`, zero arbitrary CSS, zero exported receivers.
+- **Mutex poisoning recovery limitation:** `RUNTIME_LOCK` is process-lifetime; Activity recreation does **not** reset `RUNTIME_LOCK_POISONED`. Full process restart is required to rebuild `VirtualDom`. Once poisoned, `poll_vdom()` returns early (no reload loop), JNI returns HTTP `503` / `SynchronousEventResponse(false)`, and `PlaybackActor`/persistence keep running.
+- **Next authorized physical session order:** (1) In-place install → (2) startup/bg-fg smoke → (3) `U02` Back check (stop if crash recurs) → (4) Config `A` baseline workloads → (5) compare vs `R7.3K`/`R7.3L` → (6) conditional paired `A/B`, `A/C`, `A/D` (screen with rapid `Search↔Library`, confirm wins with 120-tap B; Perfetto `--query` + short 15 s rapid trace + bounded longer trace only if needed) → (7) memory comparison → (8) user-assisted `S01` + playback regression.
+
+## 8. Preserved Open Blockers & Requirements
+
+All remain open until physically verified: `U02` (host-fixed; device acceptance pending), `PERF-01` GPU regression, WV renderer PSS (`<100 MiB`), main pre-nav PSS (`263.7 MiB` vs `<260 MiB`), `S01` regression check on optimized build, `D04`, `D06`, `D07`, `F07`, `TH01`, `L04`, Bluetooth silence, `L02`/`L03` (Phase 8), and extended freeze monitoring. Walkthrough recordings remain postponed.
