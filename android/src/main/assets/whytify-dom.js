@@ -99,7 +99,16 @@
                     if (typeof document.querySelectorAll === 'function') {
                         var els = document.querySelectorAll('[data-nav-pending]');
                         for (var i = 0; i < els.length; i++) els[i].removeAttribute('data-nav-pending');
+                        var navs = document.querySelectorAll('[data-nav-has-pending]');
+                        for (var j = 0; j < navs.length; j++) navs[j].removeAttribute('data-nav-has-pending');
                     }
+                }
+                function findNav(node) {
+                    while (node && node !== document) {
+                        if (node.tagName === 'NAV') return node;
+                        node = node.parentNode;
+                    }
+                    return null;
                 }
                 function isInside(parent, node) {
                     while (node && node !== document) {
@@ -147,6 +156,8 @@
                     clearPending();
                     pending = { seq: myIntent, key: key, el: info.el, clicked: false };
                     info.el.setAttribute('data-nav-pending', 'true');
+                    var nav = findNav(info.el);
+                    if (nav && nav.setAttribute) nav.setAttribute('data-nav-has-pending', 'true');
                     if (perf.length >= 64) perf.shift();
                     perf.push({ seq: myIntent, tDown: info.tDown, tUp: nowMs(), tCommit: 0 });
                     // Fast clear if pointerup never produced a click (e.g. gesture canceled).

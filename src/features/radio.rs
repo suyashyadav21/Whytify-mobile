@@ -176,7 +176,7 @@ pub fn RadioPage() -> Element {
 
             if loading() {
                 div { class: "flex items-center gap-2 py-8 text-sm text-muted",
-                    Spinner {}
+                    Spinner { accent: true }
                     span { {t("radio.loading")} }
                 }
             } else if showing.is_empty() {

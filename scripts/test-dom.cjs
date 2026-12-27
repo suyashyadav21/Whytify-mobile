@@ -181,7 +181,15 @@ test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/c
     p.context.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
     p.context.clearTimeout = () => {};
     p.context.document.addEventListener = (type, fn) => { listeners[type] = fn; };
-    p.context.document.querySelectorAll = () => [tabHome, tabSearch];
+    const navAttrs = {};
+    const navEl = {
+        tagName: 'NAV',
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(navAttrs, k) ? navAttrs[k] : null; },
+        setAttribute(k, v) { navAttrs[k] = v; },
+        removeAttribute(k) { delete navAttrs[k]; },
+        parentNode: p.context.document,
+    };
+    p.context.document.querySelectorAll = (sel) => sel === '[data-nav-has-pending]' ? (navAttrs['data-nav-has-pending'] ? [navEl] : []) : [tabHome, tabSearch];
     const main = { id: 'ow-main', scrollTop: 320 };
     p.nodes.set('ow-main', main);
 
@@ -193,7 +201,7 @@ test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/c
             getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
             setAttribute(k, v) { attrs[k] = v; },
             removeAttribute(k) { delete attrs[k]; },
-            parentNode: p.context.document,
+            parentNode: navEl,
         };
     };
     const tabHome = mkTab('home', true);
@@ -236,6 +244,7 @@ test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/c
     listeners.pointerup({ pointerId: 2, clientX: 12, clientY: 11, target: tabSearch });
     listeners.click({ target: tabSearch, defaultPrevented: false });
     assert.equal(tabSearch.getAttribute('data-nav-pending'), 'true');
+    assert.equal(navEl.getAttribute('data-nav-has-pending'), 'true');
     assert.equal(tabSearch.getAttribute('aria-current'), null, 'aria-current stays Rust-owned');
     p.apply({ op: 'tab_scroll', tab: 'home' }); // stale commit for home must NOT clear search pending
     assert.equal(tabSearch.getAttribute('data-nav-pending'), 'true');
@@ -245,6 +254,7 @@ test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/c
     tabHome.removeAttribute('aria-current');
     p.apply({ op: 'tab_scroll', tab: 'search' }); // authoritative aria-current + matching commit clears pending
     assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
+    assert.equal(navEl.getAttribute('data-nav-has-pending'), null);
     // Reset for subsequent checks.
     tabHome.setAttribute('aria-current', 'page');
     tabSearch.removeAttribute('aria-current');

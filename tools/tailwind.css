@@ -472,7 +472,7 @@
   .ow-indeterminate { animation: ow-indeterminate 1.4s var(--ow-ease) infinite; }
   .ow-spin { animation: ow-spin var(--ow-dur-spin) linear infinite; }
   .ow-shimmer { animation: ow-shimmer 1.6s ease-in-out 8; will-change: opacity; }
-  .ow-reveal { animation: ow-fade-in var(--ow-dur-reveal) ease-out both; }
+  .ow-reveal { animation: ow-fade-in var(--ow-dur-reveal) ease-out backwards; }
   .ow-press {
     transition:
       transform var(--ow-dur-press) var(--ow-ease-press),
@@ -733,7 +733,7 @@
 
 /* ===== Home + Search (cinematic pass) ===== */
 @keyframes ow-page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.ow-enter { animation: ow-page-in var(--ow-dur-page) var(--ow-ease) both; }
+.ow-enter { animation: ow-page-in var(--ow-dur-page) var(--ow-ease) backwards; }
 @media (prefers-reduced-motion: reduce) {
   .ow-enter, .ow-reveal { animation: none; }
 }
@@ -1136,7 +1136,7 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 .ow-mobile-shell .ow-mobile-nav-item[data-nav-pending="true"] {
   color: var(--ow-accent-text);
 }
-.ow-mobile-shell nav:has([data-nav-pending="true"]) .ow-mobile-nav-item.ow-nav-active:not([data-nav-pending="true"]) {
+.ow-mobile-shell [data-nav-has-pending="true"] .ow-mobile-nav-item.ow-nav-active:not([data-nav-pending="true"]) {
   color: var(--ow-muted);
 }
 /* Segmented controls never overflow horizontally on mobile viewports. */
