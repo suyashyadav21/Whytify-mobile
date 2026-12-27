@@ -215,19 +215,61 @@
 +DEALINGS IN THE SOFTWARE.
 --- a/src/android_sync_lock.rs
 +++ b/src/android_sync_lock.rs
-@@ -1,7 +1,7 @@
+@@ -1,11 +1,209 @@
  /// This is a hack to get around the fact that wry is currently not thread safe on android
  ///
  /// We want to acquire this mutex before doing anything with the virtualdom directly
--#[cfg(target_os = "android")]
++#[cfg(any(target_os = "android", test))]
++pub(crate) fn lock_or_mark_poisoned<'a>(
++    mutex: &'a std::sync::Mutex<()>,
++    poisoned_flag: &std::sync::atomic::AtomicBool,
++) -> Option<std::sync::MutexGuard<'a, ()>> {
++    use std::sync::atomic::Ordering;
++    if poisoned_flag.load(Ordering::Acquire) {
++        return None;
++    }
++    match mutex.lock() {
++        Ok(guard) => {
++            if poisoned_flag.load(Ordering::Acquire) {
++                None
++            } else {
++                Some(guard)
++            }
++        }
++        Err(_poisoned) => {
++            poisoned_flag.store(true, Ordering::Release);
++            None
++        }
++    }
++}
++
+ #[cfg(target_os = "android")]
+-pub fn android_runtime_lock() -> std::sync::MutexGuard<'static, ()> {
++static RUNTIME_LOCK_POISONED: std::sync::atomic::AtomicBool =
++    std::sync::atomic::AtomicBool::new(false);
++
++#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
++static POISON_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++#[cfg(target_os = "android")]
++#[allow(dead_code)]
++pub fn is_runtime_lock_poisoned() -> bool {
++    RUNTIME_LOCK_POISONED.load(std::sync::atomic::Ordering::Acquire)
++}
++
 +#[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
- pub fn android_runtime_lock() -> std::sync::MutexGuard<'static, ()> {
++pub fn try_android_runtime_lock() -> Option<std::sync::MutexGuard<'static, ()>> {
      use std::sync::{Mutex, OnceLock};
  
-@@ -9,3 +9,124 @@
+     static RUNTIME_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
  
-     RUNTIME_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap()
- }
+-    RUNTIME_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap()
+-}
++    lock_or_mark_poisoned(
++        RUNTIME_LOCK.get_or_init(|| Mutex::new(())),
++        &RUNTIME_LOCK_POISONED,
++    )
++}
 +
 +#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
 +pub mod diag {
@@ -321,7 +363,7 @@
 +}
 +
 +#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-+pub fn android_runtime_lock_tagged(tag: u8) -> TimedRuntimeGuard {
++pub fn try_android_runtime_lock_tagged(tag: u8) -> Option<TimedRuntimeGuard> {
 +    use std::sync::{atomic::Ordering, Mutex, OnceLock};
 +
 +    static RUNTIME_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -329,7 +371,16 @@
 +    diag::LAST_WAIT_ENTER_MS.store(diag::now_ms(), Ordering::Relaxed);
 +    diag::WAITERS.fetch_add(1, Ordering::Relaxed);
 +    let wait_start = std::time::Instant::now();
-+    let guard = RUNTIME_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap();
++    let Some(guard) = lock_or_mark_poisoned(
++        RUNTIME_LOCK.get_or_init(|| Mutex::new(())),
++        &RUNTIME_LOCK_POISONED,
++    ) else {
++        diag::WAITERS.fetch_sub(1, Ordering::Relaxed);
++        if !POISON_LOGGED.swap(true, Ordering::SeqCst) {
++            crate::edits::host_diag("runtime_lock_poisoned", tag as u64, 0);
++        }
++        return None;
++    };
 +    let wait_us = wait_start.elapsed().as_micros() as u64;
 +    let acquired_at = std::time::Instant::now();
 +    diag::WAITERS.fetch_sub(1, Ordering::Relaxed);
@@ -338,16 +389,44 @@
 +    diag::LAST_ACQUIRED_MS.store(diag::now_ms(), Ordering::Relaxed);
 +    diag::HOLDER_TAG.store(tag, Ordering::Relaxed);
 +    diag::HELD.store(true, Ordering::Relaxed);
-+    TimedRuntimeGuard {
++    Some(TimedRuntimeGuard {
 +        _guard: guard,
 +        acquired_at,
-+    }
++    })
 +}
 +
 +#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
 +#[allow(dead_code)]
-+pub fn android_runtime_lock() -> TimedRuntimeGuard {
-+    android_runtime_lock_tagged(diag::TAG_UNKNOWN)
++pub fn try_android_runtime_lock() -> Option<TimedRuntimeGuard> {
++    try_android_runtime_lock_tagged(diag::TAG_UNKNOWN)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::lock_or_mark_poisoned;
++    use std::sync::{
++        atomic::{AtomicBool, Ordering},
++        Arc, Mutex,
++    };
++
++    #[test]
++    fn poisoned_runtime_lock_fails_closed_without_panicking_or_reusing_state() {
++        let lock = Arc::new(Mutex::new(()));
++        let poisoned = Arc::new(AtomicBool::new(false));
++        assert!(lock_or_mark_poisoned(&lock, &poisoned).is_some());
++
++        let l2 = lock.clone();
++        let _ = std::thread::spawn(move || {
++            let _g = l2.lock().unwrap();
++            panic!("simulated main-thread panic while holding runtime lock");
++        })
++        .join();
++
++        assert!(lock_or_mark_poisoned(&lock, &poisoned).is_none());
++        assert!(poisoned.load(Ordering::Acquire));
++        // Repeated calls fail closed cleanly without panicking.
++        assert!(lock_or_mark_poisoned(&lock, &poisoned).is_none());
++    }
 +}
 --- a/src/app.rs
 +++ b/src/app.rs
@@ -372,7 +451,7 @@
          }
      }
  
-@@ -288,12 +294,34 @@
+@@ -288,12 +294,38 @@
      ///
      /// Let's rebuild it and then start polling it
      pub fn handle_initialize_msg(&mut self, id: WindowId) {
@@ -386,11 +465,15 @@
 +            return;
 +        };
 +        #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-+        let _lock = crate::android_sync_lock::android_runtime_lock();
++        let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
++            return;
++        };
 +        #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-+        let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
++        let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
 +            crate::android_sync_lock::diag::TAG_INIT,
-+        );
++        ) else {
++            return;
++        };
 +        #[cfg(target_os = "android")]
 +        view.edits.wry_queue.begin_document();
 +        #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
@@ -413,21 +496,27 @@
          view.edits.wry_queue.send_edits();
  
          #[cfg(not(target_os = "linux"))]
-@@ -334,8 +362,12 @@
+@@ -334,8 +366,17 @@
                      {
                          // This is a place where wry says it's threadsafe but it's actually not.
                          // If we're patching the app, we want to make sure it's not going to progress in the interim.
 -                        #[cfg(target_os = "android")]
+-                        let _lock = crate::android_sync_lock::android_runtime_lock();
 +                        #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-                         let _lock = crate::android_sync_lock::android_runtime_lock();
++                        let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock()
++                        else {
++                            continue;
++                        };
 +                        #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-+                        let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
++                        let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
 +                            crate::android_sync_lock::diag::TAG_HOT_RELOAD,
-+                        );
++                        ) else {
++                            continue;
++                        };
                          dioxus_devtools::apply_changes(&webview.dom, &hr_msg);
                      }
  
-@@ -418,6 +450,8 @@
+@@ -418,6 +459,8 @@
      /// All IO is done on the tokio runtime we started earlier
      pub fn poll_vdom(&mut self, id: WindowId) {
          let Some(view) = self.webviews.get_mut(&id) else {
@@ -3338,6 +3427,19 @@
 +        assert_eq!(rx.poll_unpin(&mut cx).map(|_| ()), Poll::Ready(()));
 +    }
 +}
+--- a/src/event_handlers.rs
++++ b/src/event_handlers.rs
+@@ -55,7 +55,9 @@
+         for (_, handler) in self.handlers.borrow_mut().iter_mut() {
+             // Avoid interacting with the runtime while something else is using it
+             #[cfg(target_os = "android")]
+-            let _lock = crate::android_sync_lock::android_runtime_lock();
++            let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
++                return;
++            };
+ 
+             // if this event does not apply to the window this listener cares about, continue
+             if let Event::WindowEvent { window_id, .. } = event {
 --- a/src/ipc.rs
 +++ b/src/ipc.rs
 @@ -19,6 +19,12 @@
@@ -3514,16 +3616,30 @@
          }
      }
  
-@@ -113,6 +147,33 @@
+@@ -113,6 +147,47 @@
          return None;
      }
  
 +    #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-+    let _lock = crate::android_sync_lock::android_runtime_lock();
++    let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
++        return Some(
++            Response::builder()
++                .status(StatusCode::SERVICE_UNAVAILABLE)
++                .body(Vec::new())
++                .unwrap(),
++        );
++    };
 +    #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-+    let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
++    let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
 +        crate::android_sync_lock::diag::TAG_INDEX,
-+    );
++    ) else {
++        return Some(
++            Response::builder()
++                .status(StatusCode::SERVICE_UNAVAILABLE)
++                .body(Vec::new())
++                .unwrap(),
++        );
++    };
 +    #[cfg(target_os = "android")]
 +    {
 +        let req_gen = request
@@ -3548,7 +3664,7 @@
      // Load a custom index file if provided
      let mut index = custom_index.unwrap_or_else(|| DEFAULT_INDEX.to_string());
  
-@@ -149,6 +210,254 @@
+@@ -149,6 +224,254 @@
  fn module_loader(root_id: &str, headless: bool, edit_state: &WebviewEdits) -> String {
      let edits_path = edit_state.wry_queue.edits_path();
      let expected_key = edit_state.wry_queue.required_server_key();
@@ -3803,7 +3919,7 @@
  
      format!(
          r#"
-@@ -161,7 +470,7 @@
+@@ -161,7 +484,7 @@
  
      // The native interpreter extends the sledgehammer interpreter with a few extra methods that we use for IPC
      window.interpreter = new NativeInterpreter("{BASE_URI}", {headless});
@@ -3874,16 +3990,20 @@
      }
  
      pub fn try_handle_event(
-@@ -78,17 +92,43 @@
+@@ -78,17 +92,47 @@
          let response = match serde_json::from_slice(&data_from_header) {
              Ok(event) => {
                  // we need to wait for the mutex lock to let us munge the main thread..
 +                #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-+                let _lock = crate::android_sync_lock::android_runtime_lock();
++                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
++                    return serde_json::to_vec(&SynchronousEventResponse::new(false));
++                };
 +                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-+                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
++                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
 +                    crate::android_sync_lock::diag::TAG_EVENT,
-+                );
++                ) else {
++                    return serde_json::to_vec(&SynchronousEventResponse::new(false));
++                };
                  #[cfg(target_os = "android")]
 -                let _lock = crate::android_sync_lock::android_runtime_lock();
 +                {
@@ -3923,7 +4043,7 @@
                  SynchronousEventResponse::new(false)
              }
          };
-@@ -200,6 +240,8 @@
+@@ -200,6 +244,8 @@
      pub edits: WebviewEdits,
      pub desktop_context: DesktopContext,
      pub waker: Waker,
@@ -3932,7 +4052,7 @@
  
      // Wry assumes the webcontext is alive for the lifetime of the webview.
      // We need to keep the webcontext alive, otherwise the webview will crash
-@@ -272,16 +314,19 @@
+@@ -272,16 +318,19 @@
          }));
          let edit_queue = shared.websocket.create_queue();
          let asset_handlers = AssetHandlerRegistry::new();
@@ -3953,7 +4073,7 @@
                  edits
              ];
  
-@@ -294,7 +339,9 @@
+@@ -294,7 +343,9 @@
  
                  protocol::desktop_handler(
                      request,
@@ -3964,7 +4084,7 @@
                      responder,
                      &edits,
                      custom_head.clone(),
-@@ -310,8 +357,21 @@
+@@ -310,8 +361,21 @@
              to_owned![shared.proxy];
              move |payload: wry::http::Request<String>| {
                  // defer the event to the main thread
@@ -3987,7 +4107,7 @@
                      _ = proxy.send_event(UserWindowEvent::Ipc { id: window_id, msg });
                  }
              }
-@@ -354,7 +414,11 @@
+@@ -354,7 +418,11 @@
          };
  
          let navigation_handler = cfg.navigation_handler.take();
@@ -4000,7 +4120,7 @@
  
          let mut webview = WebViewBuilder::new_with_web_context(&mut web_context)
              .with_bounds(wry::Rect {
-@@ -374,8 +438,24 @@
+@@ -374,8 +442,24 @@
                      || var.starts_with("https://dioxus.")
                  {
                      // After the page has loaded once, don't allow any more navigation
@@ -4027,7 +4147,7 @@
                  }
  
                  // External links always open somewhere else. Prevents the webview from navigating
-@@ -528,6 +608,8 @@
+@@ -528,6 +612,8 @@
              dom,
              edits,
              waker: tao_waker(shared.proxy.clone(), desktop_context.window.id()),
@@ -4036,7 +4156,7 @@
              desktop_context,
              _menu: menu,
              _web_context: web_context,
-@@ -535,6 +617,10 @@
+@@ -535,6 +621,10 @@
      }
  
      pub fn poll_vdom(&mut self) {
@@ -4047,7 +4167,7 @@
          let mut cx = std::task::Context::from_waker(&self.waker);
  
          // Continuously poll the virtualdom until it's pending
-@@ -546,46 +632,116 @@
+@@ -546,46 +636,128 @@
              // find the socket has been closed, we create a new socket and send it to
              // the webview to continue on
              // https://github.com/DioxusLabs/dioxus/issues/4374
@@ -4068,11 +4188,15 @@
 -            let edits_flushed_poll = self.edits.wry_queue.poll_edits_flushed(&mut cx);
 +            let (new_location, edits_flushed_poll, observed_doc_seq, should_recover) = {
 +                #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-+                let _lock = crate::android_sync_lock::android_runtime_lock();
++                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
++                    return;
++                };
 +                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-+                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
++                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
 +                    crate::android_sync_lock::diag::TAG_POLL_CHECK,
-+                );
++                ) else {
++                    return;
++                };
 +                let queue = &self.edits.wry_queue;
 +                #[cfg(target_os = "android")]
 +                let doc_seq = queue.document_seq();
@@ -4124,11 +4248,15 @@
              {
                  // lock the hack-ed in lock sync wry has some thread-safety issues with event handlers and async tasks
 +                #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-+                let _lock = crate::android_sync_lock::android_runtime_lock();
++                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
++                    return;
++                };
 +                #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-+                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
++                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
 +                    crate::android_sync_lock::diag::TAG_POLL_WORK,
-+                );
++                ) else {
++                    return;
++                };
                  #[cfg(target_os = "android")]
 -                let _lock = crate::android_sync_lock::android_runtime_lock();
 +                if !self.edits.wry_queue.is_document_ready()
@@ -4158,11 +4286,15 @@
  
              // lock the hack-ed in lock sync wry has some thread-safety issues with event handlers
 +            #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-+            let _lock = crate::android_sync_lock::android_runtime_lock();
++            let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
++                return;
++            };
 +            #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-+            let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
++            let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
 +                crate::android_sync_lock::diag::TAG_POLL_RENDER,
-+            );
++            ) else {
++                return;
++            };
 +            // Revalidate document readiness AND document generation under the final guard before mutating DOM.
              #[cfg(target_os = "android")]
 -            let _lock = crate::android_sync_lock::android_runtime_lock();
@@ -4183,7 +4315,7 @@
          }
      }
  
-@@ -667,3 +823,96 @@
+@@ -667,3 +839,96 @@
          window
      }
  }

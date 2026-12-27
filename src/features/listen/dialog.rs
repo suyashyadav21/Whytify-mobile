@@ -76,9 +76,12 @@ fn Start() -> Element {
     let mut tried = use_signal(|| false);
     let code = listen::parse_code(&input());
     let error = (tried() && code.is_none()).then(|| t("listen.bad_code"));
-    let mut submit = move || match listen::parse_code(&input.peek()) {
-        Some(code) => join(code),
-        None => tried.set(true),
+    let mut submit = move || {
+        let parsed = { listen::parse_code(&input.peek()) };
+        match parsed {
+            Some(code) => join(code),
+            None => tried.set(true),
+        }
     };
     rsx! {
         div { class: "flex flex-col gap-5",

@@ -298,11 +298,15 @@ impl App {
             return;
         };
         #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-        let _lock = crate::android_sync_lock::android_runtime_lock();
+        let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
+            return;
+        };
         #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-        let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+        let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
             crate::android_sync_lock::diag::TAG_INIT,
-        );
+        ) else {
+            return;
+        };
         #[cfg(target_os = "android")]
         view.edits.wry_queue.begin_document();
         #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
@@ -363,11 +367,16 @@ impl App {
                         // This is a place where wry says it's threadsafe but it's actually not.
                         // If we're patching the app, we want to make sure it's not going to progress in the interim.
                         #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-                        let _lock = crate::android_sync_lock::android_runtime_lock();
+                        let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock()
+                        else {
+                            continue;
+                        };
                         #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-                        let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+                        let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
                             crate::android_sync_lock::diag::TAG_HOT_RELOAD,
-                        );
+                        ) else {
+                            continue;
+                        };
                         dioxus_devtools::apply_changes(&webview.dom, &hr_msg);
                     }
 

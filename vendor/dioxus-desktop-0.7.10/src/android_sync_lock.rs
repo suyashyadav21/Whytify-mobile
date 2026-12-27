@@ -1,13 +1,53 @@
 /// This is a hack to get around the fact that wry is currently not thread safe on android
 ///
 /// We want to acquire this mutex before doing anything with the virtualdom directly
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn lock_or_mark_poisoned<'a>(
+    mutex: &'a std::sync::Mutex<()>,
+    poisoned_flag: &std::sync::atomic::AtomicBool,
+) -> Option<std::sync::MutexGuard<'a, ()>> {
+    use std::sync::atomic::Ordering;
+    if poisoned_flag.load(Ordering::Acquire) {
+        return None;
+    }
+    match mutex.lock() {
+        Ok(guard) => {
+            if poisoned_flag.load(Ordering::Acquire) {
+                None
+            } else {
+                Some(guard)
+            }
+        }
+        Err(_poisoned) => {
+            poisoned_flag.store(true, Ordering::Release);
+            None
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+static RUNTIME_LOCK_POISONED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+static POISON_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(target_os = "android")]
+#[allow(dead_code)]
+pub fn is_runtime_lock_poisoned() -> bool {
+    RUNTIME_LOCK_POISONED.load(std::sync::atomic::Ordering::Acquire)
+}
+
 #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-pub fn android_runtime_lock() -> std::sync::MutexGuard<'static, ()> {
+pub fn try_android_runtime_lock() -> Option<std::sync::MutexGuard<'static, ()>> {
     use std::sync::{Mutex, OnceLock};
 
     static RUNTIME_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
-    RUNTIME_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap()
+    lock_or_mark_poisoned(
+        RUNTIME_LOCK.get_or_init(|| Mutex::new(())),
+        &RUNTIME_LOCK_POISONED,
+    )
 }
 
 #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
@@ -102,7 +142,7 @@ impl Drop for TimedRuntimeGuard {
 }
 
 #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-pub fn android_runtime_lock_tagged(tag: u8) -> TimedRuntimeGuard {
+pub fn try_android_runtime_lock_tagged(tag: u8) -> Option<TimedRuntimeGuard> {
     use std::sync::{atomic::Ordering, Mutex, OnceLock};
 
     static RUNTIME_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -110,7 +150,16 @@ pub fn android_runtime_lock_tagged(tag: u8) -> TimedRuntimeGuard {
     diag::LAST_WAIT_ENTER_MS.store(diag::now_ms(), Ordering::Relaxed);
     diag::WAITERS.fetch_add(1, Ordering::Relaxed);
     let wait_start = std::time::Instant::now();
-    let guard = RUNTIME_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap();
+    let Some(guard) = lock_or_mark_poisoned(
+        RUNTIME_LOCK.get_or_init(|| Mutex::new(())),
+        &RUNTIME_LOCK_POISONED,
+    ) else {
+        diag::WAITERS.fetch_sub(1, Ordering::Relaxed);
+        if !POISON_LOGGED.swap(true, Ordering::SeqCst) {
+            crate::edits::host_diag("runtime_lock_poisoned", tag as u64, 0);
+        }
+        return None;
+    };
     let wait_us = wait_start.elapsed().as_micros() as u64;
     let acquired_at = std::time::Instant::now();
     diag::WAITERS.fetch_sub(1, Ordering::Relaxed);
@@ -119,14 +168,42 @@ pub fn android_runtime_lock_tagged(tag: u8) -> TimedRuntimeGuard {
     diag::LAST_ACQUIRED_MS.store(diag::now_ms(), Ordering::Relaxed);
     diag::HOLDER_TAG.store(tag, Ordering::Relaxed);
     diag::HELD.store(true, Ordering::Relaxed);
-    TimedRuntimeGuard {
+    Some(TimedRuntimeGuard {
         _guard: guard,
         acquired_at,
-    }
+    })
 }
 
 #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
 #[allow(dead_code)]
-pub fn android_runtime_lock() -> TimedRuntimeGuard {
-    android_runtime_lock_tagged(diag::TAG_UNKNOWN)
+pub fn try_android_runtime_lock() -> Option<TimedRuntimeGuard> {
+    try_android_runtime_lock_tagged(diag::TAG_UNKNOWN)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lock_or_mark_poisoned;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    };
+
+    #[test]
+    fn poisoned_runtime_lock_fails_closed_without_panicking_or_reusing_state() {
+        let lock = Arc::new(Mutex::new(()));
+        let poisoned = Arc::new(AtomicBool::new(false));
+        assert!(lock_or_mark_poisoned(&lock, &poisoned).is_some());
+
+        let l2 = lock.clone();
+        let _ = std::thread::spawn(move || {
+            let _g = l2.lock().unwrap();
+            panic!("simulated main-thread panic while holding runtime lock");
+        })
+        .join();
+
+        assert!(lock_or_mark_poisoned(&lock, &poisoned).is_none());
+        assert!(poisoned.load(Ordering::Acquire));
+        // Repeated calls fail closed cleanly without panicking.
+        assert!(lock_or_mark_poisoned(&lock, &poisoned).is_none());
+    }
 }

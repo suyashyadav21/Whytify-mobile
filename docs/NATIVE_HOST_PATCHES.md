@@ -142,3 +142,23 @@ Reviewed all six files that drifted after `ec29bf5` (`app.rs`, `edits.rs`,
     `document_seq` revalidation under `poll_vdom` Guards 2 & 3.
 - Regenerated review diffs and `sources.json`; `verify-native-host.py` passes
   (314 files verified).
+
+## Phase 7.5D.1 updates (2026-12-27)
+
+- `dioxus-desktop-0.7.10/src/{android_sync_lock,app,event_handlers,protocol,webview}.rs`
+  (secondary JNI `PoisonError` SIGABRT fix triggered by live `U02` panic):
+  - Replaced panicking `android_runtime_lock()` / `android_runtime_lock_tagged()`
+    `.lock().unwrap()` with fail-closed `try_android_runtime_lock()` /
+    `try_android_runtime_lock_tagged()` backed by `lock_or_mark_poisoned()`.
+  - Never calls `into_inner()` and never touches potentially inconsistent
+    `VirtualDom` state after poisoning; sets sticky `RUNTIME_LOCK_POISONED`,
+    decrements diagnostic `WAITERS`, and logs `runtime_lock_poisoned` once
+    under `lifecycle-diagnostics`.
+  - JNI-reachable handlers return HTTP `503 Service Unavailable`
+    (`protocol.rs::index_request`) or `SynchronousEventResponse::new(false)`
+    (`webview.rs::try_handle_event`) instead of unwinding across JNI (`SIGABRT`).
+  - Non-JNI runtime paths (`poll_vdom`, `handle_initialize_msg`, hot reload,
+    `event_handlers.rs`) return early without mutating corrupted state.
+  - Added portable `android_sync_lock::tests` regression coverage.
+- Regenerated review diffs and `sources.json`; `verify-native-host.py` passes
+  (314 files verified).

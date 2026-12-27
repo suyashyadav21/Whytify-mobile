@@ -55,6 +55,25 @@ fn pop_route(history: &mut Vec<Route>) -> Option<Route> {
     history.last().cloned()
 }
 
+/// Consume any one-shot skip target set by `navigate_mobile_back` using an explicitly
+/// short-lived write guard (avoids Rust 2021 `if let` temporary-lifetime `AlreadyBorrowedError`
+/// when reading via `.peek()` and then clearing via `.write()`).
+fn consume_skip_target(route: &Route) -> bool {
+    let expected = {
+        let mut slot = SKIP_NEXT_ROUTE_TARGET.write();
+        slot.take()
+    };
+    expected.is_some_and(|exp| same_mobile_page(&exp, route))
+}
+
+fn handle_mobile_route_effect(route: Route) {
+    if consume_skip_target(&route) {
+        return;
+    }
+    let mut history = MOBILE_ROUTE_HISTORY.write();
+    record_mobile_route(&mut history, route);
+}
+
 pub fn pop_mobile_back_route() -> Option<Route> {
     let mut history = MOBILE_ROUTE_HISTORY.write();
     pop_route(&mut history)
@@ -161,14 +180,7 @@ pub fn MobileShell() -> Element {
         .find(|tab| tab.matches(&route))
         .unwrap_or(Tab::Home);
     use_effect(use_reactive!(|route| {
-        if let Some(expected) = SKIP_NEXT_ROUTE_TARGET.peek().clone() {
-            *SKIP_NEXT_ROUTE_TARGET.write() = None;
-            if same_mobile_page(&expected, &route) {
-                return;
-            }
-        }
-        let mut history = MOBILE_ROUTE_HISTORY.write();
-        record_mobile_route(&mut history, route);
+        handle_mobile_route_effect(route);
     }));
     let can_handle_back = !matches!(&route, Route::Home {})
         || MOBILE_ROUTE_HISTORY.read().len() > 1
@@ -818,5 +830,134 @@ mod u02_tests {
             record_mobile_route(&mut h, r);
         }
         assert!(h.len() <= MAX_MOBILE_HISTORY);
+    }
+
+    #[test]
+    fn u02_repro_if_let_peek_clone_then_write_panics_on_real_global_signal() {
+        fn app() -> Element {
+            let mut ran = use_signal(|| false);
+            use_effect(move || {
+                if !ran() {
+                    ran.set(true);
+                    *SKIP_NEXT_ROUTE_TARGET.write() = Some(Route::Library {
+                        tab: "playlists".into(),
+                    });
+                    // Exact pre-fix pattern from MobileShell (Rust 2021 if-let temp lifetime).
+                    if let Some(expected) = SKIP_NEXT_ROUTE_TARGET.peek().clone() {
+                        *SKIP_NEXT_ROUTE_TARGET.write() = None;
+                        let _ = same_mobile_page(&expected, &Route::Search { q: String::new() });
+                    }
+                }
+            });
+            rsx! { div {} }
+        }
+        let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut dom = VirtualDom::new(app);
+            dom.rebuild_in_place();
+            dom.render_immediate(&mut dioxus_core::NoOpMutations);
+        }));
+        let msg = err
+            .expect_err("pre-fix if-let peek().clone() + write() must panic with AlreadyBorrowed")
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            msg.contains("AlreadyBorrowed"),
+            "unexpected panic message: {msg}"
+        );
+    }
+
+    #[test]
+    fn u02_back_navigation_and_skip_target_never_panic_on_real_global_signal() {
+        fn app() -> Element {
+            let mut ran = use_signal(|| false);
+            use_effect(move || {
+                if !ran() {
+                    ran.set(true);
+                    *MOBILE_ROUTE_HISTORY.write() = Vec::new();
+                    *SKIP_NEXT_ROUTE_TARGET.write() = None;
+
+                    // Search -> Library -> More
+                    handle_mobile_route_effect(Route::Search { q: "He".into() });
+                    handle_mobile_route_effect(Route::Search { q: "Hello".into() });
+                    handle_mobile_route_effect(Route::Library {
+                        tab: "playlists".into(),
+                    });
+                    handle_mobile_route_effect(Route::More {});
+                    assert_eq!(MOBILE_ROUTE_HISTORY.peek().len(), 3);
+
+                    // Back: More -> Library (skip target matches)
+                    let target1 = pop_mobile_back_route().expect("library");
+                    assert_eq!(
+                        target1,
+                        Route::Library {
+                            tab: "playlists".into()
+                        }
+                    );
+                    *SKIP_NEXT_ROUTE_TARGET.write() = Some(target1.clone());
+                    handle_mobile_route_effect(target1);
+                    assert!(SKIP_NEXT_ROUTE_TARGET.peek().is_none());
+                    assert_eq!(MOBILE_ROUTE_HISTORY.peek().len(), 2);
+
+                    // Back: Library -> Search (skip target matches — exact live crash path)
+                    let target2 = pop_mobile_back_route().expect("search");
+                    assert_eq!(target2, Route::Search { q: "Hello".into() });
+                    *SKIP_NEXT_ROUTE_TARGET.write() = Some(target2.clone());
+                    handle_mobile_route_effect(target2);
+                    assert!(SKIP_NEXT_ROUTE_TARGET.peek().is_none());
+                    assert_eq!(MOBILE_ROUTE_HISTORY.peek().len(), 1);
+
+                    // Repeated Back on single-entry / empty history
+                    assert_eq!(pop_mobile_back_route(), None);
+                    *MOBILE_ROUTE_HISTORY.write() = Vec::new();
+                    assert_eq!(pop_mobile_back_route(), None);
+
+                    // Mismatched skip target clears cleanly and records the real route
+                    *SKIP_NEXT_ROUTE_TARGET.write() = Some(Route::More {});
+                    handle_mobile_route_effect(Route::Album { id: "a1".into() });
+                    assert!(SKIP_NEXT_ROUTE_TARGET.peek().is_none());
+                    assert_eq!(
+                        MOBILE_ROUTE_HISTORY.peek().last(),
+                        Some(&Route::Album { id: "a1".into() })
+                    );
+
+                    // Same-page Search skip ignores differing query
+                    *SKIP_NEXT_ROUTE_TARGET.write() = Some(Route::Search { q: "a".into() });
+                    handle_mobile_route_effect(Route::Search { q: "b".into() });
+                    assert!(SKIP_NEXT_ROUTE_TARGET.peek().is_none());
+                    assert_eq!(MOBILE_ROUTE_HISTORY.peek().len(), 1);
+
+                    // Rapid A -> B -> A and nested detail pages
+                    handle_mobile_route_effect(Route::Home {});
+                    handle_mobile_route_effect(Route::Search { q: String::new() });
+                    handle_mobile_route_effect(Route::Home {});
+                    handle_mobile_route_effect(Route::Artist { id: "ar1".into() });
+                    assert_eq!(pop_mobile_back_route(), Some(Route::Home {}));
+
+                    // Overlay dismissal clears overlay before touching route history
+                    let hist_len = MOBILE_ROUTE_HISTORY.peek().len();
+                    *crate::features::player::state::FULLSCREEN.write() = true;
+                    assert!(crate::features::player::state::close_top_overlay());
+                    assert!(!*crate::features::player::state::FULLSCREEN.peek());
+                    assert_eq!(MOBILE_ROUTE_HISTORY.peek().len(), hist_len);
+
+                    // Renderer recovery / rapid cycling remains bounded
+                    *SKIP_NEXT_ROUTE_TARGET.write() = None;
+                    for i in 0..80 {
+                        let r = if i % 2 == 0 {
+                            Route::Home {}
+                        } else {
+                            Route::More {}
+                        };
+                        handle_mobile_route_effect(r);
+                    }
+                    assert!(MOBILE_ROUTE_HISTORY.peek().len() <= MAX_MOBILE_HISTORY);
+                }
+            });
+            rsx! { div {} }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        dom.render_immediate(&mut dioxus_core::NoOpMutations);
     }
 }

@@ -93,11 +93,15 @@ impl WebviewEdits {
             Ok(event) => {
                 // we need to wait for the mutex lock to let us munge the main thread..
                 #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-                let _lock = crate::android_sync_lock::android_runtime_lock();
+                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
+                    return serde_json::to_vec(&SynchronousEventResponse::new(false));
+                };
                 #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
                     crate::android_sync_lock::diag::TAG_EVENT,
-                );
+                ) else {
+                    return serde_json::to_vec(&SynchronousEventResponse::new(false));
+                };
                 #[cfg(target_os = "android")]
                 {
                     let req_gen = request
@@ -634,11 +638,15 @@ impl WebviewInstance {
             // https://github.com/DioxusLabs/dioxus/issues/4374
             let (new_location, edits_flushed_poll, observed_doc_seq, should_recover) = {
                 #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-                let _lock = crate::android_sync_lock::android_runtime_lock();
+                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
+                    return;
+                };
                 #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
                     crate::android_sync_lock::diag::TAG_POLL_CHECK,
-                );
+                ) else {
+                    return;
+                };
                 let queue = &self.edits.wry_queue;
                 #[cfg(target_os = "android")]
                 let doc_seq = queue.document_seq();
@@ -690,11 +698,15 @@ impl WebviewInstance {
             {
                 // lock the hack-ed in lock sync wry has some thread-safety issues with event handlers and async tasks
                 #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-                let _lock = crate::android_sync_lock::android_runtime_lock();
+                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
+                    return;
+                };
                 #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-                let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+                let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
                     crate::android_sync_lock::diag::TAG_POLL_WORK,
-                );
+                ) else {
+                    return;
+                };
                 #[cfg(target_os = "android")]
                 if !self.edits.wry_queue.is_document_ready()
                     || self.edits.wry_queue.document_seq() != observed_doc_seq
@@ -721,11 +733,15 @@ impl WebviewInstance {
 
             // lock the hack-ed in lock sync wry has some thread-safety issues with event handlers
             #[cfg(all(target_os = "android", not(feature = "lifecycle-diagnostics")))]
-            let _lock = crate::android_sync_lock::android_runtime_lock();
+            let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock() else {
+                return;
+            };
             #[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-            let _lock = crate::android_sync_lock::android_runtime_lock_tagged(
+            let Some(_lock) = crate::android_sync_lock::try_android_runtime_lock_tagged(
                 crate::android_sync_lock::diag::TAG_POLL_RENDER,
-            );
+            ) else {
+                return;
+            };
             // Revalidate document readiness AND document generation under the final guard before mutating DOM.
             #[cfg(target_os = "android")]
             if !self.edits.wry_queue.is_document_ready()

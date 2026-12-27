@@ -92,7 +92,8 @@ fn use_search(q: String, tab: Tab, nonce: u64) -> Signal<Phase> {
     let mut task = use_signal(|| None::<Task>);
     use_effect(use_reactive!(|term, tab, lang, providers, nonce, link| {
         let ticket = guard.advance();
-        if let Some(old) = task.write().take() {
+        let old = { task.write().take() };
+        if let Some(old) = old {
             old.cancel();
         }
         if term.is_empty() {
