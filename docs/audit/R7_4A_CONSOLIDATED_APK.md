@@ -6,7 +6,18 @@ APK Source Commit: **`5b6eb99`** (`5b6eb9984de34c1cb4dca6bd325ce8a6aa775f39`)
 Prior Baseline Commits: `4fdc2c9` (Phase 7.6), `195ebd1` (Phase 7.6 closure), `3022fd7` (Phase 7.7), `fd26b31` (closure docs), `5b6eb99` (final pre-build safety fixes).
 Previous Physically Tested APK: `R7.3N` (Config `H` accepted `21/21 PASS`; `R7.3M` `22/22 PASS` preserved).
 
-**Status:** **APK packaged and offline verified — ready for authorized in-place installation (`GO`). Physical acceptance pending.** No ADB command run, no device accessed, no APK installed, no user data modified, no downloads, no remote Git operations, no desktop repo edits, no Phase 8 started.
+**Status:** **Installed in place over `R7.3N` on `SM-A176B` (`RZCYA1KNJTE`, Android 17 / API 37, `90 Hz`); automated Gates 1–2–3–5 complete (`target/r7-evidence/r7-4a-physical-acceptance/`); user-assisted visual/interaction/keyboard/playback checks pending.**
+
+### Physical Session Summary (2026-12-29, `PID=11692`, `WV_PID=11764`)
+- **Install & preservation:** `adb install -r` `Success`, `firstInstallTime=2026-12-15 21:15:23` unchanged, all 9 permissions preserved, `lastUpdateTime=2026-12-29 04:55:25`.
+- **Gate 1 (PASS):** Cold `TotalTime=253 ms` (`WaitTime=257 ms`), `PID 11692` unchanged across Home→return, `MediaSession active=true` (restored `PAUSED` at `0:02`, no autoplay), `0` fatal/panic/ANR/JNI/`audio_param_err` lines, `ws_close` on backgrounding recovered cleanly (`doc_seq=5`, `recovery_ok` in `272 ms`). Final counters: `eq=385 ew=385 ea=384 ed=1 ec=0 stale=0`, `tao=6463/6463 q=0`, `lock max_wait_us=1619 max_hold_us=55565`.
+- **Gate 2:** `U02` **`5/5 PASS`** (`Library` → `Search`, `PID 11692` unchanged); `S01` `#ow-mobile-search` present (`[48,462][1032,606]`; Samsung Keyboard typing & playback manual pending).
+- **Gate 3 (structural PASS; visual/interaction manual pending):** Home quick-access grid **`6` equal `477×174 px` cards** (`card#1` pinned `Liked`, above `Recommended for you`); `More → Bring a playlist` **`4` equal `375×330 px` 2×2 tiles** *(minor copy defect noted: `Local` accessibility label retains inherited `"this computer"` desktop copy)*; `Settings → About` **`ABOUT_EXP_COUNT=0`**, `192 px` clear above `MiniPlayer` (`[48,1539][1032,1719]` vs `[51,1911][747,2055]`); `NowPlaying` artwork (`822×825 px`) & artist buttons present.
+- **Gate 5 vs `R7.3N` Config `H` (`MiniPlayer` visible, `PAUSED`, `Thermal Status: 0`, battery `80%→85%` USB):**
+  - **Improved:** `W1` median total **`32.43 ms`** (vs `~38–39`), `W1` `p50` **`32 ms`** (vs `36`), `W1` **`gpu_p50` `5 ms` / `pd_gpu_p50` `4.27 ms`** (vs `~12–13`, confirming the `MiniPlayer` blur fix), settled WV renderer PSS **`107.7 MiB`** (vs `131.0 MiB`, **`-23.3 MiB`**), `1.52` edits/tap (vs `R7.3K` `2.05`).
+  - **Regressed / Open:** `W1` `p95` **`117 ms`** (vs `61`), `gpu_p95` `4950 ms` bucket / **`gt25=34`** (vs `17–18`; `W2` `Search↔Library` had NO `4950 ms` spike, `gpu_p50/p95=13/24 ms`, `gt25=5` — isolating the tail spike to `Home` cycles / quick-access card rendering); `main` peaked transiently at `297.0 MiB` after 170 rapid taps then settled at **`226.5 MiB`** (`<260 MiB` PASS); absolute jank (`95.69% / 97.5% / 93.85%` vs `<10%`) and WV PSS (`107.7 MiB` vs `<100 MiB`) remain open.
+- **Settings diff:** `screen_brightness 140→71` (auto-brightness `mode=1`), `accelerometer_rotation 0→1` (untouched by scripts); 16/18 settings identical.
+- **No source changes, rebuilds, personal-data edits, or destructive tests occurred.**
 
 ## 1. Pre-Build Safety Review & Final Fixes (`5b6eb99`)
 

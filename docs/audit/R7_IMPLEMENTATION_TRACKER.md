@@ -15,7 +15,7 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (`R7.4A` built & offline verified from `5b6eb99`; physical acceptance pending)
+## Summary counts (`R7.4A` installed on `SM-A176B`; automated gates complete; user manual checklist pending)
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
