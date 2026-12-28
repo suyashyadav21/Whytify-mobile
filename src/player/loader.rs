@@ -134,11 +134,14 @@ pub fn register_android_uris(entries: &[(String, String)]) {
     let _ = try_register_android_uris(entries);
 }
 
-/// Durably persist verified Android SAF `track_id -> content://` URI mappings using atomic
-/// temp+fsync+rename before updating the in-memory lookup map (D07).
-#[cfg(target_os = "android")]
-pub fn try_register_android_uris(entries: &[(String, String)]) -> Result<(), String> {
-    let map = android_uri_map();
+/// Merge validated Android SAF `track_id -> content://` URI mappings and persist atomically to
+/// `dir/android-uris.json` before mutating `map` so failures never leave memory ahead of disk (D07).
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn merge_and_persist_uri_map(
+    dir: &std::path::Path,
+    map: &std::sync::Mutex<std::collections::HashMap<String, String>>,
+    entries: &[(String, String)],
+) -> Result<(), String> {
     let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
     let mut next = guard.clone();
     for (track_id, uri) in entries {
@@ -151,14 +154,17 @@ pub fn try_register_android_uris(entries: &[(String, String)]) -> Result<(), Str
         }
     }
     let bytes = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
-    crate::store::persist::write_atomic(
-        &crate::backend::api::data_dir(),
-        "android-uris.json",
-        &bytes,
-    )
-    .map_err(|e| e.to_string())?;
+    crate::store::persist::write_atomic(dir, "android-uris.json", &bytes)
+        .map_err(|e| e.to_string())?;
     *guard = next;
     Ok(())
+}
+
+/// Durably persist verified Android SAF `track_id -> content://` URI mappings using atomic
+/// temp+fsync+rename before updating the in-memory lookup map (D07).
+#[cfg(target_os = "android")]
+pub fn try_register_android_uris(entries: &[(String, String)]) -> Result<(), String> {
+    merge_and_persist_uri_map(&crate::backend::api::data_dir(), android_uri_map(), entries)
 }
 
 #[cfg(target_os = "android")]
@@ -554,5 +560,78 @@ mod tests {
             id,
             "The server sent an unexpected answer."
         ));
+    }
+
+    #[test]
+    fn d07_uri_map_persists_atomically_rejects_bad_uris_and_rolls_back_on_error() {
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex};
+
+        let dir = std::env::temp_dir().join(format!("ow-d07-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let map = Arc::new(Mutex::new(HashMap::new()));
+
+        // Valid entry persists; invalid/control/non-content entries are rejected cleanly.
+        merge_and_persist_uri_map(
+            &dir,
+            &map,
+            &[
+                (
+                    "local-android-1".to_owned(),
+                    "content://com.android.externalstorage.documents/tree/1".to_owned(),
+                ),
+                ("bad-id".to_owned(), "content://x".to_owned()),
+                (
+                    "local-android-2".to_owned(),
+                    "file:///sdcard/evil.mp3".to_owned(),
+                ),
+                (
+                    "local-android-3".to_owned(),
+                    "content://ok\nctrl".to_owned(),
+                ),
+            ],
+        )
+        .expect("persist valid");
+        let persisted: HashMap<String, String> =
+            serde_json::from_slice(&std::fs::read(dir.join("android-uris.json")).unwrap()).unwrap();
+        assert_eq!(persisted.len(), 1);
+        assert!(persisted.contains_key("local-android-1"));
+
+        // Concurrent registrations never drop unrelated entries.
+        let mut handles = Vec::new();
+        for i in 0..8 {
+            let m = Arc::clone(&map);
+            let d = dir.clone();
+            handles.push(std::thread::spawn(move || {
+                merge_and_persist_uri_map(
+                    &d,
+                    &m,
+                    &[(
+                        format!("android-uri-{i}"),
+                        format!("content://provider/doc/{i}"),
+                    )],
+                )
+                .unwrap();
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(map.lock().unwrap().len(), 9);
+
+        // Simulated disk write failure leaves the in-memory map unchanged.
+        std::fs::remove_file(dir.join("android-uris.json")).unwrap();
+        std::fs::create_dir_all(dir.join("android-uris.json")).unwrap();
+        let res = merge_and_persist_uri_map(
+            &dir,
+            &map,
+            &[(
+                "local-android-fail".to_owned(),
+                "content://provider/fail".to_owned(),
+            )],
+        );
+        assert!(res.is_err());
+        assert!(!map.lock().unwrap().contains_key("local-android-fail"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

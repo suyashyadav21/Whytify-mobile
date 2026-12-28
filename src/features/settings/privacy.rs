@@ -143,8 +143,10 @@ pub fn Privacy() -> Element {
 enum Wiped {
     No,
     Done,
-    /// The folder is not clearly Whytify's, so nothing was deleted.
+    /// The folder is not clearly Whytify's, so nothing was halted or deleted.
     Refused,
+    /// Preflight passed and stores were halted, but the wipe could not complete cleanly.
+    HaltedPartial,
 }
 
 #[component]
@@ -154,7 +156,7 @@ fn WipeDialog(open: bool, on_close: EventHandler<()>) -> Element {
     let mut outcome = use_signal(WipeReport::default);
     let dir = api::data_dir().display().to_string();
     let ok = confirmation_matches(&typed());
-    let done = state() == Wiped::Done;
+    let done = state() == Wiped::Done || state() == Wiped::HaltedPartial;
     let footer = if done {
         rsx! {
             Button { onclick: move |_| quit(), {t("settings.privacy.wipe.quit")} }
@@ -174,11 +176,15 @@ fn WipeDialog(open: bool, on_close: EventHandler<()>) -> Element {
                     }
                     quiesce();
                     match wipe_own_data(&target) {
-                        Ok(report) => {
+                        Ok(report) if !report.journal_error => {
                             outcome.set(report);
                             state.set(Wiped::Done);
                         }
-                        Err(_) => state.set(Wiped::Refused),
+                        Ok(report) => {
+                            outcome.set(report);
+                            state.set(Wiped::HaltedPartial);
+                        }
+                        Err(_) => state.set(Wiped::HaltedPartial),
                     }
                 },
                 {t("settings.privacy.wipe.confirm")}
@@ -215,19 +221,33 @@ fn WipeDialog(open: bool, on_close: EventHandler<()>) -> Element {
 
 /// Honest result: how many files went, and which ones stay because another program uses them.
 fn wipe_result(report: &WipeReport) -> Element {
-    if report.locked.is_empty() {
+    if report.locked.is_empty() && !report.journal_error {
         return rsx! {
             Banner { kind: BannerKind::Success, {t("settings.privacy.wipe.done")} }
         };
     }
-    let text = t_args(
-        "settings.privacy.wipe.partial",
-        &[
-            ("deleted", &report.deleted.to_string()),
-            ("locked", &report.locked.len().to_string()),
-        ],
-    );
-    let names = report.locked.join(", ");
+    let text = if report.journal_error && report.locked.is_empty() {
+        t_args(
+            "settings.privacy.wipe.partial",
+            &[("deleted", &report.deleted.to_string()), ("locked", "1")],
+        )
+    } else {
+        t_args(
+            "settings.privacy.wipe.partial",
+            &[
+                ("deleted", &report.deleted.to_string()),
+                ("locked", &report.locked.len().to_string()),
+            ],
+        )
+    };
+    let names = if report.journal_error {
+        format!(
+            "{} (wipe journal incomplete — restart to retry)",
+            report.locked.join(", ")
+        )
+    } else {
+        report.locked.join(", ")
+    };
     rsx! {
         Banner { kind: BannerKind::Warning,
             p { "{text}" }

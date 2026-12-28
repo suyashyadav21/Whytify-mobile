@@ -111,14 +111,16 @@ object LocalLibraryScanner {
         return externalStorageLocationKey("$volume:$path")
     }
 
+    private val prefsLock = Any()
+
     fun rememberFile(context: Context, uri: Uri) = remember(context, FILE_URIS, uri)
     fun rememberTree(context: Context, uri: Uri) = remember(context, TREE_URIS, uri)
 
-    private fun remember(context: Context, key: String, uri: Uri) {
+    private fun remember(context: Context, key: String, uri: Uri): Boolean = synchronized(prefsLock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val values = prefs.getStringSet(key, emptySet()).orEmpty().toMutableSet()
         values += uri.toString()
-        prefs.edit().putStringSet(key, values).apply()
+        prefs.edit().putStringSet(key, values).commit()
     }
 
     fun displayName(context: Context, uri: Uri): String? = try {

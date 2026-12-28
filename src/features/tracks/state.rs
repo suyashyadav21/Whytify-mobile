@@ -21,19 +21,74 @@ pub fn library() -> Arc<Library> {
     store::library().get()
 }
 
+/// Explicit durability lifecycle states for user-visible mutations (D06).
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PersistAck {
+    Scheduled(u64),
+    Committed(u64),
+    Failed,
+}
+
+/// Correlate a completed disk flush `(written_gen, failed)` against the caller's `expected_gen`.
+/// Rejects stale completions from earlier generations so an older flush can never confirm a newer
+/// mutation (D06).
+#[cfg(test)]
+pub fn classify_commit_ack(expected_gen: u64, written_gen: u64, failed: bool) -> PersistAck {
+    if failed {
+        PersistAck::Failed
+    } else if written_gen >= expected_gen {
+        PersistAck::Committed(written_gen)
+    } else {
+        PersistAck::Scheduled(written_gen)
+    }
+}
+
 /// Apply a pure library change, persist it, tell subscribers, and report a failed write.
+/// Note (D06): returns `()` — this is the non-blocking accepted/scheduled fast path.
 pub fn update_library(f: impl FnOnce(&Library) -> Library) {
     let _ = try_update_library(f);
 }
 
-/// Apply a pure library change, returning `true` only when the store accepted it without error (D06).
+/// Apply a pure library change, returning `true` only when the store accepted and scheduled it
+/// without an immediate error (D06). Callers requiring disk-durability confirmation before closing
+/// a dialog or claiming durable success should use [`try_update_library_with_gen`] +
+/// [`await_library_commit`].
 pub fn try_update_library(f: impl FnOnce(&Library) -> Library) -> bool {
-    let ok = store::library().update(f).is_ok();
-    if !ok {
-        toast_error(t("error.store.write"));
+    try_update_library_with_gen(f).is_some()
+}
+
+/// Apply a pure library change and return the assigned generation when accepted and scheduled.
+pub fn try_update_library_with_gen(f: impl FnOnce(&Library) -> Library) -> Option<u64> {
+    match store::library().update_with_gen(f) {
+        Ok((_, gen)) => {
+            notify_library_changed();
+            Some(gen)
+        }
+        Err(_) => {
+            toast_error(t("error.store.write"));
+            notify_library_changed();
+            None
+        }
     }
-    notify_library_changed();
-    ok
+}
+
+/// Wait off the UI thread until `target_gen` is durably written to disk (D06).
+/// Shows the localized write-error toast if durability fails.
+pub async fn await_library_commit(target_gen: u64) -> Result<u64, store::StoreError> {
+    let res =
+        tokio::task::spawn_blocking(move || store::library().wait_for_commit(target_gen)).await;
+    match res {
+        Ok(Ok(written)) => Ok(written),
+        Ok(Err(e)) => {
+            toast_error(t("error.store.write"));
+            Err(e)
+        }
+        Err(e) => {
+            toast_error(t("error.store.write"));
+            Err(store::StoreError::Write(e.to_string()))
+        }
+    }
 }
 
 pub fn notify_library_changed() {
@@ -107,5 +162,13 @@ mod tests {
         };
         let after_pod = apply_toggle_like(&after_radio, &pod_track, None);
         assert!(after_pod.liked.is_empty());
+    }
+
+    #[test]
+    fn d06_classify_commit_ack_distinguishes_scheduled_committed_and_failed() {
+        assert_eq!(classify_commit_ack(5, 4, false), PersistAck::Scheduled(4));
+        assert_eq!(classify_commit_ack(5, 5, false), PersistAck::Committed(5));
+        assert_eq!(classify_commit_ack(5, 8, false), PersistAck::Committed(8));
+        assert_eq!(classify_commit_ack(5, 5, true), PersistAck::Failed);
     }
 }

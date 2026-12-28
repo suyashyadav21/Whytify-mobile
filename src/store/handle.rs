@@ -109,30 +109,83 @@ impl<T: Versioned> Store<T> {
     /// Replace the value with `f(current)` and return the new snapshot. The write happens soon
     /// on the background thread; the in-memory value is updated even if a write later fails (a
     /// failed earlier write is reported here until one succeeds). Read-only stores refuse.
+    ///
+    /// Note (D06): `Ok` means the in-memory mutation was **accepted and scheduled** — NOT yet
+    /// durably committed on disk. Callers needing durable confirmation should use
+    /// [`Self::update_with_gen`] paired with [`Self::wait_for_commit`].
     pub fn update(&self, f: impl FnOnce(&T) -> T) -> Result<Arc<T>, StoreError> {
+        self.update_with_gen(f).map(|(snap, _)| snap)
+    }
+
+    /// Replace the value with `f(current)` and return `(snapshot, mutation_gen)` so callers can
+    /// correlate asynchronous durable-commit acknowledgements accurately (D06).
+    pub fn update_with_gen(&self, f: impl FnOnce(&T) -> T) -> Result<(Arc<T>, u64), StoreError> {
         let _gate = lock_persistence();
-        self.update_locked(f)
+        self.update_locked_with_gen(f)
     }
 
     /// Caller holds the process-wide persistence gate.
+    #[cfg(test)]
     pub(crate) fn update_locked(&self, f: impl FnOnce(&T) -> T) -> Result<Arc<T>, StoreError> {
+        self.update_locked_with_gen(f).map(|(snap, _)| snap)
+    }
+
+    /// Caller holds the process-wide persistence gate.
+    pub(crate) fn update_locked_with_gen(
+        &self,
+        f: impl FnOnce(&T) -> T,
+    ) -> Result<(Arc<T>, u64), StoreError> {
         match self.inner.mode.load(Ordering::SeqCst) {
             READ_ONLY => return Err(StoreError::ReadOnly),
-            HALTED => return Ok(self.get()),
+            HALTED => return Ok((self.get(), self.inner.generation.load(Ordering::SeqCst))),
             _ => {}
         }
-        let next = {
+        let (next, gen) = {
             let mut guard = lock(&self.inner.state);
             let next = Arc::new(f(&guard).sanitize());
             *guard = next.clone();
-            self.inner.generation.fetch_add(1, Ordering::SeqCst);
-            next
+            let gen = self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
+            (next, gen)
         };
         self.schedule();
         if lock(&self.inner.io).failed {
             return Err(StoreError::Write("previous save failed".into()));
         }
-        Ok(next)
+        Ok((next, gen))
+    }
+
+    /// Current persistence status: `(latest_gen, written_gen, last_write_failed)`.
+    #[cfg(test)]
+    pub fn persist_status(&self) -> (u64, u64, bool) {
+        let io = lock(&self.inner.io);
+        (
+            self.inner.generation.load(Ordering::SeqCst),
+            io.written_gen,
+            io.failed,
+        )
+    }
+
+    /// Flush synchronously until `target_gen` is durably written to disk (or fails).
+    /// Returns the committed `written_gen` (`>= target_gen`) only when disk commit succeeds (D06).
+    /// Always run this off the UI thread (e.g. via `tokio::task::spawn_blocking`).
+    pub fn wait_for_commit(&self, target_gen: u64) -> Result<u64, StoreError> {
+        let _gate = lock_persistence();
+        {
+            let io = lock(&self.inner.io);
+            if io.written_gen >= target_gen && !io.failed {
+                return Ok(io.written_gen);
+            }
+        }
+        self.flush_locked()?;
+        let io = lock(&self.inner.io);
+        if io.failed {
+            return Err(StoreError::Write("save failed".into()));
+        }
+        if io.written_gen >= target_gen {
+            Ok(io.written_gen)
+        } else {
+            Err(StoreError::Write("commit generation not reached".into()))
+        }
     }
 
     fn schedule(&self) {
@@ -342,5 +395,82 @@ impl<T: Versioned> Inner<T> {
             io.last.insert(name, bytes.unwrap_or_default());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod d06_tests {
+    use super::*;
+    use crate::store::Settings;
+
+    fn temp_dir() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ow-d06-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn d06_generation_commit_acks_reopen_and_rejects_write_failure() {
+        let dir = temp_dir();
+        let store: Store<Settings> = Store::open(&dir);
+        let (_, g1) = store
+            .update_with_gen(|s| {
+                let mut n = s.clone();
+                n.accent = "pink".into();
+                n
+            })
+            .expect("accepted");
+        assert_eq!(g1, 1);
+        let committed = store.wait_for_commit(g1).expect("committed");
+        assert!(committed >= g1);
+        let (cur, written, failed) = store.persist_status();
+        assert_eq!((cur, written, failed), (1, 1, false));
+
+        // Reopen from disk confirms durable commit.
+        let reopened: Store<Settings> = Store::open(&dir);
+        assert_eq!(reopened.get().accent, "pink");
+
+        // Concurrent/superseded updates advance generations monotonically.
+        let (_, g2) = store
+            .update_with_gen(|s| {
+                let mut n = s.clone();
+                n.accent = "teal".into();
+                n
+            })
+            .expect("g2");
+        let (_, g3) = store
+            .update_with_gen(|s| {
+                let mut n = s.clone();
+                n.accent = "blue".into();
+                n
+            })
+            .expect("g3");
+        assert!(g3 > g2);
+        assert!(store.wait_for_commit(g3).expect("g3 commit") >= g3);
+
+        // Force a disk write failure by placing a directory at settings.json (rename fails on Win/POSIX).
+        let _ = std::fs::remove_file(dir.join("settings.json"));
+        std::fs::create_dir_all(dir.join("settings.json")).unwrap();
+        let (_, g4) = store
+            .update_with_gen(|s| {
+                let mut n = s.clone();
+                n.accent = "orange".into();
+                n
+            })
+            .expect("scheduled");
+        assert!(store.wait_for_commit(g4).is_err());
+        assert!(store.persist_status().2, "failed flag must stay true");
+
+        // Remove blocker and retry succeeds cleanly.
+        std::fs::remove_dir_all(dir.join("settings.json")).unwrap();
+        let retry_gen = store.wait_for_commit(g4).expect("retry succeeds");
+        assert!(retry_gen >= g4);
+        assert!(!store.persist_status().2);
+        let reopened_final: Store<Settings> = Store::open(&dir);
+        assert_eq!(reopened_final.get().accent, "orange");
+        drop(store);
+        drop(reopened);
+        drop(reopened_final);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

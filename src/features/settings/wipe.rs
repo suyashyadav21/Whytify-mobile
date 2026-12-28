@@ -13,6 +13,71 @@ pub struct WipeReport {
     pub deleted: usize,
     /// Names of files that could not be deleted (locked by another process).
     pub locked: Vec<String>,
+    /// True when the pending-wipe journal could not be written before deletion started.
+    pub journal_error: bool,
+}
+
+/// Delete Whytify's own data in `dir`. Refuses folders that are not clearly Whytify's.
+/// Writes a bounded pending-wipe journal atomically BEFORE the first delete and removes it ONLY
+/// when all owned files are deleted cleanly (`locked.is_empty()`), so interrupted or partial wipes
+/// are deterministically detectable and resumable on retry/startup (D04).
+///
+/// Note: multi-file deletion and Android `SharedPreferences`/SAF grants are not globally atomic;
+/// this journal provides crash-detectable, idempotent recovery across owned files.
+pub fn wipe_own_data(dir: &Path) -> Result<WipeReport, Refusal> {
+    datadir::check_wipe_target(dir)?;
+    let mut report = WipeReport::default();
+    if datadir::write_wipe_journal(dir, 0, 0).is_err() {
+        report.journal_error = true;
+        return Ok(report);
+    }
+    delete_matching(dir, is_own_file, &mut report);
+    delete_matching(&dir.join("cache"), is_cache_file, &mut report);
+    // Offline downloads use the same `<id>.audio|json|part` names as the cache.
+    delete_matching(&dir.join("downloads"), is_cache_file, &mut report);
+    delete_matching(&dir.join("covers"), is_cover_file, &mut report);
+    delete_matching(&dir.join("bin"), is_helper_file, &mut report);
+    delete_matching(
+        &dir.join(crate::backend::lyrics_cache::DIR),
+        crate::backend::lyrics_cache::is_cache_file,
+        &mut report,
+    );
+    delete_matching(&dir.join("backups"), is_pre_merge_backup, &mut report);
+    delete_matching(
+        &dir.join(crate::backend::watched::TAG_BACKUP_DIR),
+        is_tag_backup,
+        &mut report,
+    );
+    // Only folders that are now empty; anything else in them is not ours.
+    for sub in [
+        "cache",
+        "downloads",
+        "covers",
+        "bin",
+        "backups",
+        crate::backend::watched::TAG_BACKUP_DIR,
+        crate::backend::lyrics_cache::DIR,
+    ] {
+        let _ = std::fs::remove_dir(dir.join(sub));
+    }
+    if report.locked.is_empty() {
+        if datadir::clear_wipe_journal(dir).is_err() {
+            report.journal_error = true;
+        }
+    } else if datadir::write_wipe_journal(dir, report.deleted, report.locked.len()).is_err() {
+        report.journal_error = true;
+    }
+    Ok(report)
+}
+
+/// If a prior wipe left `.whytify-wipe-pending`, resume deleting only explicitly owned files.
+/// Returns `Ok(None)` when no wipe was pending.
+#[allow(dead_code)]
+pub fn recover_pending_wipe(dir: &Path) -> Result<Option<WipeReport>, Refusal> {
+    if !datadir::has_pending_wipe(dir) {
+        return Ok(None);
+    }
+    wipe_own_data(dir).map(Some)
 }
 
 /// `settings.json`, `library.json.tmp`, `library.json.corrupt-123`, `library.json.v2.bak`,
@@ -106,42 +171,6 @@ fn delete_matching(dir: &Path, is_ours: impl Fn(&str) -> bool, report: &mut Wipe
             Err(_) => report.locked.push(name),
         }
     }
-}
-
-/// Delete Whytify's own data in `dir`. Refuses folders that are not clearly Whytify's.
-pub fn wipe_own_data(dir: &Path) -> Result<WipeReport, Refusal> {
-    datadir::check_wipe_target(dir)?;
-    let mut report = WipeReport::default();
-    delete_matching(dir, is_own_file, &mut report);
-    delete_matching(&dir.join("cache"), is_cache_file, &mut report);
-    // Offline downloads use the same `<id>.audio|json|part` names as the cache.
-    delete_matching(&dir.join("downloads"), is_cache_file, &mut report);
-    delete_matching(&dir.join("covers"), is_cover_file, &mut report);
-    delete_matching(&dir.join("bin"), is_helper_file, &mut report);
-    delete_matching(
-        &dir.join(crate::backend::lyrics_cache::DIR),
-        crate::backend::lyrics_cache::is_cache_file,
-        &mut report,
-    );
-    delete_matching(&dir.join("backups"), is_pre_merge_backup, &mut report);
-    delete_matching(
-        &dir.join(crate::backend::watched::TAG_BACKUP_DIR),
-        is_tag_backup,
-        &mut report,
-    );
-    // Only folders that are now empty; anything else in them is not ours.
-    for sub in [
-        "cache",
-        "downloads",
-        "covers",
-        "bin",
-        "backups",
-        crate::backend::watched::TAG_BACKUP_DIR,
-        crate::backend::lyrics_cache::DIR,
-    ] {
-        let _ = std::fs::remove_dir(dir.join(sub));
-    }
-    Ok(report)
 }
 
 /// Stop everything that could write the files again: downloads, playback, then the background
@@ -302,6 +331,38 @@ mod tests {
         assert_eq!(r.deleted, 2);
         assert_eq!(r.locked, ["dQw4w9WgXcQ.audio"]);
         assert!(!d.join("library.json").exists() && d.join("cache").is_dir());
+        // Pending wipe journal must stay in place until the locked file is gone (D04).
+        assert!(datadir::has_pending_wipe(&d));
+        drop(_open);
+        let resumed = recover_pending_wipe(&d)
+            .expect("recover")
+            .expect("pending wipe existed");
+        assert_eq!(resumed.deleted, 1);
+        assert!(resumed.locked.is_empty());
+        assert!(!resumed.journal_error);
+        assert!(!datadir::has_pending_wipe(&d));
+        assert_eq!(recover_pending_wipe(&d).expect("idle"), None);
+    }
+
+    #[test]
+    fn d04_interrupted_wipe_recovers_only_owned_files_and_keeps_foreign_content() {
+        let d = temp();
+        datadir::write_marker(&d).expect("marker");
+        touch(&d.join("library.json"));
+        touch(&d.join("android-uris.json"));
+        touch(&d.join("personal.txt"));
+        datadir::write_wipe_journal(&d, 1, 2).expect("journal");
+        assert!(datadir::has_pending_wipe(&d));
+        let r = recover_pending_wipe(&d)
+            .expect("recover")
+            .expect("should resume");
+        assert_eq!(r.deleted, 2);
+        assert!(r.locked.is_empty());
+        assert!(!datadir::has_pending_wipe(&d));
+        assert!(d.join("personal.txt").exists());
+        assert!(!d.join("library.json").exists());
+        assert!(!d.join("android-uris.json").exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

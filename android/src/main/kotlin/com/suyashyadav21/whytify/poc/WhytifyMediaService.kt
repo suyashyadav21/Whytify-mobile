@@ -44,11 +44,15 @@ class WhytifyMediaService : MediaSessionService() {
         if (allZero) {
             try { equalizer?.release() } catch (_: Exception) {}
             equalizer = null
+            if (bassBoost == null) attachedSessionId = C.AUDIO_SESSION_ID_UNSET
             return
         }
         val player = exoPlayer ?: return
         val sessionId = player.audioSessionId
-        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) {
+            if (attachedSessionId != C.AUDIO_SESSION_ID_UNSET) releaseEffects()
+            return
+        }
         if (attachedSessionId != sessionId) {
             releaseEffects()
             attachedSessionId = sessionId
@@ -97,11 +101,15 @@ class WhytifyMediaService : MediaSessionService() {
         if (bassStrength == 0) {
             try { bassBoost?.release() } catch (_: Exception) {}
             bassBoost = null
+            if (equalizer == null) attachedSessionId = C.AUDIO_SESSION_ID_UNSET
             return
         }
         val player = exoPlayer ?: return
         val sessionId = player.audioSessionId
-        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) {
+            if (attachedSessionId != C.AUDIO_SESSION_ID_UNSET) releaseEffects()
+            return
+        }
         if (attachedSessionId != sessionId) {
             releaseEffects()
             attachedSessionId = sessionId

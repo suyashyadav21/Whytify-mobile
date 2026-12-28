@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 pub const MARKER: &str = ".whytify-data";
+pub const WIPE_MARKER: &str = ".whytify-wipe-pending";
 pub const LOCK_FILE: &str = ".whytify.lock";
 pub const CRASH_LOG: &str = "crash.log";
 /// A share link handed over by a second launch (see `features::share::inbox`).
@@ -122,6 +123,26 @@ pub fn check_wipe_target(dir: &Path) -> Result<(), Refusal> {
         Err(Refusal::NotOurs)
     } else {
         Ok(())
+    }
+}
+
+/// True when a prior data wipe began and has not yet completed cleanly (D04).
+pub fn has_pending_wipe(dir: &Path) -> bool {
+    dir.join(WIPE_MARKER).is_file()
+}
+
+/// Atomically persist bounded wipe progress before/after destructive deletion steps (D04).
+pub fn write_wipe_journal(dir: &Path, deleted: usize, locked_count: usize) -> std::io::Result<()> {
+    let payload = format!("{{\"version\":1,\"deleted\":{deleted},\"locked\":{locked_count}}}\n");
+    crate::store::persist::write_atomic(dir, WIPE_MARKER, payload.as_bytes())
+}
+
+/// Remove the pending wipe marker only once all owned files have been deleted cleanly.
+pub fn clear_wipe_journal(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(dir.join(WIPE_MARKER)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
 }
 
