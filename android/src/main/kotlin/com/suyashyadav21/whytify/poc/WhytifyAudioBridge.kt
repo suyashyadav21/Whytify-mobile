@@ -187,8 +187,7 @@ object WhytifyAudioBridge {
                 activityRef = WeakReference(activity)
                 // Reapplying the last validated DOM appearance after an external picker returns
                 // keeps the WebView palette and system bars aligned if Android recreated its view.
-                appearance.values.toList().forEach { payload -> applyDom(activity, payload) }
-                diagExpPayload?.let { payload -> applyDom(activity, payload) }
+                replayDomState(activity)
                 ensureController(app)
                 emitState()
                 if (bridgeConnected) nativeOnTransport(6)
@@ -236,10 +235,21 @@ object WhytifyAudioBridge {
     @JvmStatic
     fun restoreAppearance(activity: Activity) {
         registerLifecycle(activity)
-        appearance.values.toList().forEach { applyDom(activity, it) }
-        diagExpPayload?.let { applyDom(activity, it) }
+        replayDomState(activity)
         ensureController(activity)
         emitState()
+    }
+
+    private fun replayDomState(activity: Activity) {
+        mainHandler.post {
+            if (activity.isDestroyed || activity.isFinishing) return@post
+            val current = activityRef.get()
+            if (current != null && current !== activity) return@post
+            // Read latest cached state at execution time on mainHandler so an earlier queued
+            // applyDom() update from Rust can never be overwritten by a stale pre-read replay.
+            appearance.values.toList().forEach { payload -> evalTrustedDom(activity, payload) }
+            diagExpPayload?.let { payload -> evalTrustedDom(activity, payload) }
+        }
     }
 
     @JvmStatic
@@ -833,24 +843,36 @@ object WhytifyAudioBridge {
             if (op in domAppearanceOps) appearance[if (op == "clear_palette") "palette" else op] = payload
             val activity = activityRef.get() ?: return@post
             if (activity.isDestroyed || activity.isFinishing) return@post
-            val webView = findWebView(activity.window?.decorView) ?: return@post
-            // Only the packaged Dioxus document is trusted; never an external navigation.
-            val page = Uri.parse(webView.url ?: return@post)
-            if (page.scheme !in listOf("http", "https") || page.host != "dioxus.index.html" ||
-                page.port != -1 || page.userInfo != null) return@post
-            try {
-                if (op == "theme") {
-                    applySystemBars(
-                        activity,
-                        update.optString("system_bars_theme", update.optString("theme")),
-                    )
-                }
-                val script = domScript ?: context.assets.open("whytify-dom.js")
-                    .bufferedReader().use { it.readText() }.also { domScript = it }
-                webView.evaluateJavascript("($script)(${JSONObject.quote(payload)});", null)
-            } catch (_: Exception) {
-                // Malformed data or an unavailable document must not execute a fallback script.
+            evalTrustedDom(activity, payload, update, op)
+        }
+    }
+
+    private fun evalTrustedDom(
+        activity: Activity,
+        payload: String,
+        parsed: JSONObject? = null,
+        parsedOp: String? = null,
+    ) {
+        val update = parsed ?: try { JSONObject(payload) } catch (_: Exception) { return }
+        val op = parsedOp ?: update.optString("op")
+        if (op !in domAllowedOps) return
+        val webView = findWebView(activity.window?.decorView) ?: return
+        // Only the packaged Dioxus document is trusted; never an external navigation.
+        val page = Uri.parse(webView.url ?: return)
+        if (page.scheme !in listOf("http", "https") || page.host != "dioxus.index.html" ||
+            page.port != -1 || page.userInfo != null) return
+        try {
+            if (op == "theme") {
+                applySystemBars(
+                    activity,
+                    update.optString("system_bars_theme", update.optString("theme")),
+                )
             }
+            val script = domScript ?: activity.applicationContext.assets.open("whytify-dom.js")
+                .bufferedReader().use { it.readText() }.also { domScript = it }
+            webView.evaluateJavascript("($script)(${JSONObject.quote(payload)});", null)
+        } catch (_: Exception) {
+            // Malformed data or an unavailable document must not execute a fallback script.
         }
     }
 

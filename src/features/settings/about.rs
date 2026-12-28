@@ -186,10 +186,9 @@ fn diag_experiment_slot() -> Element {
 #[component]
 fn DiagExperimentCard() -> Element {
     use crate::lifecycle_diagnostics::{
-        experiment_mode, reset_experiment_mode, set_experiment_mode, PerfExperiment,
+        reset_experiment_mode, set_experiment_mode, PerfExperiment, DIAG_EXP_SIGNAL,
     };
-    let mut active = use_signal(experiment_mode);
-    let current = active();
+    let current = PerfExperiment::from_code(*DIAG_EXP_SIGNAL.read());
     rsx! {
         div { class: "mt-6", "data-diag-exp-panel": "true",
             Card {
@@ -207,7 +206,6 @@ fn DiagExperimentCard() -> Element {
                                 },
                                 onclick: move |_| {
                                     set_experiment_mode(mode);
-                                    active.set(mode);
                                 },
                                 "{mode.label()}"
                             }
@@ -216,7 +214,6 @@ fn DiagExperimentCard() -> Element {
                             variant: ButtonVariant::Ghost,
                             onclick: move |_| {
                                 reset_experiment_mode();
-                                active.set(PerfExperiment::A);
                             },
                             "Reset (A)"
                         }

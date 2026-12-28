@@ -314,15 +314,20 @@ test('R7.3N: diag_exp handles A/C/E/E+C/H with fixed CSS, rejects invalid, and s
     assert.equal(p.attrs.get('data-diag-exp'), 'ec');
     assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('.ow-mobile-header'));
 
-    // H (4): refined hybrid glass chrome using theme tokens & zero live backdrop-filter
+    // H (4): refined hybrid glass chrome using opaque theme tokens, color-mix fallbacks & zero live backdrop-filter
     p.apply({ op: 'diag_exp', mode: 4 });
     assert.equal(p.attrs.get('data-diag-exp'), 'h');
     const hCss = p.nodes.get('ow-diag-exp').textContent;
     assert.ok(hCss.includes('backdrop-filter:none'));
     assert.ok(hCss.includes('--ow-accent'));
-    assert.ok(hCss.includes('--ow-surface'));
+    assert.ok(hCss.includes('--ow-bg'));
+    assert.ok(hCss.includes('--ow-glass-solid'));
+    assert.ok(hCss.includes('background:var(--ow-glass) !important;'), 'H must include non-color-mix fallback for Chromium <111');
+    assert.ok(hCss.includes('background:var(--ow-bg) !important;'), 'H header must include non-color-mix fallback for Chromium <111');
+    assert.ok(!hCss.includes('--ow-surface'), 'H must NOT mix translucent 5-8% --ow-surface tokens without blur');
     assert.ok(hCss.includes('--ow-border'));
     assert.ok(!hCss.includes('will-change'));
+    assert.ok(kt.includes('private fun replayDomState('), 'Kotlin replay must read authoritative state on mainHandler');
 
     // A (0) and E (2): control CSS cleared
     p.apply({ op: 'diag_exp', mode: 2 });
@@ -331,7 +336,9 @@ test('R7.3N: diag_exp handles A/C/E/E+C/H with fixed CSS, rejects invalid, and s
     p.apply({ op: 'diag_exp', mode: 0 });
     assert.equal(p.attrs.get('data-diag-exp'), undefined);
 
-    // Simulate ordinary Release strip in build-android.ps1
+    // Simulate ordinary Release strip in build-android.ps1 (exact marker check)
+    const buildPs = fs.readFileSync('scripts/build-android.ps1', 'utf8');
+    assert.ok(buildPs.includes("R7DIAG_EXP_START") && buildPs.includes("R7DIAG_EXP_END"));
     const stripped = dispatcher.replace(/\s*\/\* R7DIAG_EXP_START \*\/[\s\S]*?\/\* R7DIAG_EXP_END \*\//g, '');
     assert.ok(!stripped.includes('diag_exp'), 'stripped ordinary JS must not contain diag_exp');
     assert.ok(!stripped.includes('ow-diag-exp'), 'stripped ordinary JS must not contain ow-diag-exp');

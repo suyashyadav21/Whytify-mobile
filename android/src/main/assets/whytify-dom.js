@@ -210,14 +210,20 @@
                 r.setAttribute('data-diag-exp', 'h');
                 style('ow-diag-exp',
                     '.ow-mobile-header{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;' +
+                    'background:var(--ow-bg) !important;' +
                     'background:linear-gradient(180deg,color-mix(in srgb,var(--ow-bg) 94%,var(--ow-accent) 6%) 0%,color-mix(in srgb,var(--ow-bg) 90%,transparent) 100%) !important;' +
-                    'border-bottom:1px solid color-mix(in srgb,var(--ow-border) 55%,transparent) !important;}' +
+                    'border-bottom:1px solid var(--ow-border) !important;' +
+                    'border-bottom:1px solid color-mix(in srgb,var(--ow-border) 60%,transparent) !important;}' +
                     '.ow-mobile-nav-bottom{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;' +
-                    'background:linear-gradient(180deg,color-mix(in srgb,var(--ow-surface) 92%,var(--ow-accent) 8%) 0%,color-mix(in srgb,var(--ow-bg) 96%,transparent) 100%) !important;' +
-                    'border-top:1px solid color-mix(in srgb,var(--ow-border) 60%,transparent) !important;}' +
+                    'background:var(--ow-glass) !important;' +
+                    'background:linear-gradient(180deg,color-mix(in srgb,var(--ow-glass-solid) 92%,var(--ow-accent) 8%) 0%,color-mix(in srgb,var(--ow-bg) 96%,transparent) 100%) !important;' +
+                    'border-top:1px solid var(--ow-border) !important;' +
+                    'border-top:1px solid color-mix(in srgb,var(--ow-border) 65%,transparent) !important;}' +
                     '.ow-mobile-mini{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;' +
-                    'background:linear-gradient(135deg,color-mix(in srgb,var(--ow-surface-2) 86%,var(--ow-accent) 14%) 0%,color-mix(in srgb,var(--ow-surface) 95%,transparent) 100%) !important;' +
-                    'border:1px solid color-mix(in srgb,var(--ow-border) 70%,transparent) !important;' +
+                    'background:var(--ow-glass) !important;' +
+                    'background:linear-gradient(135deg,color-mix(in srgb,var(--ow-glass-solid) 88%,var(--ow-accent) 12%) 0%,color-mix(in srgb,var(--ow-glass-solid) 95%,transparent) 100%) !important;' +
+                    'border:1px solid var(--ow-border) !important;' +
+                    'border:1px solid color-mix(in srgb,var(--ow-border) 75%,transparent) !important;' +
                     'box-shadow:0 4px 12px rgba(0,0,0,.18) !important;}');
             }
         }

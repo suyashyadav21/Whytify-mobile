@@ -194,6 +194,12 @@ Copy-Item -Path "$domAssets\*" -Destination $assetsDst -Force
 if (-not $LifecycleDiagnostics) {
     $copiedDomJs = Join-Path $assetsDst "whytify-dom.js"
     $domJsText = Get-Content -LiteralPath $copiedDomJs -Raw
+    $startMarker = '/* R7DIAG_EXP_START */'
+    $endMarker = '/* R7DIAG_EXP_END */'
+    if (([regex]::Matches($domJsText, [regex]::Escape($startMarker))).Count -ne 1 -or
+        ([regex]::Matches($domJsText, [regex]::Escape($endMarker))).Count -ne 1) {
+        throw "Diagnostic experiment JS markers missing or repeated in whytify-dom.js."
+    }
     $domJsStripped = [regex]::Replace($domJsText, '(?s)\s*/\* R7DIAG_EXP_START \*/.*?/\* R7DIAG_EXP_END \*/', '')
     if ($domJsStripped.Contains('diag_exp') -or $domJsStripped.Contains('ow-diag-exp')) {
         throw "Ordinary build unexpectedly retained diagnostic experiment JS handler."
