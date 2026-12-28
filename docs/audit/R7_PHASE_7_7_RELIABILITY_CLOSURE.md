@@ -7,6 +7,8 @@ Last physically tested APK: `R7.3N` (Config `H` accepted `21/21 PASS`; `R7.3M` `
 
 **Scope:** Host-side source review, Phase 7.6 closure corrections, verified Phase 7.7 source corrections, synthetic failure-injection tests, microbenchmarks, and documentation. **No APK built, no ADB run, no device accessed, no user data modified, no downloads, no remote Git operations, no desktop repo edits, no Phase 8 started.**
 
+> **`R7.4A` update (`5b6eb99`, 2026-12-29):** Pre-build safety fixes applied (`D04` strict journal schema/size/symlink validation, `D06` retry-safe `pending_commit` reuse in `AddToPlaylistDialog`, bounded `<=250 ms` single-consumption click suppression), full host suite passed (`540/0/7 ignored`), and **`R7.4A`** APK built & offline verified. See [R7_4A_CONSOLIDATED_APK.md](R7_4A_CONSOLIDATED_APK.md).
+
 ## 1. Phase 7.6 Closure Findings & Corrections (`A1`–`A4`)
 
 ### A1 · Now Playing Album/Single & Artist Navigation (`src/features/player/nav_meta.rs`, `src/features/mobile.rs`)

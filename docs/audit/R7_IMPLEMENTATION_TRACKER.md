@@ -15,7 +15,7 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (Phase 7.6 closure & Phase 7.7 complete; host-verified; R7.4A proposed, not built)
+## Summary counts (`R7.4A` built & offline verified from `5b6eb99`; physical acceptance pending)
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
