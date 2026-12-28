@@ -794,7 +794,7 @@
 +}
 --- a/src/edits.rs
 +++ b/src/edits.rs
-@@ -36,6 +36,1420 @@
+@@ -36,6 +36,1423 @@
  };
  use tokio::sync::Notify;
  
@@ -1801,6 +1801,9 @@
 +                false,
 +                Some(BUCKET_RENDER_ENTER),
 +            ),
++            "runtime_lock_poisoned" => {
++                diag_store().record_event("runtime_lock_poisoned", a, b, true, true, None);
++            }
 +            _ => diag_store().record_event("other", a, b, true, false, None),
 +        }
 +    }
@@ -2215,7 +2218,7 @@
  /// This handles communication between the requests that the webview makes and the interpreter.
  #[derive(Clone)]
  pub(crate) struct WryQueue {
-@@ -51,24 +1465,274 @@
+@@ -51,24 +1468,274 @@
          callback(&mut inner.mutation_state)
      }
  
@@ -2492,7 +2495,7 @@
              std::task::Poll::Ready(())
          }
      }
-@@ -79,6 +1743,10 @@
+@@ -79,6 +1746,10 @@
          cx: &mut std::task::Context<'_>,
      ) -> std::task::Poll<()> {
          let mut self_mut = self.inner.borrow_mut();
@@ -2503,7 +2506,7 @@
          let poll = self_mut
              .server_location_changed_future
              .as_mut()
-@@ -89,6 +1757,22 @@
+@@ -89,6 +1760,22 @@
                  owned_notify_future(self_mut.server_location_changed.clone());
          }
          poll
@@ -2526,7 +2529,7 @@
      }
  
      /// Get the websocket path that the webview should connect to in order to receive edits
-@@ -115,11 +1799,33 @@
+@@ -115,11 +1802,33 @@
      location: WebviewWebsocketLocation,
      websocket: EditWebsocket,
      // If this webview is currently waiting for an edit to be flushed. We don't run the virtual dom while this is true to avoid running effects before the dom has been updated
@@ -2561,7 +2564,7 @@
  }
  
  /// The location of a webview websocket connection. This is used to identify the webview and the port it is connected to.
-@@ -132,6 +1838,8 @@
+@@ -132,6 +1841,8 @@
  
  #[derive(Clone, Copy, PartialEq, Eq, Hash)]
  pub(crate) struct ServerLocation {
@@ -2570,7 +2573,7 @@
      /// The port the websocket is on
      port: u16,
      /// A key that every websocket connection that originates from this application will use to identify itself.
-@@ -149,6 +1857,7 @@
+@@ -149,6 +1860,7 @@
          .expect("Failed to bind local TCP listener for edit socket");
      let port = server.local_addr().unwrap().port();
      let location = ServerLocation {
@@ -2578,7 +2581,7 @@
          port,
          client_key,
          server_key,
-@@ -163,6 +1872,7 @@
+@@ -163,6 +1875,7 @@
  pub(crate) struct EditWebsocket {
      current_location: Arc<Mutex<ServerLocation>>,
      max_webview_id: Arc<AtomicU32>,
@@ -2586,7 +2589,7 @@
      connections: Arc<RwLock<HashMap<u32, WebviewConnectionState>>>,
      server_location: Arc<Notify>,
  }
-@@ -174,17 +1884,26 @@
+@@ -174,17 +1887,26 @@
          let notify = Arc::new(Notify::new());
          let (location, server) = start_server();
          let current_location = Arc::new(Mutex::new(location));
@@ -2614,7 +2617,7 @@
              current_location,
              server_location: notify,
          }
-@@ -192,29 +1911,54 @@
+@@ -192,29 +1914,54 @@
  
      /// Accepts incoming websocket connections and handles them in a loop.
      ///
@@ -2679,7 +2682,7 @@
              server = new_server;
          }
      }
-@@ -223,8 +1967,13 @@
+@@ -223,8 +1970,13 @@
          stream: TcpStream,
          server_location: Arc<Mutex<ServerLocation>>,
          connections: Arc<RwLock<HashMap<u32, WebviewConnectionState>>>,
@@ -2693,7 +2696,7 @@
  
          let current_server_location = { *server_location.lock().unwrap() };
          let hex_encoded_client_key = encode_key_string(&current_server_location.client_key);
-@@ -284,10 +2033,16 @@
+@@ -284,10 +2036,16 @@
              }
          };
  
@@ -2714,7 +2717,7 @@
  
          let location = match location {
              Some(loc) => loc,
-@@ -301,52 +2056,216 @@
+@@ -301,52 +2059,216 @@
          let (edits_outgoing, edits_incoming_rx) = std::sync::mpsc::channel::<MsgPair>();
  
          let connections_ = connections.clone();
@@ -2949,7 +2952,7 @@
          let mut connections = connections.write().unwrap();
          match connections.remove(&location.webview_id) {
              // If there are pending edits, send them to the new connection
-@@ -358,12 +2277,8 @@
+@@ -358,12 +2280,8 @@
  
              // If the webview was already connected, never send edits from the old connection to
              // the new connection. This should never happen
@@ -2964,7 +2967,7 @@
              }
  
              None => {}
-@@ -371,7 +2286,11 @@
+@@ -371,7 +2289,11 @@
  
          connections.insert(
              location.webview_id,
@@ -2977,7 +2980,7 @@
          );
      }
  
-@@ -380,6 +2299,7 @@
+@@ -380,6 +2302,7 @@
              .max_webview_id
              .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
          let server = self.current_location.clone();
@@ -2985,7 +2988,7 @@
          let server_location = self.server_location.clone();
          WryQueue {
              inner: Rc::new(RefCell::new(WryQueueInner {
-@@ -388,15 +2308,35 @@
+@@ -388,15 +2311,35 @@
                  location: WebviewWebsocketLocation { webview_id, server },
                  websocket: self.clone(),
                  edits_in_progress: None,
@@ -3023,7 +3026,7 @@
      }
  }
  
-@@ -408,6 +2348,8 @@
+@@ -408,6 +2351,8 @@
      },
      Connected {
          edits_outgoing: std::sync::mpsc::Sender<MsgPair>,
@@ -3032,7 +3035,7 @@
      },
  }
  
-@@ -422,11 +2364,18 @@
+@@ -422,11 +2367,18 @@
  impl WebviewConnectionState {
      /// Add a message to the active connection or queue and return a receiver that will be resolved
      /// when the webview has applied the edits.
@@ -3052,7 +3055,7 @@
          };
          self.add_message_pair(pair);
          response_receiver
-@@ -439,7 +2388,7 @@
+@@ -439,7 +2391,7 @@
              WebviewConnectionState::Pending { pending: queue } => {
                  queue.push_back(pair);
              }
@@ -3061,7 +3064,7 @@
                  _ = edits_outgoing.send(pair);
              }
          }
-@@ -448,7 +2397,9 @@
+@@ -448,7 +2400,9 @@
  
  struct MsgPair {
      edits: Vec<u8>,
@@ -3072,7 +3075,7 @@
  }
  
  const KEY_SIZE: usize = 256;
-@@ -485,6 +2436,170 @@
+@@ -485,6 +2439,170 @@
      }
  }
  
@@ -3243,7 +3246,7 @@
  // Take an Arc<Notify> and create a future that waits for the notify to be triggered.
  fn owned_notify_future(notify: Arc<Notify>) -> Pin<Box<dyn Future<Output = ()>>> {
      let mut notify_owned = Box::pin(async move {
-@@ -499,3 +2614,183 @@
+@@ -499,3 +2617,183 @@
      _ = (&mut notify_owned).now_or_never();
      notify_owned
  }

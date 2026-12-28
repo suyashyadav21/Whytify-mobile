@@ -160,5 +160,8 @@ Reviewed all six files that drifted after `ec29bf5` (`app.rs`, `edits.rs`,
   - Non-JNI runtime paths (`poll_vdom`, `handle_initialize_msg`, hot reload,
     `event_handlers.rs`) return early without mutating corrupted state.
   - Added portable `android_sync_lock::tests` regression coverage.
+- Phase 7.5D.3: added explicit `"runtime_lock_poisoned"` failure match arm in
+  `edits.rs::host_diag` so Release builds retain the bounded once-per-process
+  poison diagnostic event instead of constant-folding it away.
 - Regenerated review diffs and `sources.json`; `verify-native-host.py` passes
   (314 files verified).

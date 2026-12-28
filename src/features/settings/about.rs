@@ -194,8 +194,8 @@ fn DiagExperimentCard() -> Element {
         div { class: "mt-6", "data-diag-exp-panel": "true",
             Card {
                 Row {
-                    label: "Diagnostic Rendering Experiment (R7.3M)",
-                    help: "In-memory only. Resets to A on process restart. Never saved to preferences.",
+                    label: "Diagnostic Rendering Experiment (R7.3N)",
+                    help: "In-memory only. Resets to A on process restart. Switching E/E+C remounts the tab wrapper once; settle before measuring.",
                     stack: true,
                     div { class: "flex flex-wrap items-center gap-2",
                         for mode in PerfExperiment::ALL {

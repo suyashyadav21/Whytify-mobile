@@ -1039,6 +1039,9 @@ mod diag {
                 false,
                 Some(BUCKET_RENDER_ENTER),
             ),
+            "runtime_lock_poisoned" => {
+                diag_store().record_event("runtime_lock_poisoned", a, b, true, true, None);
+            }
             _ => diag_store().record_event("other", a, b, true, false, None),
         }
     }

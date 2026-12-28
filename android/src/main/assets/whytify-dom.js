@@ -195,23 +195,33 @@
             }
         }
         break;
+    /* R7DIAG_EXP_START */
     case 'diag_exp':
-        if (Number.isInteger(d.mode) && d.mode >= 0 && d.mode <= 3) {
+        if (Number.isInteger(d.mode) && d.mode >= 0 && d.mode <= 4) {
             var old = document.getElementById('ow-diag-exp');
-            if (d.mode === 0) {
+            if (d.mode === 0 || d.mode === 2) {
                 r.removeAttribute('data-diag-exp');
                 if (old && old.parentNode) old.parentNode.removeChild(old);
+            } else if (d.mode === 1 || d.mode === 3) {
+                r.setAttribute('data-diag-exp', d.mode === 1 ? 'c' : 'ec');
+                style('ow-diag-exp',
+                    '.ow-mobile-header,.ow-mobile-nav-bottom,.ow-mobile-mini{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;}');
             } else {
-                var css = d.mode === 1
-                    ? '.ow-mobile-shell .ow-mobile-nav-item{transition-property:transform,background-color !important;}'
-                    : d.mode === 2
-                    ? '.ow-mobile-header,.ow-mobile-nav-bottom,.ow-mobile-mini{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;}'
-                    : '.ow-enter,.ow-reveal{animation:none !important;}';
-                var tag = d.mode === 1 ? 'b' : d.mode === 2 ? 'c' : 'd';
-                r.setAttribute('data-diag-exp', tag);
-                style('ow-diag-exp', css);
+                r.setAttribute('data-diag-exp', 'h');
+                style('ow-diag-exp',
+                    '.ow-mobile-header{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;' +
+                    'background:linear-gradient(180deg,color-mix(in srgb,var(--ow-bg) 94%,var(--ow-accent) 6%) 0%,color-mix(in srgb,var(--ow-bg) 90%,transparent) 100%) !important;' +
+                    'border-bottom:1px solid color-mix(in srgb,var(--ow-border) 55%,transparent) !important;}' +
+                    '.ow-mobile-nav-bottom{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;' +
+                    'background:linear-gradient(180deg,color-mix(in srgb,var(--ow-surface) 92%,var(--ow-accent) 8%) 0%,color-mix(in srgb,var(--ow-bg) 96%,transparent) 100%) !important;' +
+                    'border-top:1px solid color-mix(in srgb,var(--ow-border) 60%,transparent) !important;}' +
+                    '.ow-mobile-mini{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;' +
+                    'background:linear-gradient(135deg,color-mix(in srgb,var(--ow-surface-2) 86%,var(--ow-accent) 14%) 0%,color-mix(in srgb,var(--ow-surface) 95%,transparent) 100%) !important;' +
+                    'border:1px solid color-mix(in srgb,var(--ow-border) 70%,transparent) !important;' +
+                    'box-shadow:0 4px 12px rgba(0,0,0,.18) !important;}');
             }
         }
         break;
+    /* R7DIAG_EXP_END */
     }
 })

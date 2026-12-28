@@ -171,6 +171,31 @@ impl Tab {
     }
 }
 
+#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+fn outlet_wrapper_key(active: Tab) -> &'static str {
+    let mode = crate::lifecycle_diagnostics::PerfExperiment::from_code(
+        *crate::lifecycle_diagnostics::DIAG_EXP_SIGNAL.read(),
+    );
+    if mode.keyed_outlet() {
+        active.key()
+    } else {
+        "stable"
+    }
+}
+
+#[cfg(not(all(target_os = "android", feature = "lifecycle-diagnostics")))]
+fn outlet_wrapper_key(_active: Tab) -> &'static str {
+    "stable"
+}
+
+#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
+fn replay_diag_experiment() {
+    crate::lifecycle_diagnostics::replay_experiment_mode();
+}
+
+#[cfg(not(all(target_os = "android", feature = "lifecycle-diagnostics")))]
+fn replay_diag_experiment() {}
+
 #[component]
 pub fn MobileShell() -> Element {
     let route = use_route::<Route>();
@@ -179,6 +204,8 @@ pub fn MobileShell() -> Element {
         .into_iter()
         .find(|tab| tab.matches(&route))
         .unwrap_or(Tab::Home);
+    let outlet_key = outlet_wrapper_key(active);
+    use_hook(replay_diag_experiment);
     use_effect(use_reactive!(|route| {
         handle_mobile_route_effect(route);
     }));
@@ -249,10 +276,10 @@ pub fn MobileShell() -> Element {
                 }
                 main {
                     id: "ow-main",
-                    class: if has_track { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-40" } else { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-24" },
+                    class: if has_track { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-[calc(11rem+env(safe-area-inset-bottom,0px))]" } else { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-24" },
                     "data-has-mini-player": if has_track { "true" } else { "false" },
                     "data-mobile-content": "true",
-                    div { class: "ow-enter min-h-full",
+                    div { key: "{outlet_key}", class: "ow-enter min-h-full",
                         Outlet::<Route> {}
                     }
                 }

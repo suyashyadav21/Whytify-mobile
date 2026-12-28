@@ -188,6 +188,7 @@ object WhytifyAudioBridge {
                 // Reapplying the last validated DOM appearance after an external picker returns
                 // keeps the WebView palette and system bars aligned if Android recreated its view.
                 appearance.values.toList().forEach { payload -> applyDom(activity, payload) }
+                diagExpPayload?.let { payload -> applyDom(activity, payload) }
                 ensureController(app)
                 emitState()
                 if (bridgeConnected) nativeOnTransport(6)
@@ -230,11 +231,13 @@ object WhytifyAudioBridge {
     }
 
     private val appearance = linkedMapOf<String, String>()
+    private var diagExpPayload: String? = null
 
     @JvmStatic
     fun restoreAppearance(activity: Activity) {
         registerLifecycle(activity)
         appearance.values.toList().forEach { applyDom(activity, it) }
+        diagExpPayload?.let { applyDom(activity, it) }
         ensureController(activity)
         emitState()
     }
@@ -809,9 +812,10 @@ object WhytifyAudioBridge {
     }
 
     private var domScript: String? = null
-    private val domEphemeralOps = setOf("capture", "menu_open", "menu_close", "eq_watch", "mini_observe", "set_input_value", "tab_scroll", "diag_exp")
+    private val domEphemeralOps = setOf("capture", "menu_open", "menu_close", "eq_watch", "mini_observe", "set_input_value", "tab_scroll")
     private val domAppearanceOps = setOf("theme", "blur", "palette", "clear_palette", "custom", "user_css")
-    private val domAllowedOps = domAppearanceOps + domEphemeralOps
+    private val domDiagOps: Set<String> = emptySet() // R7DIAG_DOM_OPS
+    private val domAllowedOps = domAppearanceOps + domEphemeralOps + domDiagOps
 
     @JvmStatic
     fun applyDom(context: Context, payload: String) {
@@ -821,6 +825,11 @@ object WhytifyAudioBridge {
             val update = try { JSONObject(payload) } catch (_: Exception) { return@post }
             val op = update.optString("op")
             if (op !in domAllowedOps) return@post
+            if (op in domDiagOps) {
+                val mode = update.opt("mode")
+                if (mode !is Int || mode !in 0..4) return@post
+                diagExpPayload = if (mode == 0) null else payload
+            }
             if (op in domAppearanceOps) appearance[if (op == "clear_palette") "palette" else op] = payload
             val activity = activityRef.get() ?: return@post
             if (activity.isDestroyed || activity.isFinishing) return@post

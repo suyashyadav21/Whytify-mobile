@@ -129,8 +129,15 @@ test('S01: every whytify-dom.js op is allowed by WhytifyAudioBridge.kt and set_i
     const ephOps = [...ephMatch[1].matchAll(/"([a-z_]+)"/g)].map(m => m[1]);
     const appOps = [...appMatch[1].matchAll(/"([a-z_]+)"/g)].map(m => m[1]);
     const allowed = new Set([...ephOps, ...appOps]);
+    const buildPs = fs.readFileSync('scripts/build-android.ps1', 'utf8');
+    const diagGated = buildPs.includes(`'emptySet() // R7DIAG_DOM_OPS' = 'setOf("diag_exp")'`);
     for (const op of jsOps) {
-        assert.ok(allowed.has(op), `whytify-dom.js op '${op}' missing from WhytifyAudioBridge.kt allowlist`);
+        if (op === 'diag_exp') {
+            assert.ok(diagGated, 'diag_exp must be injected only by -LifecycleDiagnostics in build-android.ps1');
+            assert.equal(allowed.has(op), false, 'diag_exp must stay excluded from always-on allowlist');
+        } else {
+            assert.ok(allowed.has(op), `whytify-dom.js op '${op}' missing from WhytifyAudioBridge.kt allowlist`);
+        }
     }
     assert.ok(ephOps.includes('set_input_value'), 'set_input_value must be ephemeral (never replayed in appearance map)');
     assert.equal(appOps.includes('set_input_value'), false);
@@ -285,31 +292,48 @@ test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/c
     assert.ok(ephMatch && ephMatch[1].includes('"tab_scroll"'));
 });
 
-test('R7.3M: diag_exp cycles A->B->C->D->A with fixed CSS only and rejects invalid inputs', () => {
+test('R7.3N: diag_exp handles A/C/E/E+C/H with fixed CSS, rejects invalid, and strips cleanly for ordinary Release', () => {
     const p = page();
     const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');
+    assert.ok(kt.includes('domDiagOps: Set<String> = emptySet() // R7DIAG_DOM_OPS'), 'ordinary builds must keep domDiagOps empty');
     const ephMatch = kt.match(/domEphemeralOps\s*=\s*setOf\(([^)]+)\)/);
-    assert.ok(ephMatch && ephMatch[1].includes('"diag_exp"'), 'diag_exp must be ephemeral');
+    assert.ok(ephMatch && !ephMatch[1].includes('"diag_exp"'), 'diag_exp must NOT be in always-on domEphemeralOps');
 
+    // Invalid / string / out-of-range rejected
     p.apply({ op: 'diag_exp', mode: '1' });
-    p.apply({ op: 'diag_exp', mode: 99 });
+    p.apply({ op: 'diag_exp', mode: 5 });
+    p.apply({ op: 'diag_exp', mode: 1.5 });
     assert.equal(p.attrs.get('data-diag-exp'), undefined);
     assert.equal(p.nodes.get('ow-diag-exp'), undefined);
 
+    // C (1) and E+C (3): chrome blur disabled, no arbitrary CSS
     p.apply({ op: 'diag_exp', mode: 1 });
-    assert.equal(p.attrs.get('data-diag-exp'), 'b');
-    assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('transition-property'));
-
-    p.apply({ op: 'diag_exp', mode: 2 });
     assert.equal(p.attrs.get('data-diag-exp'), 'c');
     assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('backdrop-filter:none'));
+    p.apply({ op: 'diag_exp', mode: 3 });
+    assert.equal(p.attrs.get('data-diag-exp'), 'ec');
     assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('.ow-mobile-header'));
 
-    p.apply({ op: 'diag_exp', mode: 3 });
-    assert.equal(p.attrs.get('data-diag-exp'), 'd');
-    assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('.ow-enter,.ow-reveal'));
+    // H (4): refined hybrid glass chrome using theme tokens & zero live backdrop-filter
+    p.apply({ op: 'diag_exp', mode: 4 });
+    assert.equal(p.attrs.get('data-diag-exp'), 'h');
+    const hCss = p.nodes.get('ow-diag-exp').textContent;
+    assert.ok(hCss.includes('backdrop-filter:none'));
+    assert.ok(hCss.includes('--ow-accent'));
+    assert.ok(hCss.includes('--ow-surface'));
+    assert.ok(hCss.includes('--ow-border'));
+    assert.ok(!hCss.includes('will-change'));
 
-    p.apply({ op: 'diag_exp', mode: 0 });
+    // A (0) and E (2): control CSS cleared
+    p.apply({ op: 'diag_exp', mode: 2 });
     assert.equal(p.attrs.get('data-diag-exp'), undefined);
     assert.equal(p.nodes.get('ow-diag-exp'), undefined);
+    p.apply({ op: 'diag_exp', mode: 0 });
+    assert.equal(p.attrs.get('data-diag-exp'), undefined);
+
+    // Simulate ordinary Release strip in build-android.ps1
+    const stripped = dispatcher.replace(/\s*\/\* R7DIAG_EXP_START \*\/[\s\S]*?\/\* R7DIAG_EXP_END \*\//g, '');
+    assert.ok(!stripped.includes('diag_exp'), 'stripped ordinary JS must not contain diag_exp');
+    assert.ok(!stripped.includes('ow-diag-exp'), 'stripped ordinary JS must not contain ow-diag-exp');
+    assert.doesNotThrow(() => new vm.Script(`(${stripped})`));
 });

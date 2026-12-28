@@ -176,7 +176,7 @@
     "vendor/dioxus-desktop-0.7.10/src/default_icon.rs": "e1c04a6afb7703dcea11873f0f114f2bdc5fc51d978d275c2028b5cafa510ffd",
     "vendor/dioxus-desktop-0.7.10/src/desktop_context.rs": "2faa53a67b2ad2387d43ae0856556a64a114599143ab4b487450e60a2766006a",
     "vendor/dioxus-desktop-0.7.10/src/document.rs": "bf927fc3ee2ee7f8e7bc6cb969ed22d91b60f138a125515876ceb097c418270e",
-    "vendor/dioxus-desktop-0.7.10/src/edits.rs": "efdd0dd73c9ca76d42fadf69546560663dac643fc3a981e7e32787d923fcac4f",
+    "vendor/dioxus-desktop-0.7.10/src/edits.rs": "51a09e5ae2092e05bf6a7f622333d92115798821850482669d754506fe61614a",
     "vendor/dioxus-desktop-0.7.10/src/element.rs": "078ff8f24168786d200a3721a1a9ee013e161646359777519ed4d8005b958b81",
     "vendor/dioxus-desktop-0.7.10/src/event_handlers.rs": "12a0ba6d95f7b508d3a2e4c54aea80c17ddc8cb06aad039c5ca5d873cd63e9ac",
     "vendor/dioxus-desktop-0.7.10/src/events.rs": "b43781337b4cc59374755f8a2b02822df23f861c71d9cc3426d5283899d8a397",
