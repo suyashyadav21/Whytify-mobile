@@ -3,9 +3,11 @@
 use dioxus::prelude::*;
 
 use super::controls::{SeekRow, Transport};
+use super::nav_meta::{open_artist_at, open_release, supports_catalog_detail};
 use super::state::{
     is_current_liked, toggle_drawer, toggle_like_current, DrawerTab, DRAWER, FULLSCREEN,
 };
+use crate::features::mobile::{finish_mini_gesture, MiniGesture};
 use crate::i18n::t;
 use crate::player::controller as ctl;
 use crate::player::state::Status;
@@ -13,9 +15,50 @@ use crate::ui::{Cover, CoverShape, IconButton, IconButtonSize};
 
 const DARK_TOKENS: &str = "--ow-text:#f2f2f2;--ow-muted:#d0d0d0;--ow-bg:#121212;--ow-surface:#1c1c1e;--ow-surface-2:rgba(255,255,255,.12);--ow-border:rgba(255,255,255,.18);--ow-hover:rgba(255,255,255,.12);--ow-press:rgba(255,255,255,.18);--ow-accent-text:var(--ow-at-d);--ow-glass:rgba(26,24,36,.86);color-scheme:dark";
 
+struct PointerRelease {
+    pointer_id: i32,
+    x: f64,
+    y: f64,
+    axis: Option<bool>,
+    moved: bool,
+}
+
+/// Finish a Now Playing artwork gesture, canceling cleanly if the active track changed mid-drag.
+fn finish_artwork_gesture(
+    pointer: &mut Option<(i32, f64, f64)>,
+    start_track_id: &mut Option<String>,
+    current_track_id: &str,
+    release: PointerRelease,
+) -> Option<MiniGesture> {
+    let gesture = finish_mini_gesture(
+        pointer,
+        release.axis,
+        release.moved,
+        release.pointer_id,
+        release.x,
+        release.y,
+    )?;
+    let started_on = start_track_id.take();
+    if started_on.as_deref() != Some(current_track_id) {
+        return Some(MiniGesture::Cancel);
+    }
+    match gesture {
+        MiniGesture::Next | MiniGesture::Previous | MiniGesture::Tap => Some(gesture),
+        // Vertical drag inside Now Playing must scroll naturally, never expand or skip.
+        MiniGesture::Expand | MiniGesture::Cancel => Some(MiniGesture::Cancel),
+    }
+}
+
 #[component]
 pub fn NowPlaying() -> Element {
     let (mounted, closing) = crate::ui::dialog::use_presence(*FULLSCREEN.read(), 280);
+    let nav = navigator();
+    let mut pointer = use_signal(|| None::<(i32, f64, f64)>);
+    let mut start_track = use_signal(|| None::<String>);
+    let mut offset = use_signal(|| 0.0_f64);
+    let mut axis = use_signal(|| None::<bool>);
+    let mut moved = use_signal(|| false);
+    let mut suppress_click = use_signal(|| None::<std::time::Instant>);
     if !mounted {
         return rsx! {};
     }
@@ -44,6 +87,13 @@ pub fn NowPlaying() -> Element {
     let hi_res_cover = cover.as_deref().map(crate::backend::high_res_cover_url);
     let status = *ctl::STATUS.read();
     let queue_open = DRAWER.read().is_some_and(|tab| tab == DrawerTab::Queue);
+    let drag_offset = offset();
+    let drag_opacity = (1.0 - (drag_offset.abs() / 360.0)).clamp(0.6, 1.0);
+    let gesture_track_id = track.id.to_string();
+    let down_track_id = gesture_track_id.clone();
+    let up_track_id = gesture_track_id;
+    let tap_track = track.clone();
+    let subtitle_track = track.clone();
 
     rsx! {
         section {
@@ -81,13 +131,125 @@ pub fn NowPlaying() -> Element {
                 }
                 div { class: "ow-mobile-now-playing-body flex min-h-0 flex-1 flex-col items-center justify-center gap-6",
                     div { class: "w-[min(76vw,360px)] flex-none sm:w-[min(58vw,400px)]",
-                        Cover {
-                            key: "{track.id}",
-                            src: hi_res_cover,
-                            fallback_src: cover,
-                            alt: "Album artwork for {title}",
-                            shape: CoverShape::Card,
-                            class: "ow-cover-glow shadow-[0_16px_48px_rgba(0,0,0,.4)]",
+                        button {
+                            r#type: "button",
+                            id: "ow-np-art-gesture",
+                            class: "ow-np-art-open block w-full rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                            "aria-label": format!("Open release for {title}"),
+                            onpointerdown: move |e| {
+                                suppress_click.set(None);
+                                axis.set(None);
+                                moved.set(false);
+                                start_track.set(Some(down_track_id.clone()));
+                                let p = e.client_coordinates();
+                                pointer.set(Some((e.pointer_id(), p.x, p.y)));
+                                crate::ui::dom::apply(crate::ui::dom::Update::Capture {
+                                    id: "ow-np-art-gesture",
+                                    pointer: e.pointer_id(),
+                                });
+                            },
+                            onpointermove: move |e| {
+                                if let Some((id, x, y)) = pointer() {
+                                    if id == e.pointer_id() {
+                                        let p = e.client_coordinates();
+                                        let dx = p.x - x;
+                                        let dy = p.y - y;
+                                        if dx.abs() >= 10.0 || dy.abs() >= 10.0 {
+                                            moved.set(true);
+                                        }
+                                        if axis().is_none() {
+                                            if dx.abs() >= 10.0 && dx.abs() > dy.abs() * 1.25 {
+                                                axis.set(Some(true));
+                                            } else if dy.abs() >= 10.0 && dy.abs() > dx.abs() * 1.25 {
+                                                axis.set(Some(false));
+                                            }
+                                        }
+                                        offset.set(if axis() == Some(true) {
+                                            dx.clamp(-140.0, 140.0)
+                                        } else {
+                                            0.0
+                                        });
+                                    }
+                                }
+                            },
+                            onpointerup: move |e| {
+                                let mut cur = pointer();
+                                let mut started = start_track();
+                                let p = e.client_coordinates();
+                                if let Some(gesture) = finish_artwork_gesture(
+                                    &mut cur,
+                                    &mut started,
+                                    &up_track_id,
+                                    PointerRelease {
+                                        pointer_id: e.pointer_id(),
+                                        x: p.x,
+                                        y: p.y,
+                                        axis: axis(),
+                                        moved: moved(),
+                                    },
+                                ) {
+                                    pointer.set(cur);
+                                    start_track.set(started);
+                                    offset.set(0.0);
+                                    if gesture != MiniGesture::Tap {
+                                        suppress_click.set(Some(std::time::Instant::now()));
+                                    }
+                                    match gesture {
+                                        MiniGesture::Next => {
+                                            #[cfg(feature = "lifecycle-diagnostics")]
+                                            crate::lifecycle_diagnostics::event(
+                                                "ui_np_next",
+                                                *crate::lifecycle_diagnostics::RENDER_REVISION.peek(),
+                                                0,
+                                            );
+                                            ctl::next();
+                                            #[cfg(target_os = "android")]
+                                            crate::features::player::reconcile_latest_snapshot();
+                                        }
+                                        MiniGesture::Previous => {
+                                            #[cfg(feature = "lifecycle-diagnostics")]
+                                            crate::lifecycle_diagnostics::event(
+                                                "ui_np_previous",
+                                                *crate::lifecycle_diagnostics::RENDER_REVISION.peek(),
+                                                0,
+                                            );
+                                            ctl::previous();
+                                            #[cfg(target_os = "android")]
+                                            crate::features::player::reconcile_latest_snapshot();
+                                        }
+                                        MiniGesture::Tap | MiniGesture::Cancel | MiniGesture::Expand => {}
+                                    }
+                                }
+                            },
+                            onpointercancel: move |_| {
+                                pointer.set(None);
+                                start_track.set(None);
+                                offset.set(0.0);
+                                suppress_click.set(Some(std::time::Instant::now()));
+                            },
+                            onclick: move |_| {
+                                let suppressed = suppress_click()
+                                    .is_some_and(|at| at.elapsed().as_millis() < 500);
+                                suppress_click.set(None);
+                                if !suppressed {
+                                    open_release(tap_track.clone(), nav);
+                                }
+                            },
+                            div {
+                                key: "{track.id}",
+                                class: "ow-np-art-drag",
+                                "data-dragging": pointer().is_some().to_string(),
+                                style: format!(
+                                    "--ow-np-art-x:{drag_offset}px;opacity:{drag_opacity:.2}"
+                                ),
+                                Cover {
+                                    src: hi_res_cover,
+                                    fallback_src: cover,
+                                    alt: "Album artwork for {title}",
+                                    shape: CoverShape::Card,
+                                    class: "ow-cover-glow shadow-[0_16px_48px_rgba(0,0,0,.4)]",
+                                }
+                            }
                         }
                     }
                     div { class: "w-[min(76vw,360px)] sm:w-[min(58vw,400px)]",
@@ -100,7 +262,12 @@ pub fn NowPlaying() -> Element {
                                             {t("radio.live")}
                                         }
                                     }
-                                    NowPlayingSubtitle { track_id, artist, is_radio }
+                                    NowPlayingSubtitle {
+                                        track_id,
+                                        artist,
+                                        is_radio,
+                                        track: subtitle_track,
+                                    }
                                 }
                             }
                         }
@@ -148,13 +315,148 @@ pub fn NowPlaying() -> Element {
 
 /// Isolated subtitle component (B3): reads `ctl::POSITION` (4 Hz) on live radio streams only so
 /// playback ticks never rebuild the full `NowPlaying` overlay, artwork, or backdrop blur.
+/// On catalog tracks, each artist name links cleanly to its existing Artist page (P76-05).
 #[component]
-fn NowPlayingSubtitle(track_id: crate::model::Id, artist: String, is_radio: bool) -> Element {
-    let subtitle = if is_radio {
+fn NowPlayingSubtitle(
+    track_id: crate::model::Id,
+    artist: String,
+    is_radio: bool,
+    track: crate::model::Track,
+) -> Element {
+    let nav = navigator();
+    if is_radio {
         let _ = *ctl::POSITION.read();
-        crate::backend::api::radio_now_playing(&track_id).unwrap_or(artist)
-    } else {
-        artist
-    };
-    rsx! { p { class: "truncate text-sm text-muted sm:text-base", "{subtitle}" } }
+        let subtitle = crate::backend::api::radio_now_playing(&track_id).unwrap_or(artist);
+        return rsx! { p { class: "truncate text-sm text-muted sm:text-base", "{subtitle}" } };
+    }
+    if !supports_catalog_detail(&track) || track.artists.is_empty() {
+        return rsx! { p { class: "truncate text-sm text-muted sm:text-base", "{artist}" } };
+    }
+    let last_idx = track.artists.len().saturating_sub(1);
+    rsx! {
+        p { class: "truncate text-sm text-muted sm:text-base",
+            for (idx, a) in track.artists.iter().enumerate() {
+                {
+                    let name = a.name.to_string();
+                    let click_track = track.clone();
+                    rsx! {
+                        button {
+                            key: "{idx}:{a.id}:{name}",
+                            r#type: "button",
+                            class: "inline rounded-sm text-left text-muted transition-colors hover:text-fg hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:opacity-75",
+                            "aria-label": format!("Open artist {name}"),
+                            onclick: move |_| open_artist_at(click_track.clone(), idx, nav),
+                            "{name}"
+                        }
+                        if idx < last_idx {
+                            span { ", " }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod p76_gesture_tests {
+    use super::*;
+
+    fn rel(pointer_id: i32, x: f64, y: f64, axis: Option<bool>, moved: bool) -> PointerRelease {
+        PointerRelease {
+            pointer_id,
+            x,
+            y,
+            axis,
+            moved,
+        }
+    }
+
+    #[test]
+    fn left_and_right_swipes_emit_single_next_or_previous() {
+        let mut ptr = Some((1, 200.0, 300.0));
+        let mut trk = Some("t1".to_string());
+        assert_eq!(
+            finish_artwork_gesture(
+                &mut ptr,
+                &mut trk,
+                "t1",
+                rel(1, 100.0, 305.0, Some(true), true)
+            ),
+            Some(MiniGesture::Next)
+        );
+        assert!(ptr.is_none());
+        assert!(trk.is_none());
+
+        let mut ptr = Some((2, 100.0, 300.0));
+        let mut trk = Some("t1".to_string());
+        assert_eq!(
+            finish_artwork_gesture(
+                &mut ptr,
+                &mut trk,
+                "t1",
+                rel(2, 200.0, 295.0, Some(true), true)
+            ),
+            Some(MiniGesture::Previous)
+        );
+    }
+
+    #[test]
+    fn short_vertical_and_mismatched_pointer_or_track_change_never_skip() {
+        // Short swipe -> Cancel (moved=true prevents tap).
+        let mut ptr = Some((1, 200.0, 300.0));
+        let mut trk = Some("t1".to_string());
+        assert_eq!(
+            finish_artwork_gesture(&mut ptr, &mut trk, "t1", rel(1, 175.0, 300.0, None, true)),
+            Some(MiniGesture::Cancel)
+        );
+
+        // Vertical swipe up -> Cancel (no expand or track change inside Now Playing).
+        let mut ptr = Some((1, 200.0, 300.0));
+        let mut trk = Some("t1".to_string());
+        assert_eq!(
+            finish_artwork_gesture(
+                &mut ptr,
+                &mut trk,
+                "t1",
+                rel(1, 200.0, 180.0, Some(false), true)
+            ),
+            Some(MiniGesture::Cancel)
+        );
+
+        // Track changed mid-gesture -> Cancel (prevents skipping the wrong track).
+        let mut ptr = Some((1, 200.0, 300.0));
+        let mut trk = Some("t1".to_string());
+        assert_eq!(
+            finish_artwork_gesture(
+                &mut ptr,
+                &mut trk,
+                "t2",
+                rel(1, 80.0, 300.0, Some(true), true)
+            ),
+            Some(MiniGesture::Cancel)
+        );
+
+        // Mismatched pointer ID -> ignored completely.
+        let mut ptr = Some((1, 200.0, 300.0));
+        let mut trk = Some("t1".to_string());
+        assert_eq!(
+            finish_artwork_gesture(
+                &mut ptr,
+                &mut trk,
+                "t1",
+                rel(99, 80.0, 300.0, Some(true), true)
+            ),
+            None
+        );
+        assert!(ptr.is_some());
+
+        // Clean tap -> Tap (opens release page).
+        let mut ptr = Some((1, 200.0, 300.0));
+        let mut trk = Some("t1".to_string());
+        assert_eq!(
+            finish_artwork_gesture(&mut ptr, &mut trk, "t1", rel(1, 202.0, 301.0, None, false)),
+            Some(MiniGesture::Tap)
+        );
+    }
 }

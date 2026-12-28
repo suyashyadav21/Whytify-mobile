@@ -171,31 +171,6 @@ impl Tab {
     }
 }
 
-#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-fn outlet_wrapper_key(active: Tab) -> &'static str {
-    let mode = crate::lifecycle_diagnostics::PerfExperiment::from_code(
-        *crate::lifecycle_diagnostics::DIAG_EXP_SIGNAL.read(),
-    );
-    if mode.keyed_outlet() {
-        active.key()
-    } else {
-        "stable"
-    }
-}
-
-#[cfg(not(all(target_os = "android", feature = "lifecycle-diagnostics")))]
-fn outlet_wrapper_key(_active: Tab) -> &'static str {
-    "stable"
-}
-
-#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-fn replay_diag_experiment() {
-    crate::lifecycle_diagnostics::replay_experiment_mode();
-}
-
-#[cfg(not(all(target_os = "android", feature = "lifecycle-diagnostics")))]
-fn replay_diag_experiment() {}
-
 #[component]
 pub fn MobileShell() -> Element {
     let route = use_route::<Route>();
@@ -204,8 +179,6 @@ pub fn MobileShell() -> Element {
         .into_iter()
         .find(|tab| tab.matches(&route))
         .unwrap_or(Tab::Home);
-    let outlet_key = outlet_wrapper_key(active);
-    use_hook(replay_diag_experiment);
     use_effect(use_reactive!(|route| {
         handle_mobile_route_effect(route);
     }));
@@ -279,7 +252,7 @@ pub fn MobileShell() -> Element {
                     class: if has_track { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-[calc(11rem+env(safe-area-inset-bottom,0px))]" } else { "ow-mobile-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-24" },
                     "data-has-mini-player": if has_track { "true" } else { "false" },
                     "data-mobile-content": "true",
-                    div { key: "{outlet_key}", class: "ow-enter min-h-full",
+                    div { class: "ow-enter min-h-full",
                         Outlet::<Route> {}
                     }
                 }
@@ -601,7 +574,7 @@ mod tests {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MiniGesture {
+pub(crate) enum MiniGesture {
     Tap,
     Cancel,
     Previous,
@@ -609,7 +582,7 @@ enum MiniGesture {
     Expand,
 }
 
-fn mini_gesture(dx: f64, dy: f64) -> MiniGesture {
+pub(crate) fn mini_gesture(dx: f64, dy: f64) -> MiniGesture {
     if dx.abs() < 10.0 && dy.abs() < 10.0 {
         MiniGesture::Tap
     } else if dx.abs() >= 50.0 && dx.abs() > dy.abs() * 1.25 {
@@ -625,7 +598,7 @@ fn mini_gesture(dx: f64, dy: f64) -> MiniGesture {
     }
 }
 
-fn finish_mini_gesture(
+pub(crate) fn finish_mini_gesture(
     pointer: &mut Option<(i32, f64, f64)>,
     axis: Option<bool>,
     moved: bool,

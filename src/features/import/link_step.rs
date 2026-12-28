@@ -28,12 +28,16 @@ fn SourceButton(
         button {
             id,
             r#type: "button",
-            class: "ow-card-glass ow-tile relative flex aspect-[5/4] w-full flex-col items-center justify-center gap-3 p-4 active:bg-press",
+            class: "ow-card-glass ow-import-source-tile relative flex h-full min-h-[116px] w-full flex-col items-center justify-center gap-2.5 text-center active:bg-press",
             title: "{help}",
             "aria-label": "{label}",
             onclick: move |_| onclick.call(()),
-            BrandLogo { brand }
-            span { class: "text-sm font-semibold text-fg", "{name}" }
+            span {
+                class: "flex h-12 w-12 flex-none items-center justify-center",
+                "aria-hidden": "true",
+                BrandLogo { brand, size: 44 }
+            }
+            span { class: "line-clamp-2 w-full text-center text-sm font-semibold leading-tight text-fg", "{name}" }
             if chip.is_some() {
                 // A link of this kind is on the clipboard: a small accent badge, named in the label.
                 span {
@@ -53,7 +57,7 @@ pub fn SourceStep(ctx: Ctx) -> Element {
     rsx! {
         div { class: "flex flex-col gap-3",
             p { class: "text-sm text-muted", {t("import.source.title")} }
-            div { class: "grid grid-cols-2 gap-3 sm:grid-cols-4",
+            div { class: "grid grid-cols-2 items-stretch gap-3",
                 SourceButton {
                     id: "ow-imp-first-source",
                     brand: Brand::Spotify,

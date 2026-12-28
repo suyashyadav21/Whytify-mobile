@@ -168,62 +168,6 @@ pub fn About() -> Element {
             }
         }
         p { class: "mt-4 text-sm text-muted", {t("settings.about.tos_note")} }
-        {diag_experiment_slot()}
-    }
-}
-
-#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-fn diag_experiment_slot() -> Element {
-    rsx! { DiagExperimentCard {} }
-}
-
-#[cfg(not(all(target_os = "android", feature = "lifecycle-diagnostics")))]
-fn diag_experiment_slot() -> Element {
-    rsx! {}
-}
-
-#[cfg(all(target_os = "android", feature = "lifecycle-diagnostics"))]
-#[component]
-fn DiagExperimentCard() -> Element {
-    use crate::lifecycle_diagnostics::{
-        reset_experiment_mode, set_experiment_mode, PerfExperiment, DIAG_EXP_SIGNAL,
-    };
-    let current = PerfExperiment::from_code(*DIAG_EXP_SIGNAL.read());
-    rsx! {
-        div { class: "mt-6", "data-diag-exp-panel": "true",
-            Card {
-                Row {
-                    label: "Diagnostic Rendering Experiment (R7.3N)",
-                    help: "In-memory only. Resets to A on process restart. Switching E/E+C remounts the tab wrapper once; settle before measuring.",
-                    stack: true,
-                    div { class: "flex flex-wrap items-center gap-2",
-                        for mode in PerfExperiment::ALL {
-                            Button {
-                                variant: if current == mode {
-                                    ButtonVariant::Primary
-                                } else {
-                                    ButtonVariant::Secondary
-                                },
-                                onclick: move |_| {
-                                    set_experiment_mode(mode);
-                                },
-                                "{mode.label()}"
-                            }
-                        }
-                        Button {
-                            variant: ButtonVariant::Ghost,
-                            onclick: move |_| {
-                                reset_experiment_mode();
-                            },
-                            "Reset (A)"
-                        }
-                    }
-                    p { class: "mt-2 text-xs text-muted",
-                        "Active mode code: {current.code()} ({current.label()})"
-                    }
-                }
-            }
-        }
     }
 }
 

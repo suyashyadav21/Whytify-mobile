@@ -230,7 +230,6 @@ object WhytifyAudioBridge {
     }
 
     private val appearance = linkedMapOf<String, String>()
-    private var diagExpPayload: String? = null
 
     @JvmStatic
     fun restoreAppearance(activity: Activity) {
@@ -245,10 +244,9 @@ object WhytifyAudioBridge {
             if (activity.isDestroyed || activity.isFinishing) return@post
             val current = activityRef.get()
             if (current != null && current !== activity) return@post
-            // Read latest cached state at execution time on mainHandler so an earlier queued
-            // applyDom() update from Rust can never be overwritten by a stale pre-read replay.
+            // Read latest cached appearance state at execution time on mainHandler so an earlier
+            // queued applyDom() update from Rust can never be overwritten by a stale replay.
             appearance.values.toList().forEach { payload -> evalTrustedDom(activity, payload) }
-            diagExpPayload?.let { payload -> evalTrustedDom(activity, payload) }
         }
     }
 
@@ -824,8 +822,7 @@ object WhytifyAudioBridge {
     private var domScript: String? = null
     private val domEphemeralOps = setOf("capture", "menu_open", "menu_close", "eq_watch", "mini_observe", "set_input_value", "tab_scroll")
     private val domAppearanceOps = setOf("theme", "blur", "palette", "clear_palette", "custom", "user_css")
-    private val domDiagOps: Set<String> = emptySet() // R7DIAG_DOM_OPS
-    private val domAllowedOps = domAppearanceOps + domEphemeralOps + domDiagOps
+    private val domAllowedOps = domAppearanceOps + domEphemeralOps
 
     @JvmStatic
     fun applyDom(context: Context, payload: String) {
@@ -835,11 +832,6 @@ object WhytifyAudioBridge {
             val update = try { JSONObject(payload) } catch (_: Exception) { return@post }
             val op = update.optString("op")
             if (op !in domAllowedOps) return@post
-            if (op in domDiagOps) {
-                val mode = update.opt("mode")
-                if (mode !is Int || mode !in 0..4) return@post
-                diagExpPayload = if (mode == 0) null else payload
-            }
             if (op in domAppearanceOps) appearance[if (op == "clear_palette") "palette" else op] = payload
             val activity = activityRef.get() ?: return@post
             if (activity.isDestroyed || activity.isFinishing) return@post

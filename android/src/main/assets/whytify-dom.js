@@ -195,39 +195,5 @@
             }
         }
         break;
-    /* R7DIAG_EXP_START */
-    case 'diag_exp':
-        if (Number.isInteger(d.mode) && d.mode >= 0 && d.mode <= 4) {
-            var old = document.getElementById('ow-diag-exp');
-            if (d.mode === 0 || d.mode === 2) {
-                r.removeAttribute('data-diag-exp');
-                if (old && old.parentNode) old.parentNode.removeChild(old);
-            } else if (d.mode === 1 || d.mode === 3) {
-                r.setAttribute('data-diag-exp', d.mode === 1 ? 'c' : 'ec');
-                style('ow-diag-exp',
-                    '.ow-mobile-header,.ow-mobile-nav-bottom,.ow-mobile-mini{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;}');
-            } else {
-                r.setAttribute('data-diag-exp', 'h');
-                style('ow-diag-exp',
-                    '.ow-mobile-header{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;' +
-                    'background:var(--ow-bg) !important;' +
-                    'background:linear-gradient(180deg,color-mix(in srgb,var(--ow-bg) 94%,var(--ow-accent) 6%) 0%,color-mix(in srgb,var(--ow-bg) 90%,transparent) 100%) !important;' +
-                    'border-bottom:1px solid var(--ow-border) !important;' +
-                    'border-bottom:1px solid color-mix(in srgb,var(--ow-border) 60%,transparent) !important;}' +
-                    '.ow-mobile-nav-bottom{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;' +
-                    'background:var(--ow-glass) !important;' +
-                    'background:linear-gradient(180deg,color-mix(in srgb,var(--ow-glass-solid) 92%,var(--ow-accent) 8%) 0%,color-mix(in srgb,var(--ow-bg) 96%,transparent) 100%) !important;' +
-                    'border-top:1px solid var(--ow-border) !important;' +
-                    'border-top:1px solid color-mix(in srgb,var(--ow-border) 65%,transparent) !important;}' +
-                    '.ow-mobile-mini{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;' +
-                    'background:var(--ow-glass) !important;' +
-                    'background:linear-gradient(135deg,color-mix(in srgb,var(--ow-glass-solid) 88%,var(--ow-accent) 12%) 0%,color-mix(in srgb,var(--ow-glass-solid) 95%,transparent) 100%) !important;' +
-                    'border:1px solid var(--ow-border) !important;' +
-                    'border:1px solid color-mix(in srgb,var(--ow-border) 75%,transparent) !important;' +
-                    'box-shadow:0 4px 12px rgba(0,0,0,.18) !important;}');
-            }
-        }
-        break;
-    /* R7DIAG_EXP_END */
     }
 })

@@ -4,6 +4,7 @@ pub mod cache;
 pub mod discover;
 pub mod logic;
 pub mod page;
+pub mod quick_access;
 pub mod recommend;
 pub mod row;
 pub mod sections;

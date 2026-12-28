@@ -14,6 +14,7 @@ mod lyrics_state;
 mod lyrics_tools;
 mod mini;
 mod mobile;
+mod nav_meta;
 mod queue_list;
 mod save_dialog;
 mod shortcuts_popover;

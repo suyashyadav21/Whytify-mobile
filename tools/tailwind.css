@@ -964,10 +964,18 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 .ow-mobile-shell .ow-mobile-now-playing img.blur-3xl {
   filter: blur(10px);
 }
+/* P76-01 & P76-02: Permanent Hybrid Glass H mobile chrome — opaque theme-token fills with subtle
+   accent sheen, hairline edges, non-color-mix fallbacks for Chromium <111, and zero live
+   backdrop-filter across normal, Low Power, and reduced-motion modes. */
 .ow-mobile-header {
-  background: color-mix(in srgb, var(--ow-bg) 82%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  backdrop-filter: blur(12px) saturate(1.2);
+  background: var(--ow-bg);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ow-bg) 94%, var(--ow-accent) 6%) 0%,
+    color-mix(in srgb, var(--ow-bg) 90%, transparent) 100%
+  );
+  border-bottom: 1px solid var(--ow-border);
+  border-bottom: 1px solid color-mix(in srgb, var(--ow-border) 60%, transparent);
 }
 /* body uses CSS zoom for the app's font scale; compensate viewport height for that zoom. */
 .ow-mobile-shell { height: calc(100dvh / var(--ow-ui-scale, 1)); }
@@ -1012,8 +1020,13 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   min-height: calc(64px + env(safe-area-inset-bottom, 0px));
   padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
   background: var(--ow-glass);
-  -webkit-backdrop-filter: blur(8px) saturate(1.2);
-  backdrop-filter: blur(8px) saturate(1.2);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ow-glass-solid) 92%, var(--ow-accent) 8%) 0%,
+    color-mix(in srgb, var(--ow-bg) 96%, transparent) 100%
+  );
+  border-top: 1px solid var(--ow-border);
+  border-top: 1px solid color-mix(in srgb, var(--ow-border) 65%, transparent);
 }
 .ow-mobile-nav-bottom .ow-mobile-nav-item.ow-nav-active {
   background: transparent;
@@ -1032,9 +1045,14 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   min-height: 64px;
   border-radius: 12px;
   background: var(--ow-glass);
-  -webkit-backdrop-filter: blur(8px) saturate(1.2);
-  backdrop-filter: blur(8px) saturate(1.2);
-  box-shadow: 0 6px 22px rgba(0, 0, 0, .14);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--ow-glass-solid) 88%, var(--ow-accent) 12%) 0%,
+    color-mix(in srgb, var(--ow-glass-solid) 95%, transparent) 100%
+  );
+  border: 1px solid var(--ow-border);
+  border: 1px solid color-mix(in srgb, var(--ow-border) 75%, transparent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .18);
 }
 .ow-mobile-queue-sheet {
   left: 8px;
@@ -1175,6 +1193,36 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 }
 :root[data-no-motion] .ow-mobile-mini .ow-mini-content,
 :root[data-low-power] .ow-mobile-mini .ow-mini-content { transform: none; transition: none; }
+/* P76-03: Now Playing artwork horizontal swipe drag (transform-only, zero persistent will-change). */
+.ow-np-art-open { touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.ow-np-art-drag {
+  transform: translateX(var(--ow-np-art-x, 0px));
+  transition: transform 240ms var(--ow-ease), opacity 240ms var(--ow-ease);
+}
+.ow-np-art-drag[data-dragging="true"] { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ow-np-art-drag { transform: none; transition: none; }
+}
+:root[data-no-motion] .ow-np-art-drag,
+:root[data-low-power] .ow-np-art-drag { transform: none; transition: none; }
+/* P76-06: Playlist import provider tiles keep equal height and centered optical logo boxes on mobile
+   (never crushed by `.ow-tile { height: 76px }`). */
+.ow-import-source-tile {
+  height: auto;
+  min-height: 116px;
+  padding: 16px 12px;
+  border-radius: 14px;
+  transition: border-color var(--ow-dur-hover) var(--ow-ease), background-color var(--ow-dur-hover) var(--ow-ease);
+}
+.ow-import-source-tile:hover, .ow-import-source-tile:focus-visible {
+  border-color: var(--ow-border-strong);
+  background: var(--ow-hover);
+}
+/* P76-07: Compact personalized Home quick-access cards (no live backdrop-filter). */
+.ow-quick-card {
+  min-height: 56px;
+  -webkit-tap-highlight-color: transparent;
+}
 /* Compositor-friendly motion: expand/collapse sheet, like feedback, cover fade-in.
    All disabled under prefers-reduced-motion, [data-low-power], and [data-no-motion]. */
 @keyframes ow-sheet-up {

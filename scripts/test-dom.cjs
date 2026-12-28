@@ -129,15 +129,8 @@ test('S01: every whytify-dom.js op is allowed by WhytifyAudioBridge.kt and set_i
     const ephOps = [...ephMatch[1].matchAll(/"([a-z_]+)"/g)].map(m => m[1]);
     const appOps = [...appMatch[1].matchAll(/"([a-z_]+)"/g)].map(m => m[1]);
     const allowed = new Set([...ephOps, ...appOps]);
-    const buildPs = fs.readFileSync('scripts/build-android.ps1', 'utf8');
-    const diagGated = buildPs.includes(`'emptySet() // R7DIAG_DOM_OPS' = 'setOf("diag_exp")'`);
     for (const op of jsOps) {
-        if (op === 'diag_exp') {
-            assert.ok(diagGated, 'diag_exp must be injected only by -LifecycleDiagnostics in build-android.ps1');
-            assert.equal(allowed.has(op), false, 'diag_exp must stay excluded from always-on allowlist');
-        } else {
-            assert.ok(allowed.has(op), `whytify-dom.js op '${op}' missing from WhytifyAudioBridge.kt allowlist`);
-        }
+        assert.ok(allowed.has(op), `whytify-dom.js op '${op}' missing from WhytifyAudioBridge.kt allowlist`);
     }
     assert.ok(ephOps.includes('set_input_value'), 'set_input_value must be ephemeral (never replayed in appearance map)');
     assert.equal(appOps.includes('set_input_value'), false);
@@ -292,55 +285,41 @@ test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/c
     assert.ok(ephMatch && ephMatch[1].includes('"tab_scroll"'));
 });
 
-test('R7.3N: diag_exp handles A/C/E/E+C/H with fixed CSS, rejects invalid, and strips cleanly for ordinary Release', () => {
-    const p = page();
+test('Phase 7.6: permanent Hybrid Glass H CSS contract, Low Power, removed diag_exp, gestures, import & home grid', () => {
     const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');
-    assert.ok(kt.includes('domDiagOps: Set<String> = emptySet() // R7DIAG_DOM_OPS'), 'ordinary builds must keep domDiagOps empty');
-    const ephMatch = kt.match(/domEphemeralOps\s*=\s*setOf\(([^)]+)\)/);
-    assert.ok(ephMatch && !ephMatch[1].includes('"diag_exp"'), 'diag_exp must NOT be in always-on domEphemeralOps');
-
-    // Invalid / string / out-of-range rejected
-    p.apply({ op: 'diag_exp', mode: '1' });
-    p.apply({ op: 'diag_exp', mode: 5 });
-    p.apply({ op: 'diag_exp', mode: 1.5 });
-    assert.equal(p.attrs.get('data-diag-exp'), undefined);
-    assert.equal(p.nodes.get('ow-diag-exp'), undefined);
-
-    // C (1) and E+C (3): chrome blur disabled, no arbitrary CSS
-    p.apply({ op: 'diag_exp', mode: 1 });
-    assert.equal(p.attrs.get('data-diag-exp'), 'c');
-    assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('backdrop-filter:none'));
-    p.apply({ op: 'diag_exp', mode: 3 });
-    assert.equal(p.attrs.get('data-diag-exp'), 'ec');
-    assert.ok(p.nodes.get('ow-diag-exp').textContent.includes('.ow-mobile-header'));
-
-    // H (4): refined hybrid glass chrome using opaque theme tokens, color-mix fallbacks & zero live backdrop-filter
-    p.apply({ op: 'diag_exp', mode: 4 });
-    assert.equal(p.attrs.get('data-diag-exp'), 'h');
-    const hCss = p.nodes.get('ow-diag-exp').textContent;
-    assert.ok(hCss.includes('backdrop-filter:none'));
-    assert.ok(hCss.includes('--ow-accent'));
-    assert.ok(hCss.includes('--ow-bg'));
-    assert.ok(hCss.includes('--ow-glass-solid'));
-    assert.ok(hCss.includes('background:var(--ow-glass) !important;'), 'H must include non-color-mix fallback for Chromium <111');
-    assert.ok(hCss.includes('background:var(--ow-bg) !important;'), 'H header must include non-color-mix fallback for Chromium <111');
-    assert.ok(!hCss.includes('--ow-surface'), 'H must NOT mix translucent 5-8% --ow-surface tokens without blur');
-    assert.ok(hCss.includes('--ow-border'));
-    assert.ok(!hCss.includes('will-change'));
-    assert.ok(kt.includes('private fun replayDomState('), 'Kotlin replay must read authoritative state on mainHandler');
-
-    // A (0) and E (2): control CSS cleared
-    p.apply({ op: 'diag_exp', mode: 2 });
-    assert.equal(p.attrs.get('data-diag-exp'), undefined);
-    assert.equal(p.nodes.get('ow-diag-exp'), undefined);
-    p.apply({ op: 'diag_exp', mode: 0 });
-    assert.equal(p.attrs.get('data-diag-exp'), undefined);
-
-    // Simulate ordinary Release strip in build-android.ps1 (exact marker check)
     const buildPs = fs.readFileSync('scripts/build-android.ps1', 'utf8');
-    assert.ok(buildPs.includes("R7DIAG_EXP_START") && buildPs.includes("R7DIAG_EXP_END"));
-    const stripped = dispatcher.replace(/\s*\/\* R7DIAG_EXP_START \*\/[\s\S]*?\/\* R7DIAG_EXP_END \*\//g, '');
-    assert.ok(!stripped.includes('diag_exp'), 'stripped ordinary JS must not contain diag_exp');
-    assert.ok(!stripped.includes('ow-diag-exp'), 'stripped ordinary JS must not contain ow-diag-exp');
-    assert.doesNotThrow(() => new vm.Script(`(${stripped})`));
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const compiled = fs.readFileSync('assets/main.css', 'utf8');
+
+    // Temporary A/C/E/E+C/H experiment controls are removed; core diagnostics remain.
+    assert.ok(!dispatcher.includes('diag_exp'), 'whytify-dom.js must not retain diag_exp');
+    assert.ok(!kt.includes('diagExpPayload'), 'Kotlin bridge must not retain diagExpPayload');
+    assert.ok(!kt.includes('domDiagOps'), 'Kotlin bridge must not retain domDiagOps');
+    assert.ok(!buildPs.includes('R7DIAG_EXP_START'), 'build-android.ps1 must not retain experiment markers');
+    assert.ok(kt.includes('private fun replayDomState('), 'appearance replay must stay intact');
+    assert.ok(kt.includes('R7DIAG_DUMP_DECL'), 'Service.dump marker must stay intact in Kotlin bridge');
+    assert.ok(buildPs.includes('nativeDumpHostDiagnostics'), 'Service.dump host diagnostics must stay intact in build-android.ps1');
+    assert.ok(buildPs.includes('R7DIAG_SERVICE_DUMP'), 'Service.dump injection must stay intact');
+
+    // Permanent H rules exist in both source and compiled CSS with zero live chrome backdrop-filter.
+    for (const sel of ['.ow-mobile-header', '.ow-mobile-nav-bottom', '.ow-mobile-mini']) {
+        const idx = tailwind.indexOf(`${sel} {`);
+        assert.ok(idx >= 0, `missing ${sel} in tailwind.css`);
+        const block = tailwind.slice(idx, tailwind.indexOf('}', idx));
+        assert.ok(!block.includes('backdrop-filter'), `${sel} must NOT contain live backdrop-filter`);
+        assert.ok(block.includes('color-mix('), `${sel} must use color-mix theme tinting`);
+        assert.ok(compiled.includes(sel), `compiled assets/main.css missing ${sel}`);
+    }
+    assert.ok(tailwind.includes('background: var(--ow-bg);'), 'header must keep non-color-mix fallback');
+    assert.ok(tailwind.includes('background: var(--ow-glass);'), 'nav/mini must keep non-color-mix fallback');
+    assert.ok(tailwind.includes('box-shadow: 0 4px 12px rgba(0, 0, 0, .18);'), 'accepted H mini-player shadow preserved');
+    assert.ok(tailwind.includes(':root[data-low-power] .ow-mobile-shell .ow-glass'), 'Low Power .ow-glass blur-off preserved');
+
+    // Phase 7.6 new CSS contracts + preserved Settings bottom padding & reduced-motion.
+    assert.ok(compiled.includes('.ow-np-art-drag'), 'Now Playing artwork swipe drag CSS compiled');
+    assert.ok(compiled.includes('.ow-import-source-tile'), 'Import provider tile alignment CSS compiled');
+    assert.ok(compiled.includes('.ow-quick-card'), 'Home quick-access card CSS compiled');
+    assert.ok(compiled.includes('11rem'), 'Settings #ow-main mini-player bottom padding preserved');
+    assert.ok(compiled.includes('prefers-reduced-motion'), 'reduced-motion rules preserved');
+    assert.ok(tailwind.includes(':root[data-low-power] .ow-np-art-drag'), 'Low Power disables artwork drag transition');
 });

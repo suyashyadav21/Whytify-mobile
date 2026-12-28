@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 
 use super::discover::DiscoverRows;
 use super::logic::{pick_seeds, recent_tracks, MAX_SEEDS, RECENT_MAX};
+use super::quick_access::{build_quick_access, library_signature, QuickTarget};
 use super::recommend::{GenreRows, Recommended};
 use super::row::RowHeading;
 use super::sections::{Mixes, TrackCards};
@@ -13,8 +14,93 @@ use crate::features::shell::pages::Page;
 use crate::features::shell::slots::OPEN_IMPORT;
 use crate::features::tracks::state::library;
 use crate::i18n::t;
+use crate::routes::Route;
 use crate::store;
-use crate::ui::{Button, ButtonVariant, Icon};
+use crate::ui::{Button, ButtonVariant, Cover, CoverShape, Icon};
+
+/// P76-07: Compact 2-column personalized quick-access grid (max 6 cards; Liked Songs pinned).
+/// Recomputes only when `library_signature` changes — never on playback position ticks.
+#[component]
+fn HomeQuickGrid() -> Element {
+    let nav = navigator();
+    let liked_label = t("library.tab.liked");
+    let sig = use_memo(move || {
+        let lib = library();
+        library_signature(&lib)
+    });
+    let cards = use_memo(move || {
+        let _ = sig();
+        let lib = library();
+        build_quick_access(&lib, liked_label.clone(), crate::store::library::now_ms())
+    });
+    let list = cards();
+    if list.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        section {
+            class: "mb-6",
+            "aria-label": t("nav.home"),
+            div { class: "grid grid-cols-2 gap-2.5",
+                for card in list.iter() {
+                    {
+                        let target = card.target.clone();
+                        let title = card.title.clone();
+                        let cover = card.cover.clone();
+                        let is_liked = matches!(card.target, QuickTarget::Liked);
+                        let round_art = card.round_art;
+                        rsx! {
+                            button {
+                                key: "{card.key}",
+                                r#type: "button",
+                                class: "ow-quick-card flex min-h-14 w-full items-center overflow-hidden rounded-lg border border-line bg-surface text-left transition-colors hover:bg-hover active:bg-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                                "aria-label": "{title}",
+                                onclick: move |_| match &target {
+                                    QuickTarget::Liked => {
+                                        nav.push(Route::Library { tab: "liked".into() });
+                                    }
+                                    QuickTarget::Artist(id) => {
+                                        nav.push(Route::Artist { id: id.clone() });
+                                    }
+                                    QuickTarget::Album(id) => {
+                                        nav.push(Route::Album { id: id.clone() });
+                                    }
+                                    QuickTarget::Playlist(id) => {
+                                        nav.push(Route::Playlist { id: id.clone() });
+                                    }
+                                },
+                                if is_liked {
+                                    span {
+                                        class: "flex h-14 w-14 flex-none items-center justify-center bg-accent/25 text-accent-text",
+                                        "aria-hidden": "true",
+                                        Icon { name: "heart", size: 22, filled: true }
+                                    }
+                                } else if round_art {
+                                    span {
+                                        class: "flex h-14 w-14 flex-none items-center justify-center bg-surface-2 p-1.5",
+                                        "aria-hidden": "true",
+                                        Cover { src: cover, alt: "", size: 44u32, shape: CoverShape::Round }
+                                    }
+                                } else {
+                                    span {
+                                        class: "flex h-14 w-14 flex-none overflow-hidden bg-surface-2",
+                                        "aria-hidden": "true",
+                                        Cover { src: cover, alt: "", size: 56u32, shape: CoverShape::Square, class: "rounded-none" }
+                                    }
+                                }
+                                span { class: "flex min-w-0 flex-1 items-center px-3 py-1.5",
+                                    span { class: "line-clamp-2 text-[13px] font-semibold leading-tight text-fg",
+                                        "{title}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 #[component]
 fn ImportCard() -> Element {
@@ -55,6 +141,7 @@ pub fn Home() -> Element {
     let custom = crate::features::settings::boot::CUSTOM.read().clone();
     rsx! {
         Page { title: t("nav.home"),
+            HomeQuickGrid {}
             if !has_data && !dismissed() {
                 WelcomeCard {
                     on_skip: move |_| {

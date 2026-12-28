@@ -110,7 +110,6 @@ private var diagnosticCount = 0
     }
 '@.Replace('__R7_JS_REGEX__', $diagJsRegex).Replace('__R7_ACK_REGEX__', $diagAckRegex)
     $diagReplacements = @{
-        'emptySet() // R7DIAG_DOM_OPS' = 'setOf("diag_exp")'
         '// R7DIAG_DECL' = $diagDecl
         '// R7DIAG_DUMP_DECL' = $diagDumpDecl
         '// R7DIAG_RESUME' = 'diagnostic("activity_resume", currentGen)'
@@ -191,21 +190,6 @@ $domAssets = Join-Path $PSScriptRoot "..\android\src\main\assets"
 $assetsDst = Join-Path $mainSrc "assets"
 New-Item -ItemType Directory -Force -Path $assetsDst | Out-Null
 Copy-Item -Path "$domAssets\*" -Destination $assetsDst -Force
-if (-not $LifecycleDiagnostics) {
-    $copiedDomJs = Join-Path $assetsDst "whytify-dom.js"
-    $domJsText = Get-Content -LiteralPath $copiedDomJs -Raw
-    $startMarker = '/* R7DIAG_EXP_START */'
-    $endMarker = '/* R7DIAG_EXP_END */'
-    if (([regex]::Matches($domJsText, [regex]::Escape($startMarker))).Count -ne 1 -or
-        ([regex]::Matches($domJsText, [regex]::Escape($endMarker))).Count -ne 1) {
-        throw "Diagnostic experiment JS markers missing or repeated in whytify-dom.js."
-    }
-    $domJsStripped = [regex]::Replace($domJsText, '(?s)\s*/\* R7DIAG_EXP_START \*/.*?/\* R7DIAG_EXP_END \*/', '')
-    if ($domJsStripped.Contains('diag_exp') -or $domJsStripped.Contains('ow-diag-exp')) {
-        throw "Ordinary build unexpectedly retained diagnostic experiment JS handler."
-    }
-    [System.IO.File]::WriteAllText($copiedDomJs, $domJsStripped, [System.Text.UTF8Encoding]::new($false))
-}
 
 $manifestPath = Join-Path $mainSrc "AndroidManifest.xml"
 $manifest = Get-Content $manifestPath -Raw

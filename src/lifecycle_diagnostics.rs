@@ -101,80 +101,6 @@ impl Drop for TaskGuard {
     }
 }
 
-/// Fixed diagnostic-only rendering experiment modes (R7.3N: A, C, E, E+C, H).
-/// In-memory only: never persisted, resets to `A` on every fresh process startup.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum PerfExperiment {
-    /// Corrected control (unkeyed Outlet, original chrome blur).
-    A = 0,
-    /// Unkeyed Outlet, chrome `backdrop-filter: none` (existing translucent backgrounds).
-    C = 1,
-    /// Restored keyed Outlet (`key: active.key()`), original chrome blur.
-    E = 2,
-    /// Restored keyed Outlet + chrome `backdrop-filter: none`.
-    EC = 3,
-    /// Refined hybrid glass chrome (theme-token tint + hairline edge, no live blur), unkeyed Outlet.
-    H = 4,
-}
-
-impl PerfExperiment {
-    pub const ALL: [Self; 5] = [Self::A, Self::C, Self::E, Self::EC, Self::H];
-
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    pub const fn from_code(code: u8) -> Self {
-        match code {
-            1 => Self::C,
-            2 => Self::E,
-            3 => Self::EC,
-            4 => Self::H,
-            _ => Self::A,
-        }
-    }
-
-    pub const fn keyed_outlet(self) -> bool {
-        matches!(self, Self::E | Self::EC)
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::A => "A — Control (unkeyed + blur)",
-            Self::C => "C — Unkeyed, no chrome blur",
-            Self::E => "E — Keyed Outlet + blur",
-            Self::EC => "E+C — Keyed Outlet, no blur",
-            Self::H => "H — Hybrid glass (no blur)",
-        }
-    }
-}
-
-static DIAG_EXP_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-pub static DIAG_EXP_SIGNAL: GlobalSignal<u8> = Signal::global(|| 0);
-
-pub fn experiment_mode() -> PerfExperiment {
-    PerfExperiment::from_code(DIAG_EXP_MODE.load(Ordering::Acquire))
-}
-
-pub fn set_experiment_mode(mode: PerfExperiment) {
-    let code = mode.code();
-    DIAG_EXP_MODE.store(code, Ordering::Release);
-    *DIAG_EXP_SIGNAL.write() = code;
-    event("diag_exp", 0, u64::from(code));
-    crate::ui::dom::apply(crate::ui::dom::Update::DiagExp { mode: code });
-}
-
-/// Re-emit the authoritative in-memory mode (e.g. after WebView document recreation).
-pub fn replay_experiment_mode() {
-    let code = experiment_mode().code();
-    crate::ui::dom::apply(crate::ui::dom::Update::DiagExp { mode: code });
-}
-
-pub fn reset_experiment_mode() {
-    set_experiment_mode(PerfExperiment::A);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,35 +131,5 @@ mod tests {
         assert!(!important_change(&before, &after));
         after.status = Status::Playing;
         assert!(important_change(&before, &after));
-    }
-
-    #[test]
-    fn diag_experiment_defaults_to_a_cycles_and_resets_without_persistence() {
-        DIAG_EXP_MODE.store(0, Ordering::Release);
-        assert_eq!(experiment_mode(), PerfExperiment::A);
-        assert!(!PerfExperiment::A.keyed_outlet());
-        assert!(!PerfExperiment::C.keyed_outlet());
-        assert!(PerfExperiment::E.keyed_outlet());
-        assert!(PerfExperiment::EC.keyed_outlet());
-        assert!(!PerfExperiment::H.keyed_outlet());
-        assert_eq!(PerfExperiment::from_code(99), PerfExperiment::A);
-        for mode in [
-            PerfExperiment::C,
-            PerfExperiment::E,
-            PerfExperiment::EC,
-            PerfExperiment::H,
-            PerfExperiment::A,
-        ] {
-            let json =
-                serde_json::to_string(&crate::ui::dom::Update::DiagExp { mode: mode.code() })
-                    .expect("serialize diag_exp");
-            assert!(json.contains("\"op\":\"diag_exp\""));
-            assert!(json.contains(&format!("\"mode\":{}", mode.code())));
-            DIAG_EXP_MODE.store(mode.code(), Ordering::Release);
-            assert_eq!(experiment_mode(), mode);
-        }
-        DIAG_EXP_MODE.store(PerfExperiment::EC.code(), Ordering::Release);
-        DIAG_EXP_MODE.store(0, Ordering::Release);
-        assert_eq!(experiment_mode(), PerfExperiment::A);
     }
 }
