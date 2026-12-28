@@ -966,7 +966,15 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 }
 /* P76-01 & P76-02: Permanent Hybrid Glass H mobile chrome — opaque theme-token fills with subtle
    accent sheen, hairline edges, non-color-mix fallbacks for Chromium <111, and zero live
-   backdrop-filter across normal, Low Power, and reduced-motion modes. */
+   backdrop-filter across normal, Low Power, and reduced-motion modes (explicitly overridden at
+   (0,2,0) specificity so `.ow-mobile-shell .ow-glass` can never re-enable blur on mobile chrome). */
+.ow-mobile-shell .ow-mobile-header,
+.ow-mobile-shell .ow-mobile-nav-bottom,
+.ow-mobile-shell .ow-mobile-mini {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-no-border] .ow-mobile-shell .ow-mobile-mini { border-color: transparent; }
 .ow-mobile-header {
   background: var(--ow-bg);
   background: linear-gradient(

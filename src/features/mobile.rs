@@ -14,6 +14,7 @@ use crate::ui::{Emblem, Icon};
 pub static MOBILE_SEARCH_QUERY: GlobalSignal<String> = Signal::global(String::new);
 static MOBILE_ROUTE_HISTORY: GlobalSignal<Vec<Route>> = Signal::global(Vec::new);
 static SKIP_NEXT_ROUTE_TARGET: GlobalSignal<Option<Route>> = Signal::global(|| None);
+pub static CURRENT_MOBILE_ROUTE: GlobalSignal<String> = Signal::global(|| "/".to_owned());
 const MAX_MOBILE_HISTORY: usize = 32;
 
 fn record_mobile_route(history: &mut Vec<Route>, route: Route) {
@@ -67,6 +68,7 @@ fn consume_skip_target(route: &Route) -> bool {
 }
 
 fn handle_mobile_route_effect(route: Route) {
+    *CURRENT_MOBILE_ROUTE.write() = route.to_string();
     if consume_skip_target(&route) {
         return;
     }
@@ -686,7 +688,7 @@ fn MiniPlayer() -> Element {
     rsx! {
         section {
             id: "{mini_id}",
-            class: "ow-mobile-mini ow-glass fixed z-20 flex items-center gap-1 rounded-xl border border-line px-2",
+            class: "ow-mobile-mini fixed z-20 flex items-center gap-1 rounded-xl border border-line px-2",
             onmounted: move |_| crate::ui::dom::apply(crate::ui::dom::Update::MiniObserve { id: &mount_id, watch: true }),
             role: "region",
             "aria-label": t("player.mini"),

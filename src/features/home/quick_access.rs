@@ -118,26 +118,40 @@ fn upsert_candidate(map: &mut HashMap<String, Candidate>, seed: CandidateSeed<'_
 }
 
 /// Lightweight signature so `Home` only recomputes when relevant library fields change
-/// (never on 4 Hz playback position ticks).
+/// (never on 4 Hz playback position ticks, recent searches, or lyric offsets).
 pub fn library_signature(lib: &Library) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     lib.history.len().hash(&mut h);
-    if let Some(first) = lib.history.first() {
-        first.track.id.hash(&mut h);
-        first.played_at_ms.hash(&mut h);
-        first.plays.hash(&mut h);
+    let mut history_ids = HashSet::with_capacity(lib.history.len().min(HISTORY_CAP));
+    for entry in lib.history.iter().take(HISTORY_CAP) {
+        history_ids.insert(entry.track.id.as_str());
+        entry.track.id.hash(&mut h);
+        entry.played_at_ms.hash(&mut h);
+        entry.plays.hash(&mut h);
+        entry.skips.hash(&mut h);
     }
     lib.track_stats.len().hash(&mut h);
-    let total_stat_plays: u64 = lib.track_stats.iter().map(|s| u64::from(s.plays)).sum();
-    total_stat_plays.hash(&mut h);
+    // Only fold stats for tracks currently present in the bounded history window so signature
+    // sensitivity matches ranking inputs accurately without hashing unrelated fields.
+    let mut stat_plays: u64 = 0;
+    let mut stat_ts: u64 = 0;
+    for s in &lib.track_stats {
+        if history_ids.contains(s.id.as_str()) {
+            stat_plays = stat_plays.saturating_add(u64::from(s.plays));
+            stat_ts = stat_ts.wrapping_add(s.last_played_ms);
+        }
+    }
+    stat_plays.hash(&mut h);
+    stat_ts.hash(&mut h);
     lib.liked.len().hash(&mut h);
-    if let Some(first) = lib.liked.first() {
-        first.id.hash(&mut h);
+    for t in lib.liked.iter().take(QUICK_ACCESS_MAX * 2) {
+        t.id.hash(&mut h);
     }
     lib.playlists.len().hash(&mut h);
     for p in &lib.playlists {
         p.id.hash(&mut h);
+        p.name.hash(&mut h);
         p.updated_ms.hash(&mut h);
         p.tracks.len().hash(&mut h);
     }
@@ -158,11 +172,22 @@ pub fn build_quick_access(lib: &Library, liked_label: String, now_ms: u64) -> Ve
     let mut used_keys: HashSet<String> = HashSet::new();
     used_keys.insert("liked".into());
 
-    let stats_by_id: HashMap<&str, (u32, u64)> = lib
-        .track_stats
+    // Bound `stats_by_id` to at most `HISTORY_CAP` entries instead of indexing unbounded
+    // `lib.track_stats` into memory.
+    let needed_ids: HashSet<&str> = lib
+        .history
         .iter()
-        .map(|s| (s.id.as_str(), (s.plays, s.last_played_ms)))
+        .take(HISTORY_CAP)
+        .map(|e| e.track.id.as_str())
         .collect();
+    let mut stats_by_id: HashMap<&str, (u32, u64)> = HashMap::with_capacity(needed_ids.len());
+    if !needed_ids.is_empty() {
+        for s in &lib.track_stats {
+            if needed_ids.contains(s.id.as_str()) {
+                stats_by_id.insert(s.id.as_str(), (s.plays, s.last_played_ms));
+            }
+        }
+    }
 
     let mut ranked_map: HashMap<String, Candidate> = HashMap::new();
     for entry in lib.history.iter().take(HISTORY_CAP) {
@@ -534,5 +559,73 @@ mod tests {
             build_quick_access(&restored, "Liked Songs".into(), 6000),
             build_quick_access(&lib, "Liked Songs".into(), 6000)
         );
+    }
+
+    #[test]
+    fn signature_tracks_mid_history_edits_and_ignores_unrelated_library_fields() {
+        let mut lib = Library {
+            history: vec![
+                entry(yt("11111111111", "UCa", "Alpha", "", ""), 5000, 2, 0),
+                entry(yt("22222222222", "UCb", "Beta", "", ""), 4000, 1, 0),
+            ],
+            ..Default::default()
+        };
+        let base = library_signature(&lib);
+        // Unrelated field (recent searches) does not invalidate Home quick-access memo.
+        lib.recent_searches.push("ignored query".into());
+        assert_eq!(base, library_signature(&lib));
+
+        // Mid-history mutation (index 1) DOES invalidate Home quick-access memo.
+        lib.history[1].plays = 10;
+        assert_ne!(base, library_signature(&lib));
+    }
+
+    #[test]
+    fn synthetic_benchmark_signature_and_ranking_100_1000_10000() {
+        let now = 100 * 86_400_000u64;
+        for count in [100usize, 1_000, 10_000] {
+            let mut lib = Library::default();
+            for i in 0..count {
+                // Realistic 11-char YouTube-style synthetic track IDs.
+                let id = format!("t{i:010}");
+                let artist_id = format!("UC{:06}", i % 40);
+                let album_id = format!("MP{:06}", i % 60);
+                if i < HISTORY_CAP {
+                    lib.history.push(entry(
+                        yt(
+                            &id,
+                            &artist_id,
+                            &format!("Artist {}", i % 40),
+                            &album_id,
+                            &format!("Album {}", i % 60),
+                        ),
+                        now.saturating_sub((i as u64) * 3_600_000),
+                        ((i % 9) + 1) as u32,
+                        0,
+                    ));
+                }
+                lib.track_stats.push(TrackStat {
+                    id: id.into(),
+                    plays: ((i % 15) + 1) as u32,
+                    last_played_ms: now.saturating_sub((i as u64) * 1_800_000),
+                });
+            }
+            let t0 = std::time::Instant::now();
+            let sig = library_signature(&lib);
+            let sig_us = t0.elapsed().as_micros();
+
+            let t1 = std::time::Instant::now();
+            let cards = build_quick_access(&lib, "Liked Songs".into(), now);
+            let rank_us = t1.elapsed().as_micros();
+
+            assert_ne!(sig, 0);
+            assert_eq!(cards.len(), QUICK_ACCESS_MAX);
+            assert_eq!(cards[0].target, QuickTarget::Liked);
+            eprintln!(
+                "P76_BENCH records={count} history={} stats={} sig_us={sig_us} rank_us={rank_us}",
+                lib.history.len(),
+                lib.track_stats.len()
+            );
+        }
     }
 }

@@ -29,8 +29,10 @@ fn HomeQuickGrid() -> Element {
         library_signature(&lib)
     });
     let cards = use_memo(move || {
+        // Gate strictly on `sig()` so unrelated `LIBRARY_REV` bumps (e.g. recent searches or
+        // lyric offsets) never re-run ranking.
         let _ = sig();
-        let lib = library();
+        let lib = store::library().get();
         build_quick_access(&lib, liked_label.clone(), crate::store::library::now_ms())
     });
     let list = cards();

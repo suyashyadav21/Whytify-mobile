@@ -302,11 +302,18 @@ test('Phase 7.6: permanent Hybrid Glass H CSS contract, Low Power, removed diag_
     assert.ok(buildPs.includes('R7DIAG_SERVICE_DUMP'), 'Service.dump injection must stay intact');
 
     // Permanent H rules exist in both source and compiled CSS with zero live chrome backdrop-filter.
+    const mobileRs = fs.readFileSync('src/features/mobile.rs', 'utf8');
+    assert.ok(!mobileRs.includes('ow-mobile-mini ow-glass'), 'MiniPlayer must not pair ow-mobile-mini with ow-glass');
+    assert.ok(tailwind.includes('.ow-mobile-shell .ow-mobile-header,\n.ow-mobile-shell .ow-mobile-nav-bottom,\n.ow-mobile-shell .ow-mobile-mini {\n  -webkit-backdrop-filter: none;\n  backdrop-filter: none;\n}')
+        || tailwind.replace(/\r\n/g, '\n').includes('.ow-mobile-shell .ow-mobile-header,\n.ow-mobile-shell .ow-mobile-nav-bottom,\n.ow-mobile-shell .ow-mobile-mini {\n  -webkit-backdrop-filter: none;\n  backdrop-filter: none;\n}'),
+        'mobile chrome must explicitly disable backdrop-filter at (0,2,0) specificity');
+    assert.ok(compiled.includes('.ow-mobile-shell .ow-mobile-mini') && compiled.includes('backdrop-filter:none'), 'compiled CSS must carry explicit backdrop-filter:none override');
+    const twLf = tailwind.replace(/\r\n/g, '\n');
     for (const sel of ['.ow-mobile-header', '.ow-mobile-nav-bottom', '.ow-mobile-mini']) {
-        const idx = tailwind.indexOf(`${sel} {`);
-        assert.ok(idx >= 0, `missing ${sel} in tailwind.css`);
-        const block = tailwind.slice(idx, tailwind.indexOf('}', idx));
-        assert.ok(!block.includes('backdrop-filter'), `${sel} must NOT contain live backdrop-filter`);
+        const idx = twLf.indexOf(`\n${sel} {`);
+        assert.ok(idx >= 0, `missing standalone ${sel} rule in tailwind.css`);
+        const block = twLf.slice(idx, twLf.indexOf('}', idx));
+        assert.ok(!block.includes('backdrop-filter: blur'), `${sel} must NOT contain live backdrop-filter blur`);
         assert.ok(block.includes('color-mix('), `${sel} must use color-mix theme tinting`);
         assert.ok(compiled.includes(sel), `compiled assets/main.css missing ${sel}`);
     }
