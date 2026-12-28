@@ -162,7 +162,14 @@ fn delete_matching(dir: &Path, is_ours: impl Fn(&str) -> bool, report: &mut Wipe
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
-        if !is_ours(&name) || !path.is_file() {
+        if !is_ours(&name) {
+            continue;
+        }
+        // Never follow symlinks outside the verified data directory (D04).
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.file_type().is_file() {
             continue;
         }
         match std::fs::remove_file(&path) {
@@ -362,6 +369,26 @@ mod tests {
         assert!(d.join("personal.txt").exists());
         assert!(!d.join("library.json").exists());
         assert!(!d.join("android-uris.json").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn d04_malformed_or_oversized_wipe_journal_never_authorizes_recovery() {
+        let d = temp();
+        datadir::write_marker(&d).expect("marker");
+        touch(&d.join("library.json"));
+
+        for bad in [
+            "not json".to_owned(),
+            r#"{"version":2,"deleted":0,"locked":0}"#.to_owned(),
+            r#"{"version":1,"deleted":0,"locked":0,"path":"../evil"}"#.to_owned(),
+            " ".repeat(5000),
+        ] {
+            std::fs::write(d.join(datadir::WIPE_MARKER), bad.as_bytes()).unwrap();
+            assert!(!datadir::has_pending_wipe(&d));
+            assert_eq!(recover_pending_wipe(&d), Ok(None));
+            assert!(d.join("library.json").exists());
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

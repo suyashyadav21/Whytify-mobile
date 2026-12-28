@@ -126,9 +126,28 @@ pub fn check_wipe_target(dir: &Path) -> Result<(), Refusal> {
     }
 }
 
-/// True when a prior data wipe began and has not yet completed cleanly (D04).
+/// True when `dir/.whytify-wipe-pending` exists as a regular non-symlink file with valid bounded
+/// JSON schema (`version == 1` and numeric `deleted`/`locked` fields). Never reads or honors paths
+/// from the journal (D04).
 pub fn has_pending_wipe(dir: &Path) -> bool {
-    dir.join(WIPE_MARKER).is_file()
+    let p = dir.join(WIPE_MARKER);
+    let Ok(meta) = std::fs::symlink_metadata(&p) else {
+        return false;
+    };
+    if !meta.file_type().is_file() || meta.len() > 4096 {
+        return false;
+    }
+    let Ok(raw) = std::fs::read(&p) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&raw) else {
+        return false;
+    };
+    v.is_object()
+        && v.get("version").and_then(|x| x.as_u64()) == Some(1)
+        && v.get("deleted").and_then(|x| x.as_u64()).is_some()
+        && v.get("locked").and_then(|x| x.as_u64()).is_some()
+        && v.as_object().is_some_and(|m| m.len() == 3)
 }
 
 /// Atomically persist bounded wipe progress before/after destructive deletion steps (D04).
