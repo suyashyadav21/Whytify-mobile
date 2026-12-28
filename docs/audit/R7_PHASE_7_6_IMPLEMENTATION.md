@@ -6,6 +6,8 @@ Baseline HEAD: `b8985da` (`R7.3N` physical investigation complete; `R7.3N` Confi
 
 **Scope:** `P76-01` through `P76-08` (source-level + host verification only; **no APK build, no ADB, no device access**).
 
+> **Closure update (2026-12-29):** See [R7_PHASE_7_7_RELIABILITY_CLOSURE.md](R7_PHASE_7_7_RELIABILITY_CLOSURE.md) for the subsequent `A1`–`A4` closure fixes (notably removing `ow-glass` from `MiniPlayer` + explicit `(0,2,0)` `backdrop-filter: none` override, `NavIntent` + rapid-tap coalescing, gesture-specific click suppression + multi-touch/keyboard safety, and bounded `quick_access.rs` `stats_by_id` + synthetic `100`/`1k`/`10k` benchmark).
+
 ## Work Items
 
 - **`P76-01` Permanent Hybrid Glass `H`:** Move accepted opaque `H` styling (`--ow-bg`, `--ow-glass-solid`, `--ow-glass`, `--ow-accent`, `--ow-border`, Chromium `<111` fallbacks, tighter `0 4px 12px` mini-player shadow, zero live `backdrop-filter`) into `tools/tailwind.css` for `.ow-mobile-header`, `.ow-mobile-nav-bottom`, and `.ow-mobile-mini`. Retain unkeyed/stable `Outlet`. Remove temporary `A/C/E/E+C/H` diagnostic controls across Rust, Kotlin, JS, `build-android.ps1`, and tests while retaining general lifecycle diagnostics, `Service.dump()`, counters, watchdogs, and fail-closed `RUNTIME_LOCK`.
