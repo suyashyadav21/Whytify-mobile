@@ -172,4 +172,10 @@ Evidence: `target/r7-evidence/r7-3m-physical-comparison/` (`comparison-summary.j
 
 ## 9. Preserved Open Blockers & Requirements
 
-All remain open until physically verified: `PERF-01` base draw/GPU time & `<10%` jank target, WV renderer PSS (`<100 MiB`), `S01` regression check on `R7.3M` (user-assisted), `D04`, `D06`, `D07`, `F07`, `TH01`, `L04`, Bluetooth silence, `L02`/`L03` (Phase 8), and extended freeze monitoring. `U02` passed automated `10/10` physical gate (ready for user confirmation). Walkthrough recordings remain postponed.
+All remain open until physically verified: `PERF-01` base draw/GPU time & `<10%` jank target, WV renderer PSS (`<100 MiB`), `D04`, `D06`, `D07`, `F07`, `TH01`, `L04`, Bluetooth silence, `L02`/`L03` (Phase 8), and extended freeze monitoring. Walkthrough recordings remain postponed.
+
+## 10. Phase 7.5D.3 Update — Perfetto Analysis & `R7.3N` Build (`be877d1`)
+
+- **`R7.3M` user-assisted functional acceptance complete (`22/22 PASS`, `0` failures):** `S01` **`Accepted` (`11/11 PASS`)**, `U02` **`Accepted` (`10/10` auto + user Back)**, Playback **`11/11 PASS`**.
+- **Perfetto `trace-rapid-a.perfetto-trace` (`v60.0-94182a3dc`, Config `A` only):** Entire `23.74 ms` avg `Drawing` time is inside `WebViewFunctor::drawVk` (`19.64 ms` avg, `p95 36.03 ms`, `70/76 > 11.11 ms`) + GPU completion wait (`15.82 ms` avg). GPU spent `78.29%` idle and `62.3%` of active time at its lowest step (`208`). `pid=8403` holds `117.0 MiB` (`51.7%`) in the single `android.gpu.memory` snapshot. See [R7_RENDERING_ARCHITECTURE.md](R7_RENDERING_ARCHITECTURE.md) §9 and `target/r7-evidence/r7-3m-physical-comparison/perfetto-analysis/REPORT.md`.
+- **`R7.3N` diagnostic Release APK built & offline-verified (`be877d1`):** `target/r7-evidence/r7-3n-rendering-diagnostic-apk/app-release-dev-signed.apk` (`20,197,292` B, SHA-256 `7528A984097471904E88EADB4EE9CDD57DD2B1B89C3ABB26B446B15E6C73827B`, cert `2edeaecb1371f5698716765b7a162b1971156526ac8ea47dffab8a67b20feb6a`, Release lint PASS, `zipalign -c -p 4` PASS). Includes `A/C/E/E+C/H`, opaque hybrid glass `H` with Chromium `<111` fallbacks, race-free `replayDomState`, `runtime_lock_poisoned` arm, compiled `#ow-main` `11rem` bottom padding, and strict Release gating. **Awaiting approval before install.**

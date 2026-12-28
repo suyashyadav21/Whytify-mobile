@@ -80,8 +80,39 @@ Fixed enum `PerfExperiment` (`src/lifecycle_diagnostics.rs`, in-memory only, res
 
 ---
 
-## 8. Planned `R7.3N` Physical Comparison Protocol (Awaiting Build Approval)
+## 8. Planned `R7.3N` Physical Comparison Protocol (Awaiting Install Approval)
 
-1. Paired rapid `30`-tap `Search ↔ Library` screening across `A`, `C`, `E`, `E+C`, `H` (ABBA ordering, settle after any `E`/`E+C` switch).
-2. Confirm top candidates on full `120`-tap cached 4-tab workload + memory snapshot (main & renderer PSS).
-3. Keep charging/battery/temp/refresh (`90 Hz`) comparable; separate traced vs untraced runs; record total frames, absolute janky frames, jank %, workload duration, `pd_total`, `pd_draw`, `pd_gpu`, and `gt25`.
+1. Startup, lifecycle, short `U02` regression, mode mapping/reset (`A/C/E/E+C/H`), bg/fg replay, and `#ow-main` Settings bottom padding check on one installed `R7.3N` APK.
+2. Paired rapid `30`-tap `Search ↔ Library` screening (ABBA order, exclude mode-switch remounts & settling):
+   - **`A vs E`:** Wrapper lifetime with original chrome blur.
+   - **`C vs E+C`:** Wrapper lifetime without chrome blur.
+   - **`C vs H`:** Hybrid glass cost relative to plain translucent chrome.
+3. Confirm promising configurations on the full `120`-tap cached 4-tab workload + main/renderer PSS snapshot. Retain `A`/`C` runs only as needed for comparability.
+4. Keep charging/battery/temp/refresh (`90 Hz`) comparable without forcing device settings. Record duration, total frames, absolute janky frames, jank %, frame completion p50/p95, draw issue p50/p95, GPU completion p50/p95, `gt25`, main/renderer PSS, CPU/GPU freq, thermal, battery, and refresh rate.
+5. Capture comparable `A` and winning-configuration Perfetto traces (separately from untraced benchmark runs).
+
+---
+
+## 9. Offline Perfetto Analysis & `R7.3N` Consolidated Build (`be877d1`)
+
+### Perfetto Analysis Complete (`trace-rapid-a.perfetto-trace`, Config `A` Only)
+- **Tool:** Official Perfetto `trace_processor_shell.exe` **`v60.0-94182a3dc`** (RPC API `14`, `16,110,080` B, SHA-256 `3227674c9abb7338a6e2480dc887b09bb0d9dc8fd7a4ec840c8684e747327f4e`, manifest-matched; stored in gitignored `target/r7-tools/perfetto/`). Full SQL & report: `target/r7-evidence/r7-3m-physical-comparison/perfetto-analysis/REPORT.md`.
+- **FrameTimeline (`pid=8403`, `90 Hz` / `11.11 ms` budget):** `n=79`, `min=14.21 ms`, `p50=27.36 ms`, `p95=42.91 ms`, `max=49.84 ms`; **`79/79` missed `90 Hz`**, `77/79 > 16.67 ms`, `49/79 > 25 ms`.
+- **Exact bottleneck:** RenderThread `tid=8424` `Drawing` avg `23.74 ms` -> `flush commands` `22.16 ms` -> `Vulkan finish frame` `22.14 ms` -> `skgpu::ganesh::OpsTask::onExecute` `19.91 ms` -> **`WebViewFunctor::drawVk` `n=76`, `min=7.77 ms`, `p50=17.82 ms`, `avg=19.64 ms`, `p95=36.03 ms`, `max=37.70 ms` (`gt_25ms=14`)** + `waiting for GPU completion` (`tid=19571`, `n=75`, `p50=17.45 ms`, `avg=15.82 ms`, `p95=28.24 ms`). Main thread `draw-VRI` is only `1.77 ms` avg; SurfaceFlinger `DrawLayer` `0.33 ms` avg; `FenceMerger` `0.10 ms` avg.
+- **GPU DVFS & composition:** `gpufreq` (`614` samples, kernel label `kHz`, Exynos MHz step values `0..611`): **`78.29%` idle (`0`)**, **`13.51%` at `208` (`62.3%` of active time)**, `3.31%` at `611`. `PrevFrameMissed` `45/84` (`PrevHwcFrameMissed` `42/84`, `PrevGpuFrameMissed` `3/84`); `hasClientComposition` `3/83`.
+- **GPU Memory (`android.gpu.memory`, single snapshot):** Device total `237,264,896` B (`226.3 MiB`); **`pid=8403` `122,683,392` B (`117.0 MiB`, `51.7%`)**; `mem.gralloc.buffers` `26–40` (avg `33.9`); `HWUI All Memory` `0`. Distinct from WebView renderer PSS (`136.4 MiB` on `8480`).
+- **Limits:** Config `A` only; `sched_slice=0`, `thread_state=0`, `gpu_slice=0`; `process.name` null (`linux.process_stats` off); `8480` absent; `frame_timeline_event_parser_errors=60`.
+
+### Closure Fixes Committed (`be877d1`)
+1. **Hybrid glass `H` (`whytify-dom.js`):** Replaced translucent 5–8% `--ow-surface`/`--ow-surface-2` with opaque `--ow-glass-solid`/`--ow-glass`/`--ow-bg` and added non-`color-mix()` fallback declarations for Chromium `<111` (`minSdk 26`).
+2. **Kotlin replay ordering (`WhytifyAudioBridge.kt`):** Extracted `replayDomState(activity)` / `evalTrustedDom(...)` so `onActivityResumed` and `restoreAppearance` read `appearance` and `diagExpPayload` at execution time on `mainHandler`, eliminating stale pre-read overwrite races.
+3. **CSS rebuild (`assets/main.css`):** Rebuilt via `npm run css` (`203 ms`) so `pb-[calc(11rem+env(safe-area-inset-bottom,0px))]` is actually packaged inside the APK.
+4. **Marker fail-safe (`scripts/build-android.ps1`) & single signal (`about.rs`):** Enforced exact count `== 1` for `R7DIAG_EXP_START`/`R7DIAG_EXP_END` when stripping ordinary builds; removed duplicate local signal in `DiagExperimentCard`.
+
+### `R7.3N` Consolidated Diagnostic Release APK
+- **Path:** `target/r7-evidence/r7-3n-rendering-diagnostic-apk/app-release-dev-signed.apk`
+- **Source commit:** `be877d1` (`r7-release-hardening`; Temurin JDK 17, `-Release -LifecycleDiagnostics`)
+- **Size / SHA-256:** **`20,197,292` B** / `7528A984097471904E88EADB4EE9CDD57DD2B1B89C3ABB26B446B15E6C73827B`
+- **Signing cert SHA-256:** `2edeaecb1371f5698716765b7a162b1971156526ac8ea47dffab8a67b20feb6a` (v2/v3 verified; matches R7.3H–M)
+- **Build / Gradle / Lint:** `1,501.8 s` total (`25m 02s`), Gradle `4m 44s`, `lintVitalAnalyzeRelease` / `lintVitalReportRelease` / `lintVitalRelease` PASS (zero exclusions), `zipalign -c -p 4` PASS.
+- **Offline verification:** `com.suyashyadav21.whytify.poc`, `versionCode=1`, `versionName=0.3.0`, `minSdk=26`, `targetSdk=35`, `arm64-v8a`, `singleTask`, permissions unchanged, exported components unchanged (`MainActivity`, `WhytifyMediaService`, `ProfileInstallReceiver`). `libmain.so` verified: all 5 `R7.3N` labels, `diag_exp`, `runtime_lock_poisoned`, `data-nav-has-pending`, `set_input_value`, `tab_scroll`, `R7DiagHost`/`R7DiagRust`/`R7DIAG_ACK`, and `padding-bottom:calc(11rem + env(safe-area-inset-bottom,0px))` PRESENT; `android_sync_lock.rs`, `R7.3M` label, `nav:has([data-nav-pending`, `R4SafGrantRevocationReceiver` ABSENT. `whytify-dom.js` & DEX markers verified (`TEST_RECREATE`, `TEST_HOST_STATS`, `TEST_DROP_SESSION`, `R4SafGrantRevocationReceiver` ABSENT). *(Offline checks do not substitute for physical behavioral verification.)*
