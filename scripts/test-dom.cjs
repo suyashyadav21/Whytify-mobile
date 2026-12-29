@@ -347,17 +347,30 @@ test('Phase 7.8: Now Playing artist button spacing, single-column mobile hero, a
     assert.ok(tailwind.includes(':not(.ow-np-artist-btn)'), 'ow-np-artist-btn excluded from 48dp button min');
     assert.ok(compiled.includes('.ow-np-artist-btn'), 'compiled CSS includes ow-np-artist-btn');
 
-    // P78-02 & P78-03: semantic hero hooks + single-column mobile rules + tablet 2-col restore.
+    // P78-02 & P78-03 / R7.4B: semantic hero hooks + single-column mobile rules + tablet 2-col restore.
     assert.ok(heroRs.includes('ow-detail-hero-art') && heroRs.includes('ow-detail-hero-actions') && heroRs.includes('ow-hero-btn'));
     assert.ok(compiled.includes('.ow-mobile-shell .ow-detail-hero'));
     assert.ok(compiled.includes('.ow-mobile-shell .ow-detail-hero-art'));
-    assert.ok(compiled.includes('.ow-artist-songs-section') && compiled.includes('.ow-artist-bio-section'));
+    assert.ok(compiled.includes('.ow-playlist-title-btn') && compiled.includes('.ow-smart-title-wrap'));
+    assert.ok(compiled.includes('.ow-artist-songs-section'));
     assert.ok(artistRs.includes('ow-artist-sections') && artistRs.includes('ow-artist-songs-section') && artistRs.includes('ow-artist-bio-section'));
-    // Desktop DOM order preserved: Bio appears before Top songs in source.
-    assert.ok(artistRs.indexOf('ow-artist-bio-section') < artistRs.indexOf('ow-artist-songs-section'), 'desktop artist DOM order preserved');
+    // R7.4B: Artist order is now emitted in actual DOM via artist_section_order (not CSS order).
+    assert.ok(artistRs.includes('artist_section_order(cfg!(target_os = "android"))'), 'Artist uses actual DOM ordering per platform');
+    assert.ok(artistRs.includes('["songs", "albums", "bio"]') && artistRs.includes('["bio", "songs", "albums"]'));
+    assert.ok(!tailwind.includes('.ow-artist-bio-section { order: 3; }'), 'CSS order workaround removed');
 
-    // P78-04: MobileShell uses shows_mobile_header_back instead of is_detail.
+    // P78-04 / R7.4B: MobileShell uses shows_mobile_header_back; Playlist & SmartPlaylist suppressed too.
+    const routesRs = fs.readFileSync('src/routes.rs', 'utf8');
     assert.ok(mobileRs.includes('route.shows_mobile_header_back()'));
+    assert.ok(routesRs.includes('Route::Playlist { .. }') && routesRs.includes('Route::SmartPlaylist { .. }'));
+
+    // R7.4B: Mobile-specific Local import copy uses "this device" while preserving desktop copy.
+    const linkStepRs = fs.readFileSync('src/features/import/link_step.rs', 'utf8');
+    assert.ok(linkStepRs.includes('local_source_help_key(cfg!(target_os = "android"))'));
+    assert.ok(enJson['import.source.files.help'].includes('this computer'), 'desktop copy preserved');
+    assert.ok(enJson['import.source.files.help.android'].includes('this device'), 'mobile copy uses this device');
+    assert.ok(trJson['import.source.files.help'].includes('bilgisayar'), 'desktop Turkish copy preserved');
+    assert.ok(trJson['import.source.files.help.android'].includes('cihaz'), 'mobile Turkish copy uses cihaz');
 
     // P78-05: Scoped Home Liked Songs label; Library tab label untouched.
     assert.ok(homeRs.includes('t("home.quick.liked")'));

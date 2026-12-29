@@ -393,7 +393,7 @@ fn NowPlayingSubtitle(
     }
     let last_idx = track.artists.len().saturating_sub(1);
     rsx! {
-        p { class: "truncate text-sm text-muted sm:text-base",
+        p { class: "truncate py-1 -my-1 text-sm text-muted sm:text-base",
             for (idx, a) in track.artists.iter().enumerate() {
                 {
                     let name = a.name.to_string();

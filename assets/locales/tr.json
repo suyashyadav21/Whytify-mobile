@@ -371,6 +371,7 @@
   "import.source.apple.help": "Bir Apple Music albümü veya herkese açık çalma listesi",
   "import.source.files": "Bilgisayarımdaki dosyalar",
   "import.source.files.help": "Bu bilgisayardaki mp3, m4a, flac gibi müzik dosyaları",
+  "import.source.files.help.android": "Bu cihazdaki mp3, m4a, flac gibi müzik dosyaları",
   "import.source.files.short": "Yerel",
   "import.source.spotify": "Spotify",
   "import.source.spotify.help": "Herkese açık bir Spotify çalma listesi",

@@ -1092,13 +1092,15 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   min-width: 48px;
   min-height: 48px;
 }
-/* P78-01: Keep clickable artist names in Now Playing inline with tight vertical grouping instead
-   of inheriting the 48dp square button minimum. */
+/* P78-01 / R7.4B: Keep clickable artist names in Now Playing inline with tight vertical grouping
+   instead of inheriting the 48dp square button minimum. Vertical padding stays unclipped inside
+   the subtitle's `py-1 -my-1` container so hit targets remain forgiving without separating title
+   and artist or overlapping multi-artist links horizontally. */
 .ow-mobile-now-playing .ow-np-artist-btn {
   display: inline;
   min-width: 0;
   min-height: 0;
-  padding: 2px 0;
+  padding: 6px 1px;
   line-height: 1.3;
   vertical-align: baseline;
 }
@@ -1275,6 +1277,14 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   max-width: 100%;
   -webkit-line-clamp: 3;
 }
+.ow-mobile-shell .ow-detail-hero .ow-playlist-title-btn {
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+}
+.ow-mobile-shell .ow-detail-hero .ow-smart-title-wrap {
+  justify-content: center;
+}
 .ow-mobile-shell .ow-detail-hero-byline {
   margin-top: 6px;
   font-size: 15px;
@@ -1303,10 +1313,10 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   padding: 8px 14px;
   white-space: nowrap;
 }
-/* P78-03: Prioritize music over biography on mobile Artist pages (desktop DOM order untouched). */
-.ow-mobile-shell .ow-artist-sections .ow-artist-songs-section { order: 1; margin-bottom: 24px; }
-.ow-mobile-shell .ow-artist-sections .ow-artist-albums-section { order: 2; margin-bottom: 24px; }
-.ow-mobile-shell .ow-artist-sections .ow-artist-bio-section { order: 3; }
+/* P78-03 / R7.4B: Spacing for mobile Artist sections (actual DOM order is now emitted in
+   src/features/artist/page.rs so reading and focus order match visual order without CSS `order`). */
+.ow-mobile-shell .ow-artist-sections .ow-artist-songs-section { margin-bottom: 24px; }
+.ow-mobile-shell .ow-artist-sections .ow-artist-albums-section { margin-bottom: 24px; }
 @media (min-width: 840px) {
   .ow-mobile-shell .ow-detail-hero {
     flex-direction: row;
@@ -1325,6 +1335,13 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   }
   .ow-mobile-shell .ow-detail-hero .ow-hero-title {
     text-align: left;
+  }
+  .ow-mobile-shell .ow-detail-hero .ow-playlist-title-btn {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .ow-mobile-shell .ow-detail-hero .ow-smart-title-wrap {
+    justify-content: flex-start;
   }
   .ow-mobile-shell .ow-detail-hero-actions {
     justify-content: flex-start;

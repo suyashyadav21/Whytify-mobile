@@ -50,6 +50,14 @@ fn SourceButton(
     }
 }
 
+fn local_source_help_key(is_android: bool) -> &'static str {
+    if is_android {
+        "import.source.files.help.android"
+    } else {
+        "import.source.files.help"
+    }
+}
+
 #[component]
 pub fn SourceStep(ctx: Ctx) -> Element {
     let clip = (ctx.clip)();
@@ -83,7 +91,7 @@ pub fn SourceStep(ctx: Ctx) -> Element {
                 SourceButton {
                     brand: Brand::Local,
                     name: t("import.source.files.short"),
-                    help: t("import.source.files.help"),
+                    help: t(local_source_help_key(cfg!(target_os = "android"))),
                     chip: None,
                     onclick: move |_| ctx.pick_files(),
                 }
@@ -199,6 +207,20 @@ pub fn LinkStep(ctx: Ctx) -> Element {
                 {t("import.note_public")}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::local_source_help_key;
+
+    #[test]
+    fn local_source_help_key_uses_device_wording_on_android_only() {
+        assert_eq!(
+            local_source_help_key(true),
+            "import.source.files.help.android"
+        );
+        assert_eq!(local_source_help_key(false), "import.source.files.help");
     }
 }
 

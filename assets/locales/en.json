@@ -371,6 +371,7 @@
   "import.source.apple.help": "An Apple Music album or public playlist",
   "import.source.files": "Files on my computer",
   "import.source.files.help": "Music files on this computer, such as mp3, m4a or flac",
+  "import.source.files.help.android": "Music files on this device, such as mp3, m4a or flac",
   "import.source.files.short": "Local",
   "import.source.spotify": "Spotify",
   "import.source.spotify.help": "A public Spotify playlist",

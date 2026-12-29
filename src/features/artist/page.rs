@@ -59,6 +59,17 @@ fn Bio(text: String) -> Element {
     }
 }
 
+/// Section DOM order for the Artist page so reading and keyboard-focus traversal match the
+/// visual hierarchy on mobile (`top songs -> albums -> bio`) while preserving desktop order
+/// (`bio -> top songs -> albums`).
+pub fn artist_section_order(is_android: bool) -> [&'static str; 3] {
+    if is_android {
+        ["songs", "albums", "bio"]
+    } else {
+        ["bio", "songs", "albums"]
+    }
+}
+
 #[component]
 fn Loaded(details: ArtistDetails) -> Element {
     let has_tracks = !details.tracks.is_empty();
@@ -66,6 +77,54 @@ fn Loaded(details: ArtistDetails) -> Element {
     let radio_seed = details.tracks.first().cloned();
     let radio_busy = use_signal(|| false);
     let cover = details.cover.as_ref().map(|c| c.url.to_string());
+    let bio_el = if !details.bio.trim().is_empty() {
+        Some(rsx! {
+            div { class: "ow-artist-bio-section",
+                Bio { text: details.bio.clone() }
+            }
+        })
+    } else {
+        None
+    };
+    let songs_el = if has_tracks {
+        Some(rsx! {
+            section { class: "ow-artist-songs-section mb-10", "aria-labelledby": "ow-artist-songs",
+                h2 { id: "ow-artist-songs", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.top_songs")} }
+                TrackList { tracks: details.tracks.clone(), label: t("artist.top_songs") }
+            }
+        })
+    } else {
+        None
+    };
+    let albums_el = if !details.albums.is_empty() {
+        Some(rsx! {
+            section { class: "ow-artist-albums-section", "aria-labelledby": "ow-artist-albums",
+                h2 { id: "ow-artist-albums", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.albums")} }
+                CardRow {
+                    for a in details.albums.iter() {
+                        {
+                            let (open_id, play_id) = (a.id.to_string(), a.id.to_string());
+                            let subtitle = a.year.map(|y| y.to_string());
+                            rsx! {
+                                MediaCard {
+                                    key: "{a.id}",
+                                    title: a.title.to_string(),
+                                    subtitle,
+                                    cover: a.cover.as_ref().map(|c| c.url.to_string()),
+                                    play_label: t_args("home.play_card", &[("title", a.title.as_str())]),
+                                    on_open: move |_| open_album(&open_id),
+                                    on_play: move |_| play_collection(play_id.clone()),
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        })
+    } else {
+        None
+    };
+    let sections = artist_section_order(cfg!(target_os = "android"));
     rsx! {
         DetailHero {
             backdrop: cover.clone(),
@@ -95,39 +154,12 @@ fn Loaded(details: ArtistDetails) -> Element {
             },
         }
         div { class: "ow-artist-sections flex flex-col",
-            if !details.bio.trim().is_empty() {
-                div { class: "ow-artist-bio-section",
-                    Bio { text: details.bio.clone() }
-                }
-            }
-            if has_tracks {
-                section { class: "ow-artist-songs-section mb-10", "aria-labelledby": "ow-artist-songs",
-                    h2 { id: "ow-artist-songs", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.top_songs")} }
-                    TrackList { tracks: details.tracks.clone(), label: t("artist.top_songs") }
-                }
-            }
-            if !details.albums.is_empty() {
-                section { class: "ow-artist-albums-section", "aria-labelledby": "ow-artist-albums",
-                    h2 { id: "ow-artist-albums", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.albums")} }
-                    CardRow {
-                        for a in details.albums.iter() {
-                            {
-                                let (open_id, play_id) = (a.id.to_string(), a.id.to_string());
-                                let subtitle = a.year.map(|y| y.to_string());
-                                rsx! {
-                                    MediaCard {
-                                        key: "{a.id}",
-                                        title: a.title.to_string(),
-                                        subtitle,
-                                        cover: a.cover.as_ref().map(|c| c.url.to_string()),
-                                        play_label: t_args("home.play_card", &[("title", a.title.as_str())]),
-                                        on_open: move |_| open_album(&open_id),
-                                        on_play: move |_| play_collection(play_id.clone()),
-                                    }
-                                }
-                            }
-                        }
-                    }
+            for slot in sections {
+                match slot {
+                    "bio" => bio_el.clone().unwrap_or_else(|| rsx! {}),
+                    "songs" => songs_el.clone().unwrap_or_else(|| rsx! {}),
+                    "albums" => albums_el.clone().unwrap_or_else(|| rsx! {}),
+                    _ => rsx! {},
                 }
             }
             if !has_tracks && details.albums.is_empty() {
@@ -173,7 +205,13 @@ pub fn Artist(id: String) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::bio_preview;
+    use super::{artist_section_order, bio_preview};
+
+    #[test]
+    fn artist_section_order_matches_visual_and_dom_order() {
+        assert_eq!(artist_section_order(true), ["songs", "albums", "bio"]);
+        assert_eq!(artist_section_order(false), ["bio", "songs", "albums"]);
+    }
 
     #[test]
     fn short_bios_are_not_cut() {

@@ -676,9 +676,9 @@ pub fn SmartPlaylistPage(id: String) -> Element {
                 meta,
                 art: rsx! { CoverMosaic { mosaic: mosaic(&tracks), size: 176, icon: "sliders-horizontal" } },
                 title_slot: rsx! {
-                    div { class: "flex items-center gap-2",
-                        Icon { name: "sliders-horizontal", size: 22 }
-                        h1 { class: "ow-display truncate text-3xl font-extrabold text-fg", "{name}" }
+                    div { class: "ow-smart-title-wrap flex max-w-full items-center gap-2",
+                        Icon { name: "sliders-horizontal", size: 22, class: "flex-none" }
+                        h1 { class: "ow-hero-title line-clamp-2 min-w-0 break-words text-fg", "{name}" }
                     }
                 },
                 actions: rsx! {

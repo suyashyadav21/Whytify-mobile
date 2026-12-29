@@ -105,7 +105,7 @@ pub fn TitleEditor(id: String, name: String, editing: Signal<bool>) -> Element {
             button {
                 r#type: "button",
                 title: t("playlist.rename_hint"),
-                class: "group inline-flex max-w-full items-center gap-3 rounded-lg text-left hover:bg-hover",
+                class: "ow-playlist-title-btn group inline-flex max-w-full items-center gap-3 rounded-lg text-left hover:bg-hover",
                 onclick: move |_| editing.set(true),
                 span { class: "line-clamp-2 min-w-0 break-words", "{name}" }
                 Icon { name: "pencil", size: 26, class: "flex-none text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" }
