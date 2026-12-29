@@ -38,11 +38,13 @@ pub fn DetailHero(
         "rounded-lg"
     };
     rsx! {
-        section { class: "ow-detail-hero relative z-20 mb-6 flex items-end gap-7 border-b border-line pb-8 pt-2 max-[1100px]:gap-5",
+        section {
+            class: "ow-detail-hero relative z-20 mb-6 flex items-end gap-7 border-b border-line pb-8 pt-2 max-[1100px]:gap-5",
+            "data-round-art": round_art.then_some("true"),
             if let Some(a) = art {
-                div { class: "flex-none {frame} shadow-[0_0_0_1px_var(--ow-border)]", {a} }
+                div { class: "ow-detail-hero-art flex-none {frame} overflow-hidden shadow-[0_0_0_1px_var(--ow-border)]", {a} }
             }
-            div { class: "min-w-0 flex-1",
+            div { class: "ow-detail-hero-body min-w-0 flex-1",
                 if let Some(slot) = title_slot {
                     {slot}
                 } else {
@@ -52,13 +54,13 @@ pub fn DetailHero(
                     }
                 }
                 if let Some(b) = byline {
-                    div { class: "mt-2 text-base font-semibold text-fg", {b} }
+                    div { class: "ow-detail-hero-byline mt-2 text-base font-semibold text-fg", {b} }
                 }
                 if let Some(m) = meta {
-                    p { class: "mt-2 text-sm text-muted", "{m}" }
+                    p { class: "ow-detail-hero-meta mt-2 text-sm text-muted", "{m}" }
                 }
                 if let Some(a) = actions {
-                    div { class: "mt-6 flex flex-wrap items-center gap-3", {a} }
+                    div { class: "ow-detail-hero-actions mt-6 flex flex-wrap items-center gap-3", {a} }
                 }
             }
         }
@@ -79,7 +81,7 @@ pub fn HeroButton(
             r#type: "button",
             disabled: disabled || loading,
             "aria-busy": loading.then_some("true"),
-            class: "inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold text-fg ring-1 ring-line-strong transition-[background-color] duration-(--ow-dur-hover) ease-ow hover:bg-hover active:bg-press active:duration-(--ow-dur-press) disabled:pointer-events-none disabled:opacity-50",
+            class: "ow-hero-btn inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold text-fg ring-1 ring-line-strong transition-[background-color] duration-(--ow-dur-hover) ease-ow hover:bg-hover active:bg-press active:duration-(--ow-dur-press) disabled:pointer-events-none disabled:opacity-50",
             onclick: move |e| onclick.call(e),
             if loading {
                 Icon { name: "loader-circle", size: 18, class: "ow-spin" }

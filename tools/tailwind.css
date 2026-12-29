@@ -1086,11 +1086,21 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 /* Minimum 48dp touch target for standard mobile buttons, WITHOUT distorting switches,
    compact row/mini-player icons, segmented controls, or compact view tabs into huge circles. */
 .ow-mobile-shell button:not(.ow-switch):not(.ow-row-icon-btn):not(.ow-mini-btn):not(.ow-compact-tab):not(.ow-seg button):not([role="radio"]),
-.ow-mobile-now-playing button:not(.ow-switch):not(.ow-row-icon-btn),
+.ow-mobile-now-playing button:not(.ow-switch):not(.ow-row-icon-btn):not(.ow-np-artist-btn),
 .ow-mobile-queue-sheet button:not(.ow-switch):not(.ow-row-icon-btn),
 .ow-mobile-settings-nav a {
   min-width: 48px;
   min-height: 48px;
+}
+/* P78-01: Keep clickable artist names in Now Playing inline with tight vertical grouping instead
+   of inheriting the 48dp square button minimum. */
+.ow-mobile-now-playing .ow-np-artist-btn {
+  display: inline;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 0;
+  line-height: 1.3;
+  vertical-align: baseline;
 }
 /* A single transform moves the thumb: combining it with Tailwind's translate property
    would apply both translations in modern WebViews. */
@@ -1231,6 +1241,95 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
   min-height: 56px;
   -webkit-tap-highlight-color: transparent;
 }
+/* P78-02 & P78-03: Dedicated single-column mobile Album/Single and Artist hero layout.
+   Desktop hero outside `.ow-mobile-shell` and tablet `>=840px` remain unchanged. */
+.ow-mobile-shell .ow-detail-hero {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding: 4px 0 18px;
+}
+.ow-mobile-shell .ow-detail-hero-art {
+  width: clamp(160px, 60vw, 224px);
+  height: clamp(160px, 60vw, 224px);
+  aspect-ratio: 1 / 1;
+}
+.ow-mobile-shell .ow-detail-hero-art > * {
+  width: 100% !important;
+  height: 100% !important;
+}
+.ow-mobile-shell .ow-detail-hero-body {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.ow-mobile-shell .ow-detail-hero .ow-hero-title {
+  font-size: clamp(24px, 6.6vw, 30px) !important;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  text-align: center;
+  max-width: 100%;
+  -webkit-line-clamp: 3;
+}
+.ow-mobile-shell .ow-detail-hero-byline {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.3;
+}
+.ow-mobile-shell .ow-detail-hero-byline button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 6px;
+}
+.ow-mobile-shell .ow-detail-hero-meta {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.ow-mobile-shell .ow-detail-hero-actions {
+  margin-top: 14px;
+  width: 100%;
+  justify-content: center;
+  gap: 10px;
+}
+.ow-mobile-shell .ow-detail-hero-actions .ow-hero-btn {
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
+  padding: 8px 14px;
+  white-space: nowrap;
+}
+/* P78-03: Prioritize music over biography on mobile Artist pages (desktop DOM order untouched). */
+.ow-mobile-shell .ow-artist-sections .ow-artist-songs-section { order: 1; margin-bottom: 24px; }
+.ow-mobile-shell .ow-artist-sections .ow-artist-albums-section { order: 2; margin-bottom: 24px; }
+.ow-mobile-shell .ow-artist-sections .ow-artist-bio-section { order: 3; }
+@media (min-width: 840px) {
+  .ow-mobile-shell .ow-detail-hero {
+    flex-direction: row;
+    align-items: flex-end;
+    text-align: left;
+    gap: 24px;
+    padding: 8px 0 28px;
+  }
+  .ow-mobile-shell .ow-detail-hero-art {
+    width: 176px;
+    height: 176px;
+  }
+  .ow-mobile-shell .ow-detail-hero-body {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .ow-mobile-shell .ow-detail-hero .ow-hero-title {
+    text-align: left;
+  }
+  .ow-mobile-shell .ow-detail-hero-actions {
+    justify-content: flex-start;
+  }
+}
 /* Compositor-friendly motion: expand/collapse sheet, like feedback, cover fade-in.
    All disabled under prefers-reduced-motion, [data-low-power], and [data-no-motion]. */
 @keyframes ow-sheet-up {
@@ -1273,7 +1372,7 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 }
 .ow-mobile-now-playing-body {
   justify-content: center;
-  gap: clamp(12px, 2.5vh, 20px);
+  gap: clamp(14px, 2.2vh, 20px);
   padding-block: 4px 16px;
 }
 .ow-mobile-settings { grid-template-columns: minmax(0, 1fr) !important; }

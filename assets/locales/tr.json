@@ -303,6 +303,7 @@
   "home.import_card.button": "Getir",
   "home.import_card.title": "Başka yerden çalma listesi getir",
   "home.liked": "Beğendiklerin",
+  "home.quick.liked": "Beğenilen Şarkılar",
   "home.local_added.one": "1 şarkı eklendi",
   "home.local_added.other": "{count} şarkı eklendi",
   "home.mix_hint": "{artist} ve benzer şarkılar",

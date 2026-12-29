@@ -166,7 +166,7 @@ pub fn NowPlaying() -> Element {
                         onclick: move |_| toggle_drawer(DrawerTab::Queue),
                     }
                 }
-                div { class: "ow-mobile-now-playing-body flex min-h-0 flex-1 flex-col items-center justify-center gap-6",
+                div { class: "ow-mobile-now-playing-body flex min-h-0 flex-1 flex-col items-center justify-center gap-4",
                     div { class: "w-[min(76vw,360px)] flex-none sm:w-[min(58vw,400px)]",
                         button {
                             r#type: "button",
@@ -309,10 +309,10 @@ pub fn NowPlaying() -> Element {
                             }
                         }
                     }
-                    div { class: "w-[min(76vw,360px)] sm:w-[min(58vw,400px)]",
-                        div { class: "mb-5 flex min-w-0 items-center gap-3",
+                    div { class: "ow-np-meta-controls w-[min(76vw,360px)] sm:w-[min(58vw,400px)]",
+                        div { class: "mb-4 flex min-w-0 items-center gap-3",
                             div { class: "min-w-0 flex-1",
-                                h1 { class: "ow-display line-clamp-2 text-xl font-extrabold sm:text-2xl", "{title}" }
+                                h1 { class: "ow-display line-clamp-2 text-xl font-extrabold leading-tight sm:text-2xl", "{title}" }
                                 div { class: "mt-1 flex min-w-0 items-center gap-2",
                                     if is_radio {
                                         span { class: "flex-none rounded bg-accent/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--ow-at-d)]",
@@ -330,10 +330,10 @@ pub fn NowPlaying() -> Element {
                             }
                         }
                         SeekRow {}
-                        div { class: "mt-4 flex min-h-16 items-center justify-center",
+                        div { class: "mt-3 flex min-h-16 items-center justify-center",
                             Transport { big: true, modes: true }
                         }
-                        div { class: "mt-1 flex items-center justify-center gap-2",
+                        div { class: "mt-2 flex items-center justify-center gap-2",
                             IconButton {
                                 icon: "heart",
                                 label: like_label,
@@ -403,7 +403,7 @@ fn NowPlayingSubtitle(
                         button {
                             key: "{idx}:{a.id}:{name}",
                             r#type: "button",
-                            class: "inline rounded-sm text-left text-muted transition-colors hover:text-fg hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:opacity-75",
+                            class: "ow-np-artist-btn inline rounded-sm text-left text-muted transition-colors hover:text-fg hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:opacity-75",
                             "aria-label": format!("Open artist {name}"),
                             onclick: move |_| open_artist_at(click_track.clone(), idx, route_copy.clone(), nav),
                             "{name}"

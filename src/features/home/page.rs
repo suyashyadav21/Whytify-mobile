@@ -23,7 +23,7 @@ use crate::ui::{Button, ButtonVariant, Cover, CoverShape, Icon};
 #[component]
 fn HomeQuickGrid() -> Element {
     let nav = navigator();
-    let liked_label = t("library.tab.liked");
+    let liked_label = t("home.quick.liked");
     let sig = use_memo(move || {
         let lib = library();
         library_signature(&lib)

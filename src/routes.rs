@@ -71,6 +71,12 @@ impl Route {
                 | Route::Artist { .. }
         )
     }
+
+    /// Mobile header Back arrow is suppressed on `Album` and `Artist` so the global header stays
+    /// aligned with Home and only the single in-page Back button is shown (P78-04).
+    pub fn shows_mobile_header_back(&self) -> bool {
+        self.is_detail() && !matches!(self, Route::Album { .. } | Route::Artist { .. })
+    }
 }
 
 #[cfg(test)]
@@ -82,6 +88,17 @@ mod tests {
         assert!(Route::Playlist { id: "a".into() }.is_detail());
         assert!(!Route::Home {}.is_detail());
         assert!(!Route::Search { q: String::new() }.is_detail());
+    }
+
+    #[test]
+    fn album_and_artist_suppress_duplicate_mobile_header_back() {
+        assert!(!Route::Album { id: "MPRE1".into() }.shows_mobile_header_back());
+        assert!(!Route::Artist { id: "UC1".into() }.shows_mobile_header_back());
+        // Other detail routes remain unchanged (out of Phase 7.8 scope).
+        assert!(Route::Playlist { id: "pl1".into() }.shows_mobile_header_back());
+        assert!(Route::SmartPlaylist { id: "sp1".into() }.shows_mobile_header_back());
+        assert!(Route::DuplicatesPage {}.shows_mobile_header_back());
+        assert!(!Route::Home {}.shows_mobile_header_back());
     }
 
     #[test]

@@ -330,3 +330,38 @@ test('Phase 7.6: permanent Hybrid Glass H CSS contract, Low Power, removed diag_
     assert.ok(compiled.includes('prefers-reduced-motion'), 'reduced-motion rules preserved');
     assert.ok(tailwind.includes(':root[data-low-power] .ow-np-art-drag'), 'Low Power disables artwork drag transition');
 });
+
+test('Phase 7.8: Now Playing artist button spacing, single-column mobile hero, artist ordering, header Back, and Home Liked Songs label', () => {
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const compiled = fs.readFileSync('assets/main.css', 'utf8');
+    const heroRs = fs.readFileSync('src/features/tracks/hero.rs', 'utf8');
+    const artistRs = fs.readFileSync('src/features/artist/page.rs', 'utf8');
+    const mobileRs = fs.readFileSync('src/features/mobile.rs', 'utf8');
+    const npRs = fs.readFileSync('src/features/player/mobile.rs', 'utf8');
+    const homeRs = fs.readFileSync('src/features/home/page.rs', 'utf8');
+    const enJson = JSON.parse(fs.readFileSync('assets/locales/en.json', 'utf8'));
+    const trJson = JSON.parse(fs.readFileSync('assets/locales/tr.json', 'utf8'));
+
+    // P78-01: inline artist button excluded from 48dp square minimum.
+    assert.ok(npRs.includes('ow-np-artist-btn'), 'NowPlayingSubtitle uses ow-np-artist-btn');
+    assert.ok(tailwind.includes(':not(.ow-np-artist-btn)'), 'ow-np-artist-btn excluded from 48dp button min');
+    assert.ok(compiled.includes('.ow-np-artist-btn'), 'compiled CSS includes ow-np-artist-btn');
+
+    // P78-02 & P78-03: semantic hero hooks + single-column mobile rules + tablet 2-col restore.
+    assert.ok(heroRs.includes('ow-detail-hero-art') && heroRs.includes('ow-detail-hero-actions') && heroRs.includes('ow-hero-btn'));
+    assert.ok(compiled.includes('.ow-mobile-shell .ow-detail-hero'));
+    assert.ok(compiled.includes('.ow-mobile-shell .ow-detail-hero-art'));
+    assert.ok(compiled.includes('.ow-artist-songs-section') && compiled.includes('.ow-artist-bio-section'));
+    assert.ok(artistRs.includes('ow-artist-sections') && artistRs.includes('ow-artist-songs-section') && artistRs.includes('ow-artist-bio-section'));
+    // Desktop DOM order preserved: Bio appears before Top songs in source.
+    assert.ok(artistRs.indexOf('ow-artist-bio-section') < artistRs.indexOf('ow-artist-songs-section'), 'desktop artist DOM order preserved');
+
+    // P78-04: MobileShell uses shows_mobile_header_back instead of is_detail.
+    assert.ok(mobileRs.includes('route.shows_mobile_header_back()'));
+
+    // P78-05: Scoped Home Liked Songs label; Library tab label untouched.
+    assert.ok(homeRs.includes('t("home.quick.liked")'));
+    assert.equal(enJson['home.quick.liked'], 'Liked Songs');
+    assert.equal(enJson['library.tab.liked'], 'Liked', 'Library tab label must stay unchanged');
+    assert.ok(typeof trJson['home.quick.liked'] === 'string' && trJson['home.quick.liked'].length > 0);
+});

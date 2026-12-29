@@ -303,6 +303,7 @@
   "home.import_card.button": "Bring it",
   "home.import_card.title": "Bring a playlist from somewhere else",
   "home.liked": "Your likes",
+  "home.quick.liked": "Liked Songs",
   "home.local_added.one": "1 song added",
   "home.local_added.other": "{count} songs added",
   "home.mix_hint": "{artist} and similar songs",

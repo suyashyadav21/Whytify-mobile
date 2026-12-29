@@ -94,41 +94,45 @@ fn Loaded(details: ArtistDetails) -> Element {
                 }
             },
         }
-        if !details.bio.trim().is_empty() {
-            Bio { text: details.bio.clone() }
-        }
-        if has_tracks {
-            section { class: "mb-10", "aria-labelledby": "ow-artist-songs",
-                h2 { id: "ow-artist-songs", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.top_songs")} }
-                TrackList { tracks: details.tracks.clone(), label: t("artist.top_songs") }
+        div { class: "ow-artist-sections flex flex-col",
+            if !details.bio.trim().is_empty() {
+                div { class: "ow-artist-bio-section",
+                    Bio { text: details.bio.clone() }
+                }
             }
-        }
-        if !details.albums.is_empty() {
-            section { "aria-labelledby": "ow-artist-albums",
-                h2 { id: "ow-artist-albums", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.albums")} }
-                CardRow {
-                    for a in details.albums.iter() {
-                        {
-                            let (open_id, play_id) = (a.id.to_string(), a.id.to_string());
-                            let subtitle = a.year.map(|y| y.to_string());
-                            rsx! {
-                                MediaCard {
-                                    key: "{a.id}",
-                                    title: a.title.to_string(),
-                                    subtitle,
-                                    cover: a.cover.as_ref().map(|c| c.url.to_string()),
-                                    play_label: t_args("home.play_card", &[("title", a.title.as_str())]),
-                                    on_open: move |_| open_album(&open_id),
-                                    on_play: move |_| play_collection(play_id.clone()),
+            if has_tracks {
+                section { class: "ow-artist-songs-section mb-10", "aria-labelledby": "ow-artist-songs",
+                    h2 { id: "ow-artist-songs", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.top_songs")} }
+                    TrackList { tracks: details.tracks.clone(), label: t("artist.top_songs") }
+                }
+            }
+            if !details.albums.is_empty() {
+                section { class: "ow-artist-albums-section", "aria-labelledby": "ow-artist-albums",
+                    h2 { id: "ow-artist-albums", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.albums")} }
+                    CardRow {
+                        for a in details.albums.iter() {
+                            {
+                                let (open_id, play_id) = (a.id.to_string(), a.id.to_string());
+                                let subtitle = a.year.map(|y| y.to_string());
+                                rsx! {
+                                    MediaCard {
+                                        key: "{a.id}",
+                                        title: a.title.to_string(),
+                                        subtitle,
+                                        cover: a.cover.as_ref().map(|c| c.url.to_string()),
+                                        play_label: t_args("home.play_card", &[("title", a.title.as_str())]),
+                                        on_open: move |_| open_album(&open_id),
+                                        on_play: move |_| play_collection(play_id.clone()),
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        if !has_tracks && details.albums.is_empty() {
-            crate::features::tracks::common::NoResults { icon: "music" }
+            if !has_tracks && details.albums.is_empty() {
+                crate::features::tracks::common::NoResults { icon: "music" }
+            }
         }
     }
 }

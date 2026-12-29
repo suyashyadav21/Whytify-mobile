@@ -224,7 +224,7 @@ pub fn MobileShell() -> Element {
             NavigationRail { active }
             div { class: "flex min-h-0 min-w-0 flex-1 flex-col",
                 header { class: "ow-mobile-header flex h-14 flex-none items-center justify-between gap-3 px-4",
-                    if route.is_detail() {
+                    if route.shows_mobile_header_back() {
                         button {
                             r#type: "button",
                             class: "flex h-12 w-12 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg",
