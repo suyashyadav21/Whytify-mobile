@@ -15,7 +15,14 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (`R7.4B` dual APKs built & offline-verified from `b5ff045`; physical install pending device connection)
+## Summary counts (`R7.4C` dual APKs built from `40f4170`; diagnostic physically verified on `SM-A176B`)
+
+> **`R7.4C` Corrective Release (`40f4170`, 2026-12-29):** See [R7_4C_CORRECTIVE_RELEASE.md](R7_4C_CORRECTIVE_RELEASE.md).
+> - Fixed `C01`–`C06`: `NP_ARTIST_BTN` cascade (`147→93 px`), Import Android Back (`5/5 + X`), zero-flash startup theme + Whytify launcher/splash icons, compact Artist & Album/Single heroes (`2` Album rows visible above `MiniPlayer`, `Play/Shuffle/Save` one row), and `HistoryTab` sync JNI TZ (`145 songs` intact, `3` rows visible).
+> - Host: `546/0/7 ignored`, DOM/cascade `10/10`, native-host `314`, Clippy & ARM64 PASS. Controlled `C07` vs `R7.4B`: `W1 p50 30 vs 34`, `gpu_p50 12 vs 15`, `gt25 45 vs 71 (-36.6%)`, `main_settled=237.9 MiB`, `wv_settled=176.3 MiB`, `SETTINGS_DIFF=NONE`, `0` errors.
+> - **APK #1 diag:** `C8046C8FCDF5F43BE495691935037B3DA9A29A75ADCCA57B6FE17FAE893A4930` (`20,299,743` B, `OVERALL: PASS`, installed).
+> - **APK #2 Private Beta ordinary:** `5A1B3BBD1938EFC4A5419F163EEFE83BAE73A17AB950693779FDCDFCA6894F71` (`20,266,975` B, diagnostics absent, `OVERALL: PASS`, **NOT physically tested**).
+> - 40-finding status counts unchanged pending user acceptance & Phase 8.
 
 > **`R7.4B` Dual APKs (`b5ff045`, 2026-12-29):** See [R7_4B_UI_REFINEMENT_APK.md](R7_4B_UI_REFINEMENT_APK.md).
 > - Minor fixes landed in `b5ff045`: `Playlist`/`SmartPlaylist` header Back suppression + responsive hero titles, Android-only `import.source.files.help.android` `"this device"` copy, unclipped inline `.ow-np-artist-btn` padding, and actual Artist DOM ordering (`Top songs → Albums → Bio` on Android).
