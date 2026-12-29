@@ -24,6 +24,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.webkit.WebView
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
