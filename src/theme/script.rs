@@ -43,7 +43,7 @@ window.__owTheme={
     img.onerror=function(){if(my!==seq)return;layersOff();r.setAttribute('data-flat','');paint(p);};
     img.src=p.url;
   },
-  refresh:function(){if(lastP&&r.hasAttribute('data-cover'))paint(lastP);},
+  refresh:function(){if(lastP&&r.hasAttribute('data-cover'))paint(lastP);else if(r.hasAttribute('data-fixed-accent')){['--ow-accent','--ow-accent-2','--ow-on-accent','--ow-at-d','--ow-at-l'].forEach(function(k){r.style.removeProperty(k);});}},
   clear:function(){
     ++seq;clearTimeout(timer);layersOff();
     PROPS.forEach(function(k){r.style.removeProperty(k);});

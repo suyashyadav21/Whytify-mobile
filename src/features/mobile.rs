@@ -186,6 +186,8 @@ pub fn MobileShell() -> Element {
     }));
     let can_handle_back = !matches!(&route, Route::Home {})
         || MOBILE_ROUTE_HISTORY.read().len() > 1
+        || *crate::features::shell::slots::OPEN_IMPORT.read()
+        || *crate::features::library::new_dialog::OPEN_NEW_PLAYLIST.read()
         || crate::features::player::state::DRAWER.read().is_some()
         || *crate::features::player::state::FULLSCREEN.read()
         || *crate::features::player::state::SHORTCUTS_OPEN.read();
@@ -264,6 +266,7 @@ pub fn MobileShell() -> Element {
                 MiniPlayer {}
             }
             crate::features::import::ImportDialog {}
+            crate::features::library::new_dialog::NewPlaylistDialog {}
             crate::features::share::ShareDialog {}
             PlayerRoot {}
         }

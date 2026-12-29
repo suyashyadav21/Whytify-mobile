@@ -8,17 +8,41 @@
 
 pub mod script;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use dioxus::prelude::*;
 
-use crate::backend::palette::{allowed_image_url, palette_for, small_url, Palette};
+use crate::backend::palette::{allowed_image_url, cached_palette, palette_for, small_url, Palette};
 use crate::player::controller as ctl;
 use crate::ui::LOW_POWER;
 
 pub use script::THEME_JS;
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Tracks whether any restored or played track has appeared in this session so startup's
+/// empty queue never wipes the `<head>` Cover accent bootstrap before `RestoreSession` arrives.
+static AMBIENT_SAW_TRACK: AtomicBool = AtomicBool::new(false);
+
+/// Decide whether an empty cover URL should clear the active ambient palette.
+/// At cold startup before `PlaybackCommand::RestoreSession` populates `QUEUE`, keep the
+/// `<head>` Cover bootstrap intact when `resume_queue` is enabled and `last_queue` exists.
+pub fn should_clear_palette(has_cover: bool, saw_track: bool, expects_restore: bool) -> bool {
+    if has_cover {
+        return false;
+    }
+    saw_track || !expects_restore
+}
+
+fn expects_session_restore() -> bool {
+    if !crate::store::settings().get().resume_queue {
+        return false;
+    }
+    crate::store::library()
+        .get()
+        .last_queue
+        .as_ref()
+        .is_some_and(|q| !q.tracks.is_empty() && q.current.is_some())
+}
 
 fn rgb(c: [u8; 3]) -> String {
     format!("rgb({},{},{})", c[0], c[1], c[2])
@@ -90,9 +114,17 @@ pub fn use_ambient_theme() {
         let _ = LOW_POWER();
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let Some(url) = cover() else {
-            clear();
+            let saw_track = AMBIENT_SAW_TRACK.load(Ordering::SeqCst);
+            if should_clear_palette(false, saw_track, expects_session_restore()) {
+                clear();
+            }
             return;
         };
+        AMBIENT_SAW_TRACK.store(true, Ordering::SeqCst);
+        if let Some(p) = cached_palette(&url) {
+            apply(&p, &url);
+            return;
+        }
         spawn(async move {
             let palette = palette_for(&url).await;
             if GENERATION.load(Ordering::SeqCst) == generation {
@@ -143,6 +175,15 @@ mod tests {
         assert!(scrim_dark(0.9) > scrim_dark(0.1));
         assert!((0.05..=0.3).contains(&scrim_dark(0.0)) && (0.05..=0.3).contains(&scrim_dark(1.0)));
         assert!(scrim_light(0.0) > scrim_light(1.0));
+    }
+
+    #[test]
+    fn startup_empty_queue_does_not_clear_boot_cover_palette_before_restore() {
+        assert!(!should_clear_palette(false, false, true));
+        assert!(should_clear_palette(false, false, false));
+        assert!(should_clear_palette(false, true, true));
+        assert!(!should_clear_palette(true, true, true));
+        assert!(!should_clear_palette(true, false, true));
     }
 }
 

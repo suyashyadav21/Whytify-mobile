@@ -276,6 +276,20 @@ fn cache_path(data_dir: &Path) -> PathBuf {
     data_dir.join("cache").join("palette.json")
 }
 
+/// Synchronously look up a previously cached cover palette from disk cache (zero network).
+/// Rejects malformed entries with non-finite luminance so startup bootstrap stays safe.
+pub fn cached_palette(url: &str) -> Option<Palette> {
+    if !allowed_image_url(url) {
+        return None;
+    }
+    let key = url_key(url);
+    global_cache()
+        .lock()
+        .ok()
+        .and_then(|c| c.get(&key))
+        .filter(|p| p.mean_luma.is_finite())
+}
+
 /// Palette of the cover at `url`, from the disk cache or the network. `Err` means "use the
 /// default look" (offline, host not allowed, undecodable image).
 pub async fn palette_for(url: &str) -> Result<Palette, String> {

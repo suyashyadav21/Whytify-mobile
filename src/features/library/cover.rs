@@ -136,21 +136,23 @@ pub fn PlaylistCard(
     }
 }
 
-/// Dashed "new playlist" card that ends the grid.
+/// Dashed "new playlist" card that ends the grid. The entire tile (artwork box, plus icon and
+/// label) is a single button so every tap target activates once without fragile stretched links.
 #[component]
 pub fn NewPlaylistCard(on_click: EventHandler<()>) -> Element {
     rsx! {
-        div { class: "group relative flex min-w-0 flex-col rounded-xl p-2.5",
-            div { class: "flex aspect-square w-full items-center justify-center rounded-xl border-2 border-dashed border-line-strong text-muted transition-colors duration-(--ow-dur-hover) ease-ow group-hover:border-accent group-hover:text-accent-text",
+        button {
+            r#type: "button",
+            class: "ow-new-playlist-card group relative flex w-full min-w-0 cursor-pointer flex-col rounded-xl p-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-accent-text",
+            "data-new-playlist-card": "true",
+            onclick: move |_| on_click.call(()),
+            span {
+                class: "flex aspect-square w-full items-center justify-center rounded-xl border-2 border-dashed border-line-strong text-muted transition-colors duration-(--ow-dur-hover) ease-ow group-hover:border-accent group-hover:text-accent-text",
+                "aria-hidden": "true",
                 Icon { name: "plus", size: 36 }
             }
-            div { class: "mt-3 min-w-0 px-0.5",
-                button {
-                    r#type: "button",
-                    class: "ow-display block w-full truncate text-left text-base font-bold text-fg outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-accent-text",
-                    onclick: move |_| on_click.call(()),
-                    {t("library.add.new_playlist")}
-                }
+            span { class: "ow-display mt-3 block w-full min-w-0 truncate px-0.5 text-left text-base font-bold text-fg",
+                {t("library.add.new_playlist")}
             }
         }
     }

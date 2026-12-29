@@ -178,6 +178,9 @@ if (Test-Path $rawSrc) {
 $resSrc = Join-Path $PSScriptRoot "..\android\res"
 $resDst = Join-Path $mainSrc "res"
 Get-ChildItem -Path $resDst -Filter "ic_launcher.webp" -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
+# Remove Dioxus's API 24+ robot foreground vector so drawable/ic_launcher_foreground.xml applies.
+$robotFgV24 = Join-Path $resDst "drawable-v24\ic_launcher_foreground.xml"
+if (Test-Path $robotFgV24) { Remove-Item -LiteralPath $robotFgV24 -Force }
 Get-ChildItem -Path $resSrc -Directory | Where-Object { $_.Name -ne "raw" } | ForEach-Object {
     $dstDir = Join-Path $resDst $_.Name
     New-Item -ItemType Directory -Force -Path $dstDir | Out-Null

@@ -247,6 +247,17 @@ fn font_stack(font: FontChoice) -> Option<&'static str> {
     }
 }
 
+/// Computed CSS tokens `(accent, on_accent, accent_text_dark, accent_text_light)` for a custom
+/// RGB accent. Reused by startup bootstrap so first paint matches runtime `custom_css`.
+pub fn custom_accent_tokens(rgb: [u8; 3]) -> (String, &'static str, String, String) {
+    (
+        hex(rgb),
+        on_accent(rgb),
+        hex(mix(rgb, [255, 255, 255], 0.18)),
+        hex(mix(rgb, [0, 0, 0], 0.45)),
+    )
+}
+
 /// The stylesheet text for `<style id="ow-custom">`. Only numbers, fixed keywords and a
 /// validated `#rrggbb` reach it, so user input can never inject CSS.
 pub fn custom_css(c: &Customization) -> String {
@@ -270,13 +281,10 @@ pub fn custom_css(c: &Customization) -> String {
     );
     if c.accent_mode == AccentMode::Custom {
         if let Some(rgb) = parse_hex(&c.custom_accent) {
+            let (a, on, d, l) = custom_accent_tokens(rgb);
             css.push_str(&format!(
                 ":root{{--ow-accent:{a}!important;--ow-accent-2:{a}!important;--ow-on-accent:{on}!important;\
-                 --ow-at-d:{d}!important;--ow-at-l:{l}!important;}}",
-                a = hex(rgb),
-                on = on_accent(rgb),
-                d = hex(mix(rgb, [255, 255, 255], 0.18)),
-                l = hex(mix(rgb, [0, 0, 0], 0.45)),
+                 --ow-at-d:{d}!important;--ow-at-l:{l}!important;}}"
             ));
         }
     }

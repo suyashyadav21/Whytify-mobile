@@ -53,12 +53,72 @@ pub fn browser_args() -> String {
     )
 }
 
+/// Effective accent applied before the first painted frame so startup never flashes a
+/// preset/custom accent while Cover mode waits for async queue restoration or image download.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BootAccent {
+    Preset(&'static str),
+    Custom([u8; 3]),
+    Cover(crate::backend::palette::Palette),
+}
+
+/// Extract the restored track's allowed cover URL from the persisted queue snapshot when
+/// session resume is enabled. Returns `None` for empty/disabled/invalid snapshots.
+pub fn restored_cover_url(
+    resume_queue: bool,
+    snapshot: Option<&crate::player::queue::QueueSnapshot>,
+) -> Option<&str> {
+    if !resume_queue {
+        return None;
+    }
+    let snap = snapshot?;
+    let idx = snap.current?;
+    let url = snap.tracks.get(idx)?.cover.as_ref()?.url.trim();
+    if url.is_empty() || !crate::backend::palette::allowed_image_url(url) {
+        return None;
+    }
+    Some(url)
+}
+
+/// Resolve the first-paint accent strictly from authoritative settings plus an optional
+/// cached cover palette matching the restored track. Never modifies user preferences.
+pub fn resolve_boot_accent(
+    cfg: &crate::store::Settings,
+    restored_cover: Option<&str>,
+    lookup: impl FnOnce(&str) -> Option<crate::backend::palette::Palette>,
+) -> BootAccent {
+    use crate::store::customize::{parse_hex, AccentMode, DEFAULT_CUSTOM_ACCENT};
+    match cfg.custom.accent_mode {
+        AccentMode::Custom => {
+            let rgb = parse_hex(&cfg.custom.custom_accent)
+                .or_else(|| parse_hex(DEFAULT_CUSTOM_ACCENT))
+                .unwrap_or([0x35, 0xd0, 0xb0]);
+            BootAccent::Custom(rgb)
+        }
+        AccentMode::Preset => {
+            BootAccent::Preset(crate::features::settings::boot::accent_of(&cfg.accent).attr())
+        }
+        AccentMode::Cover => {
+            if let Some(url) =
+                restored_cover.filter(|u| crate::backend::palette::allowed_image_url(u))
+            {
+                if let Some(p) = lookup(url).filter(|p| p.mean_luma.is_finite()) {
+                    return BootAccent::Cover(p);
+                }
+            }
+            BootAccent::Preset(crate::features::settings::boot::accent_of(&cfg.accent).attr())
+        }
+    }
+}
+
 /// HTML injected into `<head>` before first paint: the CSP, saved initial appearance
-/// bootstrap (prevents wrong-theme startup flash), styles, font and the JS bridge.
-pub fn initial_theme_head_snippet(
+/// bootstrap (prevents wrong-theme and wrong-accent startup flashes), styles, font and JS bridge.
+pub fn initial_theme_head_snippet_with(
     theme: crate::store::ThemePref,
     accent: &str,
     low_power: bool,
+    fixed_accent: bool,
+    boot_accent: &BootAccent,
 ) -> String {
     let safe_accent = crate::features::settings::boot::accent_of(accent).attr();
     let (bg_css, set_theme_js) = match theme {
@@ -80,8 +140,68 @@ pub fn initial_theme_head_snippet(
     } else {
         "r.removeAttribute('data-low-power');"
     };
+    let fixed_js = if fixed_accent {
+        "r.setAttribute('data-fixed-accent','');"
+    } else {
+        "r.removeAttribute('data-fixed-accent');"
+    };
+    let accent_vars_js = match boot_accent {
+        BootAccent::Preset(_) => String::new(),
+        BootAccent::Custom(rgb) => {
+            let (a, on, d, l) = crate::store::customize::custom_accent_tokens(*rgb);
+            format!(
+                "s.setProperty('--ow-accent','{a}');s.setProperty('--ow-accent-2','{a}');s.setProperty('--ow-on-accent','{on}');s.setProperty('--ow-at-d','{d}');s.setProperty('--ow-at-l','{l}');"
+            )
+        }
+        BootAccent::Cover(p) => {
+            let pl = crate::theme::payload(p, "");
+            let str_field = |k: &str| pl[k].as_str().unwrap_or("");
+            let num_field = |k: &str| pl[k].as_f64().unwrap_or(0.3);
+            format!(
+                "r.setAttribute('data-cover','');r.setAttribute('data-flat','');s.setProperty('--ow-accent','{}');s.setProperty('--ow-accent-2','{}');s.setProperty('--ow-on-accent','{}');s.setProperty('--ow-at-d','{}');s.setProperty('--ow-at-l','{}');s.setProperty('--ow-sa-d','{:.3}');s.setProperty('--ow-sa-l','{:.3}');",
+                str_field("a"),
+                str_field("b"),
+                str_field("on"),
+                str_field("atd"),
+                str_field("atl"),
+                num_field("sad"),
+                num_field("sal"),
+            )
+        }
+    };
     format!(
-        "<style id=\"ow-boot-theme\">{bg_css}:root[data-theme-init],:root[data-theme-init] *{{transition:none!important;animation:none!important;}}</style><script>(function(){{var r=document.documentElement;r.setAttribute('data-theme-init','');{set_theme_js}r.setAttribute('data-accent','{safe_accent}');{lp_js}requestAnimationFrame(function(){{requestAnimationFrame(function(){{r.removeAttribute('data-theme-init');}});}});}})();</script>"
+        "<style id=\"ow-boot-theme\">{bg_css}:root[data-theme-init],:root[data-theme-init] *{{transition:none!important;animation:none!important;}}</style><script>(function(){{var r=document.documentElement,s=r.style;r.setAttribute('data-theme-init','');{set_theme_js}r.setAttribute('data-accent','{safe_accent}');{lp_js}{fixed_js}{accent_vars_js}requestAnimationFrame(function(){{requestAnimationFrame(function(){{r.removeAttribute('data-theme-init');}});}});}})();</script>"
+    )
+}
+
+#[cfg(test)]
+pub fn initial_theme_head_snippet(
+    theme: crate::store::ThemePref,
+    accent: &str,
+    low_power: bool,
+) -> String {
+    initial_theme_head_snippet_with(
+        theme,
+        accent,
+        low_power,
+        false,
+        &BootAccent::Preset(crate::features::settings::boot::accent_of(accent).attr()),
+    )
+}
+
+pub fn initial_theme_head_snippet_for(
+    cfg: &crate::store::Settings,
+    restored_cover: Option<&str>,
+    lookup: impl FnOnce(&str) -> Option<crate::backend::palette::Palette>,
+) -> String {
+    let fixed_accent = cfg.custom.accent_mode != crate::store::customize::AccentMode::Cover;
+    let boot_accent = resolve_boot_accent(cfg, restored_cover, lookup);
+    initial_theme_head_snippet_with(
+        cfg.theme,
+        &cfg.accent,
+        cfg.low_power,
+        fixed_accent,
+        &boot_accent,
     )
 }
 
@@ -94,7 +214,10 @@ pub fn head_html() -> String {
     #[cfg(not(feature = "lifecycle-diagnostics"))]
     let diagnostic = "";
     let cfg = crate::store::settings().get();
-    let boot_theme = initial_theme_head_snippet(cfg.theme, &cfg.accent, cfg.low_power);
+    let lib = crate::store::library().get();
+    let cover = restored_cover_url(cfg.resume_queue, lib.last_queue.as_ref());
+    let boot_theme =
+        initial_theme_head_snippet_for(&cfg, cover, crate::backend::palette::cached_palette);
     format!(
         "<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">{boot_theme}<style>{FONTS_CSS}</style><style>{MAIN_CSS}</style><script>{}</script><script>{}</script>{diagnostic}",
         crate::ui::js::BRIDGE_JS,
@@ -309,5 +432,125 @@ mod csp_tests {
         assert!(sys.contains("removeAttribute('data-theme')"));
         assert!(sys.contains("setAttribute('data-accent','indigo')"));
         assert!(!sys.contains("alert(1)"));
+    }
+
+    #[test]
+    fn d01_boot_accent_resolves_cover_custom_preset_and_rejects_stale_or_bad_data() {
+        use crate::backend::palette::from_pixels;
+        use crate::player::queue::{QueueSnapshot, Repeat};
+        use crate::store::customize::{AccentMode, Customization};
+        use crate::store::{Settings, ThemePref};
+
+        let sample_palette = from_pixels(&[[180, 40, 40]; 64]);
+        let allowed_url = "https://lh3.googleusercontent.com/cover-fein=w544-h544-l90-rj";
+        let other_url = "https://lh3.googleusercontent.com/other-track=w544-h544-l90-rj";
+
+        let track_with_cover = |url: &str| crate::model::Track {
+            id: "yt-1".into(),
+            title: "Track".into(),
+            artists: vec![],
+            album: None,
+            duration_ms: 120_000,
+            cover: Some(crate::model::Cover {
+                url: url.into(),
+                width: 544,
+                height: 544,
+            }),
+            explicit: false,
+            license: None,
+            ia_source: None,
+        };
+        let snap = QueueSnapshot {
+            tracks: vec![track_with_cover(allowed_url)],
+            current: Some(0),
+            repeat: Repeat::Off,
+            shuffle: false,
+            position_ms: 0,
+        };
+
+        // Cover mode + matching valid cached palette => emits Cover vars on frame 0, no data-fixed-accent!
+        let cover_cfg = Settings {
+            theme: ThemePref::Dark,
+            accent: "teal".into(),
+            resume_queue: true,
+            custom: Customization {
+                accent_mode: AccentMode::Cover,
+                custom_accent: "#22aa88".into(),
+                ..Customization::default()
+            },
+            ..Settings::default()
+        };
+        let url = restored_cover_url(cover_cfg.resume_queue, Some(&snap));
+        assert_eq!(url, Some(allowed_url));
+        let snippet = initial_theme_head_snippet_for(&cover_cfg, url, |u| {
+            (u == allowed_url).then(|| sample_palette.clone())
+        });
+        assert!(snippet.contains("r.setAttribute('data-cover','')"));
+        assert!(snippet.contains("r.setAttribute('data-flat','')"));
+        assert!(snippet.contains("r.removeAttribute('data-fixed-accent')"));
+        assert!(snippet.contains("s.setProperty('--ow-accent','rgb("));
+        assert!(!snippet.contains("#22aa88"));
+
+        // Cover mode + mismatched cached palette => safe Preset fallback, still NOT fixed.
+        let mismatch = initial_theme_head_snippet_for(&cover_cfg, url, |u| {
+            (u == other_url).then(|| sample_palette.clone())
+        });
+        assert!(!mismatch.contains("r.setAttribute('data-cover','')"));
+        assert!(mismatch.contains("r.removeAttribute('data-fixed-accent')"));
+        assert!(mismatch.contains("setAttribute('data-accent','teal')"));
+
+        // Cover mode + malformed (NaN luma) palette => rejected safely.
+        let mut bad_pal = sample_palette.clone();
+        bad_pal.mean_luma = f32::NAN;
+        assert_eq!(
+            resolve_boot_accent(&cover_cfg, url, |_| Some(bad_pal)),
+            BootAccent::Preset("teal")
+        );
+
+        // Cover mode + resume_queue disabled or missing track => safe Preset fallback.
+        assert_eq!(restored_cover_url(false, Some(&snap)), None);
+        assert_eq!(restored_cover_url(true, None), None);
+        assert_eq!(
+            restored_cover_url(
+                true,
+                Some(&QueueSnapshot {
+                    current: Some(5),
+                    ..snap.clone()
+                })
+            ),
+            None
+        );
+
+        // Preset mode ignores stale Cover cache and sets data-fixed-accent.
+        let preset_cfg = Settings {
+            accent: "rose".into(),
+            custom: Customization {
+                accent_mode: AccentMode::Preset,
+                ..Customization::default()
+            },
+            ..cover_cfg.clone()
+        };
+        let preset_html =
+            initial_theme_head_snippet_for(&preset_cfg, url, |_| Some(sample_palette.clone()));
+        assert!(preset_html.contains("r.setAttribute('data-fixed-accent','')"));
+        assert!(!preset_html.contains("r.setAttribute('data-cover','')"));
+        assert!(preset_html.contains("setAttribute('data-accent','rose')"));
+
+        // Custom mode ignores stale Cover cache, keeps custom hex, sets data-fixed-accent.
+        let custom_cfg = Settings {
+            theme: ThemePref::Light,
+            custom: Customization {
+                accent_mode: AccentMode::Custom,
+                custom_accent: "#ff8800".into(),
+                ..Customization::default()
+            },
+            ..cover_cfg
+        };
+        let custom_html =
+            initial_theme_head_snippet_for(&custom_cfg, url, |_| Some(sample_palette));
+        assert!(custom_html.contains("background:#e9e6df"));
+        assert!(custom_html.contains("r.setAttribute('data-fixed-accent','')"));
+        assert!(!custom_html.contains("r.setAttribute('data-cover','')"));
+        assert!(custom_html.contains("s.setProperty('--ow-accent','#ff8800')"));
     }
 }

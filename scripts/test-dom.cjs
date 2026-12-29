@@ -403,3 +403,31 @@ test('Phase 7.8: Now Playing artist button spacing, single-column mobile hero, a
     assert.equal(enJson['library.tab.liked'], 'Liked', 'Library tab label must stay unchanged');
     assert.ok(typeof trJson['home.quick.liked'] === 'string' && trJson['home.quick.liked'].length > 0);
 });
+
+test('R7.4D: D01 Cover boot refresh, D02 NewPlaylistDialog mounted & full-tile button, and v24 robot cleanup', () => {
+    const mobileRs = fs.readFileSync('src/features/mobile.rs', 'utf8');
+    const coverRs = fs.readFileSync('src/features/library/cover.rs', 'utf8');
+    const playerStateRs = fs.readFileSync('src/features/player/state.rs', 'utf8');
+    const themeScriptRs = fs.readFileSync('src/theme/script.rs', 'utf8');
+    const buildPs = fs.readFileSync('scripts/build-android.ps1', 'utf8');
+
+    // D02: NewPlaylistDialog must be mounted in MobileShell AND handled by close_top_overlay().
+    assert.ok(mobileRs.includes('crate::features::library::new_dialog::NewPlaylistDialog {}'), 'MobileShell must mount NewPlaylistDialog');
+    assert.ok(mobileRs.includes('OPEN_NEW_PLAYLIST.read()'), 'can_handle_back must include OPEN_NEW_PLAYLIST');
+    assert.ok(mobileRs.includes('OPEN_IMPORT.read()'), 'can_handle_back must include OPEN_IMPORT');
+    assert.ok(playerStateRs.includes('crate::features::library::new_dialog::handle_android_back()'), 'close_top_overlay must dismiss NewPlaylistDialog');
+
+    // D02: NewPlaylistCard must be a single full-tile <button> (no fragile after:inset-0 stretched link).
+    const cardMatch = coverRs.match(/pub fn NewPlaylistCard[\s\S]*?\n\}/);
+    assert.ok(cardMatch, 'NewPlaylistCard definition found');
+    const cardBody = cardMatch[0];
+    assert.ok(cardBody.includes('data-new-playlist-card'), 'NewPlaylistCard exposes test hook');
+    assert.ok(cardBody.includes('button {') && cardBody.includes('ow-new-playlist-card'), 'NewPlaylistCard root is a button');
+    assert.ok(!cardBody.includes('after:inset-0'), 'NewPlaylistCard must not rely on pseudo-element stretched link');
+
+    // D01: window.__owTheme.refresh() strips inline cover accent vars when switching to fixed accent before img.onload.
+    assert.ok(themeScriptRs.includes("else if(r.hasAttribute('data-fixed-accent'))"));
+
+    // Launcher icon fix: build script removes Dioxus API 24+ robot foreground vector.
+    assert.ok(buildPs.includes('drawable-v24\\ic_launcher_foreground.xml'));
+});

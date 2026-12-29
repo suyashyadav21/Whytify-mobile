@@ -67,6 +67,9 @@ pub fn close_top_overlay() -> bool {
     if crate::features::import::handle_android_back() {
         return true;
     }
+    if crate::features::library::new_dialog::handle_android_back() {
+        return true;
+    }
     if *SHORTCUTS_OPEN.peek() {
         *SHORTCUTS_OPEN.write() = false;
     } else if DRAWER.peek().is_some() {
