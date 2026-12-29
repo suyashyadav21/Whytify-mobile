@@ -15,6 +15,11 @@
 - Mobile hides persistent scrollbars while retaining scroll, suppresses hover tooltips for coarse pointers, and caps glass blur. `prefers-reduced-motion` and low-power modes use reduced animation and solid surfaces. The desktop Settings layout is not affected by mobile-only selectors.
 - Final 90 Hz interaction sample: 417 frames, 23 janky (5.52%), UI p50/p90/p95/p99 `17/21/27/34 ms`; see `target/r3-evidence/final-review/performance-gfxinfo.txt` and `docs/PROJECT_STATUS.md` for baseline comparison and method.
 
+### Phase 7.8 mobile layout addendum (2026-12-29)
+- Now Playing metadata grouping excludes inline `.ow-np-artist-btn` from the `48 dp` square button minimum so song title and clickable artist stay tightly grouped (`gap-4`, `mb-4`, `mt-3`, `mt-2`).
+- Album/single and artist detail routes use single-column centered `.ow-mobile-shell .ow-detail-hero` headers (`clamp(160px, 60vw, 224px)` artwork, `clamp(24px, 6.6vw, 30px)` title up to 3 lines, compact horizontal wrapping action row; `>=840px` restores 2-col). Mobile Artist orders **`Top songs → Albums → About`** via CSS flex order while desktop DOM order stays untouched.
+- Mobile Album/Artist suppress the duplicate global-header Back arrow (`Route::shows_mobile_header_back`) so `Whytify` stays left-aligned and only the single in-page `BackButton` renders. Home quick-access slot 1 uses scoped `"home.quick.liked": "Liked Songs"` (`library.tab.liked` unchanged). See [R7_PHASE_7_8_MOBILE_UI_REFINEMENT.md](audit/R7_PHASE_7_8_MOBILE_UI_REFINEMENT.md).
+
 ---
 
 ## 1. Product Visual Identity and Design Philosophy

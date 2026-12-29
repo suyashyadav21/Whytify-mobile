@@ -15,7 +15,7 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (`R7.4A` installed on `SM-A176B`; automated gates complete; user manual checklist pending)
+## Summary counts (Phase 7.8 mobile UI refinement host-verified; `R7.4A` manual `13/13 PASS`)
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
