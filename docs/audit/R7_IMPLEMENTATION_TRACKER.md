@@ -22,7 +22,7 @@ Severity and confidence classifications preserve the audited baseline unless new
 > - Host verified: CSS `606 ms`, DOM `10/10`, native-host `314`, `cargo test` **`543/0/7 ignored`**, Clippy `-D warnings`, ARM64 ordinary & diagnostic checks PASS.
 > - **APK #1 diagnostic:** `target/r7-evidence/r7-4b-consolidated-apk/app-release-dev-signed.apk` (`20,287,404` B, `A1017776B518D475D252C9DEFD5BB3FD64889F594776F2977771B7DC4890F105`, `OVERALL: PASS`).
 > - **APK #2 Private Beta ordinary Release:** `dist/private-beta/R7.4B/Whytify-Mobile-R7.4B-Beta.apk` (`20,250,540` B, `FE523A2FAE7D0D6772C18AAA3D14A8C032C597AFD66579AF2B7354EF9F561C41`, all diagnostic markers absent, `OVERALL: PASS`; companion tester docs + `SHA256SUMS.txt` generated; **not physically runtime-tested**).
-> - **Physical install & Gates A–D:** Pending `SM-A176B` connection (`adb devices -l` returned empty list). 40-finding status counts unchanged pending physical evidence.
+> - **Physical install & automated Gates A/B (`SM-A176B`, `PID=11238`, 2026-12-29):** Installed diagnostic APK #1 in place (`firstInstallTime` unchanged, 9/9 perms intact, cold `275 ms`, no autoplay, `U02 5/5`, `eq=541/541 ea=540 ed=1 ec=0 stale=0`, `0` final errors, `SETTINGS_DIFF=NONE`). **2 new defects found:** (1) `NP_ARTIST_BTN` still `h=147 px` (`tools/tailwind.css:1088` missing `:not(.ow-np-artist-btn)`); (2) `Import` dialog ignores Android `KEYCODE_BACK`. Gate C/D & broader beta remain `HOLD`. 40-finding status counts unchanged pending user acceptance.
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis
