@@ -15,14 +15,16 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (`R7.4C` dual APKs built from `40f4170`; diagnostic physically verified on `SM-A176B`)
+## Summary counts (`R7.4D` dual APKs built from `1a85c72`; diagnostic physically verified on `SM-A176B`)
 
-> **`R7.4C` Corrective Release (`40f4170`, 2026-12-29):** See [R7_4C_CORRECTIVE_RELEASE.md](R7_4C_CORRECTIVE_RELEASE.md).
-> - Fixed `C01`–`C06`: `NP_ARTIST_BTN` cascade (`147→93 px`), Import Android Back (`5/5 + X`), zero-flash startup theme + Whytify launcher/splash icons, compact Artist & Album/Single heroes (`2` Album rows visible above `MiniPlayer`, `Play/Shuffle/Save` one row), and `HistoryTab` sync JNI TZ (`145 songs` intact, `3` rows visible).
-> - Host: `546/0/7 ignored`, DOM/cascade `10/10`, native-host `314`, Clippy & ARM64 PASS. Controlled `C07` vs `R7.4B`: `W1 p50 30 vs 34`, `gpu_p50 12 vs 15`, `gt25 45 vs 71 (-36.6%)`, `main_settled=237.9 MiB`, `wv_settled=176.3 MiB`, `SETTINGS_DIFF=NONE`, `0` errors.
-> - **APK #1 diag:** `C8046C8FCDF5F43BE495691935037B3DA9A29A75ADCCA57B6FE17FAE893A4930` (`20,299,743` B, `OVERALL: PASS`, installed).
-> - **APK #2 Private Beta ordinary:** `5A1B3BBD1938EFC4A5419F163EEFE83BAE73A17AB950693779FDCDFCA6894F71` (`20,266,975` B, diagnostics absent, `OVERALL: PASS`, **NOT physically tested**).
-> - 40-finding status counts unchanged pending user acceptance & Phase 8.
+> **`R7.4D` Targeted Corrective Release (`1a85c72`, 2026-12-30):** See [R7_4D_TARGETED_CORRECTIVE_RELEASE.md](R7_4D_TARGETED_CORRECTIVE_RELEASE.md).
+> - Recorded `R7.4C` user-assisted acceptance: **`31/31 PASS`**.
+> - Fixed `D01` Cover-mode startup accent flash + `drawable-v24/ic_launcher_foreground.xml` robot shadow and `D02` `New playlist` tile (`NewPlaylistDialog` mounted in `MobileShell`, full-tile `<button>` `474×714 px`, Android Back wired, D06 durable commit + retry).
+> - Host: `553/0/7 ignored`, DOM `11/11`, native-host `314`, Clippy & ARM64 PASS. Physical: cold `527 ms`, Gate B `+ Add` PASS, Gate C `5/5 PASS`, Gate D `145 songs` / `eq=ew=ea=56` / `0` errors / `SETTINGS_DIFF=NONE`.
+> - **APK #1 diag:** `34910050C8091E14CEE8B8491516A950AF7B66CA5CB8EAACBF2D84286CD8AF30` (`20,324,262` B, `OVERALL: PASS`, installed).
+> - **APK #2 Private Beta ordinary:** `2CF61EC6A71EE6A0E6555CDD5FB75738C0970DBEFDFD83D063F626F2FD78D1A7` (`20,291,494` B, diagnostics absent, `OVERALL: PASS`, **NOT physically tested**).
+
+> **`R7.4C` Corrective Release (`40f4170`, 2026-12-29):** User-assisted acceptance **`31/31 PASS`** (2 new defects addressed in `R7.4D`). See [R7_4C_CORRECTIVE_RELEASE.md](R7_4C_CORRECTIVE_RELEASE.md).
 
 > **`R7.4B` Dual APKs (`b5ff045`, 2026-12-29):** See [R7_4B_UI_REFINEMENT_APK.md](R7_4B_UI_REFINEMENT_APK.md).
 > - Minor fixes landed in `b5ff045`: `Playlist`/`SmartPlaylist` header Back suppression + responsive hero titles, Android-only `import.source.files.help.android` `"this device"` copy, unclipped inline `.ow-np-artist-btn` padding, and actual Artist DOM ordering (`Top songs → Albums → Bio` on Android).

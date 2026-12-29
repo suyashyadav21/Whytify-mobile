@@ -85,3 +85,13 @@ Both runs verified `np_open=0 dlg_open=0 home_hdr=1 mini_visible=True` before `W
   - `main_after`: `295.9` (vs `270.7`); **`main_settled_10s`: `237.9`** (`<260` PASS, vs `217.6`).
   - `wv_after`: `170.6` (vs `137.5`); `wv_settled_10s`: `176.3` (vs `145.5`; note `R7.4C` had just rendered 145 real History entries + Album art before Gate F).
 - Quantitative `PERF-01` jank (`<10%`) and WV PSS (`<100 MiB`) targets remain open.
+
+## 6. Post-Release User-Assisted Acceptance (`31/31 PASS`, Recorded 2026-12-30)
+
+- **A — Startup appearance (`5/5 PASS`):** A01–A05 (A04 noted separate Cover-mode transient defect `D01`).
+- **B — Now Playing (`5/5 PASS`):** B01–B05.
+- **C — Artist page (`5/5 PASS`):** C01–C05.
+- **D — Album & Single pages (`5/5 PASS`):** D01–D05.
+- **E — Library & navigation (`6/6 PASS`):** E01–E06.
+- **F — Playback regression (`5/5 PASS`):** F01–F05.
+- **Additional defects discovered (fixed in `R7.4D`):** (1) `D01` intermediate preset/custom accent flash during Cover-mode startup (plus API 24+ robot launcher icon shadow); (2) `D02` nonfunctional `New playlist` dashed tile beside `Liked` (`+ Add` menu itself works). See [R7_4D_TARGETED_CORRECTIVE_RELEASE.md](R7_4D_TARGETED_CORRECTIVE_RELEASE.md).
