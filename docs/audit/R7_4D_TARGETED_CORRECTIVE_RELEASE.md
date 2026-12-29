@@ -97,5 +97,48 @@ Evidence: `target/r7-evidence/r7-4d-physical-acceptance/`.
   - Cycle 4 `plus_icon_repeat` `(795,1535)` -> opened, Cancel closed, on Library, same PID.
   - Cycle 5 `dashed_area_side` `(947,1535)` -> opened, Back closed, on Library, same PID.
 - **Gate D (stability, History, logs):** **PASS** — 4-tab nav ok, **`HISTORY_COUNT=145 songs`**, `eq=56 ew=56 ea=56 ed=0 ec=0 stale=0 doc_r=1 doc_b=1 ws_c=1 ws_cl=0 ws_e=0`, `lock max_wait_us=1528 hold_us=415 max_hold_us=43934`, `failures:` empty, **`FINAL_ERR_LINES=0`**, `FINAL_PID=17296 SAME_AS_START=True`.
-- **Gate A (visual Cover accent startup + launcher icon):** **PENDING user-assisted visual verification** (do not claim transient visual resolution from logs/bounds alone).
+- **Gate A (visual Cover accent startup + launcher icon):** **PASS (user-assisted, 2026-12-30)** — see Section 6 below.
 - **Device integrity:** Post-test diff detected `system.accelerometer_rotation` drifted `0 -> 1`; restored immediately to `0` and verified **`SETTINGS_DIFF=NONE`**. Display put asleep; `/sdcard/r74d_*.xml` removed; diagnostic APK #1 left installed.
+
+## 6. Final User-Assisted Manual Acceptance & Closure (`13/13 PASS`; Combined `44/44 PASS`)
+
+Recorded strictly as user-assisted physical acceptance on diagnostic `R7.4D` (`1a85c72`, 2026-12-30). Additional observations: **None**.
+
+- **Appearance (`6/6 PASS`):**
+  - `A01` Whytify launcher icon: **PASS**.
+  - `A02` Correct Cover accent from startup: **PASS**.
+  - `A03` Repeated startup without preset flash: **PASS**.
+  - `A04` No light-mode flash: **PASS**.
+  - `A05` Custom and fixed preset startup: **PASS**.
+  - `A06` Intentional artwork colour transitions: **PASS**.
+- **Playlist creation (`7/7 PASS`):**
+  - `B01` Plus icon opens dialog: **PASS**.
+  - `B02` Label opens dialog: **PASS**.
+  - `B03` Successful playlist creation: **PASS**.
+  - `B04` Created playlist opens correctly: **PASS**.
+  - `B05` Playlist persists across restart: **PASS**.
+  - `B06` Upper-right Add button works: **PASS**.
+  - `B07` Cancel and Android Back work: **PASS**.
+- **Closed items:** `D01` (Cover accent startup flash), `D02` (Library `New playlist` tile & mobile dialog mount + D06 durable commit/retry), API 24+ robot launcher icon shadow (`drawable-v24/ic_launcher_foreground.xml`), and real-device playlist creation + restart persistence are **CLOSED / Accepted**.
+- **Combined manual acceptance:** `R7.4C` `31/31` + `R7.4D` `13/13` = **`44/44 PASS`**.
+
+## 7. Release Verdict
+
+- **R7.4D corrective development:** **COMPLETE**.
+- **Diagnostic R7.4D manual acceptance:** **PASS (`13/13`; combined `44/44`)**.
+- **One trusted ordinary-build tester:** **GO** (ordinary APK `2CF61EC6A71EE6A0E6555CDD5FB75738C0970DBEFDFD83D063F626F2FD78D1A7`, **NOT yet runtime-tested on hardware**).
+- **Broader private beta:** **HOLD** pending initial ordinary-build smoke test.
+- **Public production release:** **HOLD** pending Phase 8 security, Android compatibility, `PERF-01`, and production signing cutover.
+
+## 8. Prioritized Remaining-Work Plan
+
+1. **Initial ordinary-build smoke test** (one trusted tester on `Whytify-Mobile-R7.4D-Beta.apk`; verify checklist in `README-TESTERS.txt`).
+2. **Broader private beta feedback** (expand only after #1 passes with zero critical regressions).
+3. **Three pending UI/UX walkthrough recordings** (review real-user flow videos for remaining friction/motion polish).
+4. **`PERF-01` performance targets** (90 Hz cached navigation jank `<10%`; currently still above target).
+5. **Renderer memory investigation** (WebView renderer settled PSS `<100 MiB`; currently ~`145–176 MiB`).
+6. **Intermittent freeze & Bluetooth silence monitoring** (natural-use soak; preserve `Service.dump()` / `AudioFlinger` evidence on recurrence).
+7. **Remaining data integrity & SAF verification** (multi-device SAF revocation, backup/restore edge cases, Android native preference/grant cleanup boundaries).
+8. **Phase 8 security & Android compatibility** (API 26–36 coverage, permission/exported-component audit, JDK/lint hygiene, privacy docs audit).
+9. **Production signing & migration** (release keystore outside repo, `com.suyashyadav21.whytify` cutover, backup/restore migration path from PoC ID).
+10. **Public `v1.0.0` release** (only after #1–#9 clear release criteria).

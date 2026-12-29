@@ -15,14 +15,14 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (`R7.4D` dual APKs built from `1a85c72`; diagnostic physically verified on `SM-A176B`)
+## Summary counts (`R7.4D` CLOSED — combined manual acceptance `44/44 PASS`)
 
-> **`R7.4D` Targeted Corrective Release (`1a85c72`, 2026-12-30):** See [R7_4D_TARGETED_CORRECTIVE_RELEASE.md](R7_4D_TARGETED_CORRECTIVE_RELEASE.md).
-> - Recorded `R7.4C` user-assisted acceptance: **`31/31 PASS`**.
-> - Fixed `D01` Cover-mode startup accent flash + `drawable-v24/ic_launcher_foreground.xml` robot shadow and `D02` `New playlist` tile (`NewPlaylistDialog` mounted in `MobileShell`, full-tile `<button>` `474×714 px`, Android Back wired, D06 durable commit + retry).
-> - Host: `553/0/7 ignored`, DOM `11/11`, native-host `314`, Clippy & ARM64 PASS. Physical: cold `527 ms`, Gate B `+ Add` PASS, Gate C `5/5 PASS`, Gate D `145 songs` / `eq=ew=ea=56` / `0` errors / `SETTINGS_DIFF=NONE`.
-> - **APK #1 diag:** `34910050C8091E14CEE8B8491516A950AF7B66CA5CB8EAACBF2D84286CD8AF30` (`20,324,262` B, `OVERALL: PASS`, installed).
-> - **APK #2 Private Beta ordinary:** `2CF61EC6A71EE6A0E6555CDD5FB75738C0970DBEFDFD83D063F626F2FD78D1A7` (`20,291,494` B, diagnostics absent, `OVERALL: PASS`, **NOT physically tested**).
+> **`R7.4D` Targeted Corrective Release (`1a85c72`, 2026-12-30) — CLOSED:** See [R7_4D_TARGETED_CORRECTIVE_RELEASE.md](R7_4D_TARGETED_CORRECTIVE_RELEASE.md).
+> - User-assisted manual acceptance: `R7.4C` `31/31` + `R7.4D` `13/13` (`A01`–`A06` `6/6`, `B01`–`B07` `7/7`) = **`44/44 PASS`**, zero observations.
+> - **Closed:** `D01` (Cover accent startup flash), `D02` (Library `New playlist` tile + `MobileShell` dialog + D06 durable commit/retry), API 24+ robot launcher icon shadow, and real-device playlist creation/restart persistence.
+> - **APK #1 diag:** `34910050C8091E14CEE8B8491516A950AF7B66CA5CB8EAACBF2D84286CD8AF30` (`20,324,262` B, accepted).
+> - **APK #2 Private Beta ordinary:** `2CF61EC6A71EE6A0E6555CDD5FB75738C0970DBEFDFD83D063F626F2FD78D1A7` (`20,291,494` B, diagnostics absent, **NOT yet physically runtime-tested**).
+> - **Verdict:** 1 trusted ordinary-build tester **GO**; broader private beta **HOLD** pending initial ordinary smoke test; public production **HOLD**.
 
 > **`R7.4C` Corrective Release (`40f4170`, 2026-12-29):** User-assisted acceptance **`31/31 PASS`** (2 new defects addressed in `R7.4D`). See [R7_4C_CORRECTIVE_RELEASE.md](R7_4C_CORRECTIVE_RELEASE.md).
 
