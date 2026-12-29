@@ -180,7 +180,13 @@ $resDst = Join-Path $mainSrc "res"
 Get-ChildItem -Path $resDst -Filter "ic_launcher.webp" -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
 # Remove Dioxus's API 24+ robot foreground vector so drawable/ic_launcher_foreground.xml applies.
 $robotFgV24 = Join-Path $resDst "drawable-v24\ic_launcher_foreground.xml"
-if (Test-Path $robotFgV24) { Remove-Item -LiteralPath $robotFgV24 -Force }
+if (Test-Path $robotFgV24) {
+    Remove-Item -LiteralPath $robotFgV24 -Force
+    foreach ($sub in @("merged_res", "incremental\$profileDir\merge${profileDir}Resources", "linked_resources_binary_format", "packaged_res", "compiled_local_resources")) {
+        $p = Join-Path $appRoot "app\build\intermediates\$sub"
+        if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+    }
+}
 Get-ChildItem -Path $resSrc -Directory | Where-Object { $_.Name -ne "raw" } | ForEach-Object {
     $dstDir = Join-Path $resDst $_.Name
     New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
