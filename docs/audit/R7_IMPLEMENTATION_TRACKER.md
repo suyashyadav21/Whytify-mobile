@@ -15,7 +15,14 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (Phase 7.8 mobile UI refinement host-verified; `R7.4A` manual `13/13 PASS`)
+## Summary counts (`R7.4B` dual APKs built & offline-verified from `b5ff045`; physical install pending device connection)
+
+> **`R7.4B` Dual APKs (`b5ff045`, 2026-12-29):** See [R7_4B_UI_REFINEMENT_APK.md](R7_4B_UI_REFINEMENT_APK.md).
+> - Minor fixes landed in `b5ff045`: `Playlist`/`SmartPlaylist` header Back suppression + responsive hero titles, Android-only `import.source.files.help.android` `"this device"` copy, unclipped inline `.ow-np-artist-btn` padding, and actual Artist DOM ordering (`Top songs → Albums → Bio` on Android).
+> - Host verified: CSS `606 ms`, DOM `10/10`, native-host `314`, `cargo test` **`543/0/7 ignored`**, Clippy `-D warnings`, ARM64 ordinary & diagnostic checks PASS.
+> - **APK #1 diagnostic:** `target/r7-evidence/r7-4b-consolidated-apk/app-release-dev-signed.apk` (`20,287,404` B, `A1017776B518D475D252C9DEFD5BB3FD64889F594776F2977771B7DC4890F105`, `OVERALL: PASS`).
+> - **APK #2 Private Beta ordinary Release:** `dist/private-beta/R7.4B/Whytify-Mobile-R7.4B-Beta.apk` (`20,250,540` B, `FE523A2FAE7D0D6772C18AAA3D14A8C032C597AFD66579AF2B7354EF9F561C41`, all diagnostic markers absent, `OVERALL: PASS`; companion tester docs + `SHA256SUMS.txt` generated; **not physically runtime-tested**).
+> - **Physical install & Gates A–D:** Pending `SM-A176B` connection (`adb devices -l` returned empty list). 40-finding status counts unchanged pending physical evidence.
 
 - Total findings: **40** (5 P0, 23 P1, 12 P2)
 - Confidence baseline: **35** Confirmed, **2** Strongly supported, **3** Hypothesis

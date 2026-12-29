@@ -33,7 +33,7 @@ Base HEAD: `c08fe61` (`R7.4A` APK source `5b6eb99`, docs `fa67caf` + `c08fe61`)
 ### `P78-04` — Duplicate Back Buttons & Stable Global Header (`src/routes.rs`, `src/features/mobile.rs`)
 - **Root cause:** `MobileShell` showed a Back arrow inside the global header whenever `route.is_detail()`, while `Album` and `Artist` already rendered an in-page `BackButton`.
 - **Fix:** Added `Route::shows_mobile_header_back(&self) -> bool` returning `false` for `Route::Album { .. }` and `Route::Artist { .. }`, keeping `route.is_detail()` unchanged. Mobile Album/Artist pages now keep the standard left-aligned `Whytify` header + right-aligned `Settings` icon (identical to Home) and **exactly one** in-page `← Back` control wired through `navigate_mobile_back` (`U02` intact).
-- **Other detail routes audited (out of scope; documented for follow-up):** `Playlist` (`playlist_page.rs:126`) and `SmartPlaylist` (`smart.rs:673`) also render both header Back and in-page `BackButton`.
+- **Other detail routes audited (closed in `R7.4B` commit `b5ff045`):** `Playlist` (`playlist_page.rs`) and `SmartPlaylist` (`smart.rs`) were subsequently added to `Route::shows_mobile_header_back()` along with `.ow-playlist-title-btn` / `.ow-smart-title-wrap` mobile hero centering and actual Artist DOM ordering on Android (`artist_section_order`). See [R7_4B_UI_REFINEMENT_APK.md](R7_4B_UI_REFINEMENT_APK.md).
 
 ### `P78-05` — Preserved Home Quick-Access Grid & Label (`assets/locales/en.json`, `tr.json`, `src/features/home/page.rs`)
 - Added scoped localization key `"home.quick.liked": "Liked Songs"` (`en.json`) / `"Beğenilen Şarkılar"` (`tr.json`).
