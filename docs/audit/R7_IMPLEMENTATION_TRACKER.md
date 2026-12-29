@@ -15,7 +15,12 @@ Severity and confidence classifications preserve the audited baseline unless new
 - `Blocked`
 - `Hypothesis — unresolved`
 
-## Summary counts (`R7.4D` CLOSED — combined manual acceptance `44/44 PASS`)
+## Summary counts (`R7.5` investigation complete; `R7.4D` CLOSED `44/44 PASS`)
+
+> **`R7.5` Performance & Memory Investigation (`b293f2a`, 2026-12-30, no source edits):** See [R7_5_PERFORMANCE_BASELINE_AND_OPTIMIZATION_PLAN.md](R7_5_PERFORMANCE_BASELINE_AND_OPTIMIZATION_PLAN.md).
+> - Controlled `R7.4D` baseline (`SM-A176B`, `wv_pid=14996` `/u0a100i`, `SETTINGS_DIFF=NONE`, `0` errors): cold `415 ms`, warm `111 ms`, `W1` `93.87%` jank / `p50=34 ms` / `gpu_p50=14 ms` / `gt25=73`, **`wv_settled_60s=97.29 MiB`** (`<100 MiB`, no leak), `main_settled_60s=215.92 MiB`.
+> - 3 general walkthrough recordings explicitly skipped by user decision; UI/UX accepted except new targeted defect **`R7.5-UI01`** (`SmartPlaylistDialog` missing `border-hairline` + `.ow-seg` wrapping AND/OR pill).
+> - Awaiting approval for Batch 1 (`OPT-1` `.ow-bd-layer` live blur, `OPT-2` `w128` thumbnails, `OPT-3` `content-visibility: auto`, `R7.5-UI01`).
 
 > **`R7.4D` Targeted Corrective Release (`1a85c72`, 2026-12-30) — CLOSED:** See [R7_4D_TARGETED_CORRECTIVE_RELEASE.md](R7_4D_TARGETED_CORRECTIVE_RELEASE.md).
 > - User-assisted manual acceptance: `R7.4C` `31/31` + `R7.4D` `13/13` (`A01`–`A06` `6/6`, `B01`–`B07` `7/7`) = **`44/44 PASS`**, zero observations.
