@@ -350,11 +350,26 @@ fn ClearHistoryDialog(open: bool, on_close: EventHandler<()>) -> Element {
 pub fn HistoryTab() -> Element {
     let lib = library();
     let mut confirm = use_signal(|| false);
-    // Minutes east of UTC, asked from the webview (the Rust side has no time-zone database).
-    let offset = use_resource(|| async {
-        let mut eval = document::eval("dioxus.send(-new Date().getTimezoneOffset())");
-        eval.recv::<i32>().await.unwrap_or(0)
-    });
+    // C06: Never block non-empty history rendering on async `document::eval("dioxus.send(...)")`
+    // (which left Android's History tab completely blank). Read DST-aware UTC offset synchronously
+    // on Android via JNI; on desktop start immediately at 0 and refine asynchronously when available.
+    #[cfg(target_os = "android")]
+    let east = crate::android::local_tz_offset_minutes();
+    #[cfg(not(target_os = "android"))]
+    let east = {
+        let mut tz = use_signal(|| 0i32);
+        let offset = use_resource(|| async {
+            let mut eval = document::eval("dioxus.send(-new Date().getTimezoneOffset())");
+            eval.recv::<i32>().await.ok()
+        });
+        if let Some(Some(mins)) = *offset.read() {
+            if *tz.peek() != mins {
+                tz.set(mins);
+            }
+        }
+        let mins = *tz.read();
+        mins
+    };
     if lib.history.is_empty() {
         return rsx! {
             IllustratedEmpty {
@@ -365,9 +380,6 @@ pub fn HistoryTab() -> Element {
             }
         };
     }
-    let Some(east) = *offset.read() else {
-        return rsx! {};
-    };
     let groups = group_by_day(&lib.history, east);
     let today = super::logic::local_day(now_ms(), east);
     let times: Vec<String> = lib
@@ -418,5 +430,51 @@ pub fn HistoryTab() -> Element {
             }
         }
         ClearHistoryDialog { open: confirm(), on_close: move |()| confirm.set(false) }
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use crate::model::{ArtistRef, Track};
+
+    fn sample_track(id: &str, title: &str) -> Track {
+        Track {
+            id: id.into(),
+            title: title.into(),
+            artists: vec![ArtistRef {
+                id: "ar1".into(),
+                name: "Artist".into(),
+            }],
+            cover: None, // Missing artwork must never hide valid history entries.
+            duration_ms: 180_000,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn history_records_dedupes_orders_and_persists_without_artwork() {
+        let mut lib = Library::default();
+        let t1 = sample_track("yt-1", "First");
+        let t2 = sample_track("yt-2", "Second");
+        lib = lib.record_play(&t1, 1_000_000);
+        lib = lib.record_play(&t2, 2_000_000);
+        lib = lib.record_play(&t1, 3_000_000);
+        assert_eq!(lib.history.len(), 2);
+        assert_eq!(lib.history[0].track.id.as_str(), "yt-1");
+        assert_eq!(lib.history[0].plays, 2);
+        assert!(lib.history[0].track.cover.is_none());
+        assert_eq!(lib.history[1].track.id.as_str(), "yt-2");
+        assert_eq!(lib.history[1].plays, 1);
+
+        // Non-music radio/podcast IDs are excluded.
+        let radio = sample_track("radio-12345678-1234-1234-1234-1234567890ab", "Live");
+        lib = lib.record_play(&radio, 4_000_000);
+        assert_eq!(lib.history.len(), 2);
+
+        // Day grouping works immediately with offset 0 (no blank wait on async eval).
+        let groups = group_by_day(&lib.history, 0);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].tracks.len(), 2);
     }
 }

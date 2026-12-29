@@ -71,6 +71,7 @@ pub fn DetailHero(
 #[component]
 pub fn HeroButton(
     #[props(into)] icon: String,
+    #[props(into, default)] aria_label: Option<String>,
     #[props(default)] disabled: bool,
     #[props(default)] loading: bool,
     #[props(default)] onclick: EventHandler<MouseEvent>,
@@ -80,6 +81,7 @@ pub fn HeroButton(
         button {
             r#type: "button",
             disabled: disabled || loading,
+            "aria-label": aria_label,
             "aria-busy": loading.then_some("true"),
             class: "ow-hero-btn inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold text-fg ring-1 ring-line-strong transition-[background-color] duration-(--ow-dur-hover) ease-ow hover:bg-hover active:bg-press active:duration-(--ow-dur-press) disabled:pointer-events-none disabled:opacity-50",
             onclick: move |e| onclick.call(e),

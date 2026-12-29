@@ -85,6 +85,7 @@ fn SelectionBar(
     count: usize,
     total: usize,
     removable: bool,
+    #[props(default)] header_title: Option<Element>,
     #[props(default)] leading: Option<Element>,
     on_toggle: EventHandler<()>,
     on_all: EventHandler<()>,
@@ -94,6 +95,17 @@ fn SelectionBar(
     on_remove: EventHandler<()>,
 ) -> Element {
     if !selecting {
+        if let Some(title) = header_title {
+            return rsx! {
+                div { class: "ow-tracklist-head mb-1.5 flex min-h-10 items-center justify-between gap-2",
+                    div { class: "min-w-0 flex-1", {title} }
+                    div { class: "flex flex-none items-center gap-1",
+                        {leading}
+                        Button { variant: ButtonVariant::Ghost, size: ButtonSize::Sm, icon: "check", onclick: move |_| on_toggle.call(()), {t("bulk.select")} }
+                    }
+                }
+            };
+        }
         return rsx! {
             div { class: "mb-2 flex justify-end",
                 {leading}
@@ -149,6 +161,7 @@ pub fn TrackList(
     /// Offer a sort menu above the list (display only; dragging to reorder pauses while sorted).
     #[props(default)]
     sortable: bool,
+    #[props(default)] header_title: Option<Element>,
     #[props(default)] toolbar_leading: Option<Element>,
     #[props(default)] selection_leading: Option<Element>,
     /// Show source pills for every provider (including YouTube Music, used in search results).
@@ -326,6 +339,7 @@ pub fn TrackList(
                 count: picked.len(),
                 total: len,
                 removable,
+                header_title: header_title.clone(),
                 leading: selection_leading,
                 on_toggle: move |_| {
                     let on = !selecting();
@@ -384,6 +398,8 @@ pub fn TrackList(
                     }
                 },
             }
+        } else if let Some(title) = header_title {
+            div { class: "ow-tracklist-head mb-1.5 flex min-h-9 items-center", {title} }
         }
         div {
             class: "{frame} ow-mobile-track-list",

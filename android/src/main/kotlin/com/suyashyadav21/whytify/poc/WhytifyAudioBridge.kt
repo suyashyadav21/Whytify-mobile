@@ -46,6 +46,15 @@ object WhytifyAudioBridge {
     const val ACTION_OPEN_NOW_PLAYING = "com.suyashyadav21.whytify.poc.OPEN_NOW_PLAYING"
     private const val PREFS_NAME = "whytify_playback_prefs"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
+    private const val APPEARANCE_PREFS = "whytify_appearance_prefs"
+    private const val KEY_THEME = "theme"
+    private const val KEY_ACCENT = "accent"
+    private const val KEY_COVER_BG = "cover_bg"
+    private val VALID_THEMES = setOf("system", "dark", "light")
+    private val VALID_ACCENTS = setOf("indigo", "teal", "blue", "violet", "rose", "orange", "green")
+    private val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
+    private val DARK_BG = Color.rgb(15, 15, 14)   // #0f0f0e (Gece)
+    private val LIGHT_BG = Color.rgb(233, 230, 223) // #e9e6df (Kağıt)
 
     private const val STATE_IDLE = 0
     private const val STATE_LOADING = 1
@@ -855,10 +864,17 @@ object WhytifyAudioBridge {
             page.port != -1 || page.userInfo != null) return
         try {
             if (op == "theme") {
+                val t = update.optString("theme")
+                val a = update.optString("accent")
+                persistAppearanceBootstrap(activity, t, a)
+                val light = resolveIsLight(activity, t)
+                webView.setBackgroundColor(if (light) LIGHT_BG else DARK_BG)
                 applySystemBars(
                     activity,
-                    update.optString("system_bars_theme", update.optString("theme")),
+                    update.optString("system_bars_theme", t),
                 )
+            } else if (op == "clear_palette") {
+                persistCoverBg(activity, null)
             }
             val script = domScript ?: activity.applicationContext.assets.open("whytify-dom.js")
                 .bufferedReader().use { it.readText() }.also { domScript = it }
@@ -868,19 +884,71 @@ object WhytifyAudioBridge {
         }
     }
 
-    private fun applySystemBars(activity: Activity, theme: String) {
-        if (theme !in listOf("system", "dark", "light")) return
-        val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        val light = when (theme) {
+    @JvmStatic
+    fun localTzOffsetMinutes(): Int {
+        return java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+    }
+
+    private fun resolveIsLight(context: Context, theme: String): Boolean {
+        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return when (theme) {
             "light" -> true
             "dark" -> false
             else -> night == Configuration.UI_MODE_NIGHT_NO
         }
+    }
+
+    private fun savedTheme(context: Context): String {
+        val raw = context.applicationContext
+            .getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_THEME, "system")
+        return if (raw in VALID_THEMES) raw!! else "system"
+    }
+
+    private fun persistAppearanceBootstrap(context: Context, theme: String, accent: String) {
+        if (theme !in VALID_THEMES || accent !in VALID_ACCENTS) return
+        context.applicationContext
+            .getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME, theme)
+            .putString(KEY_ACCENT, accent)
+            .apply()
+    }
+
+    private fun persistCoverBg(context: Context, hex: String?) {
+        val edit = context.applicationContext
+            .getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+        if (hex != null && HEX_COLOR.matches(hex)) edit.putString(KEY_COVER_BG, hex)
+        else edit.remove(KEY_COVER_BG)
+        edit.apply()
+    }
+
+    @JvmStatic
+    fun applyInitialAppearance(activity: Activity) {
+        val theme = savedTheme(activity)
+        val light = resolveIsLight(activity, theme)
+        val color = if (light) LIGHT_BG else DARK_BG
+        val window = activity.window ?: return
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(color))
+        applySystemBars(activity, theme)
+    }
+
+    @JvmStatic
+    fun applyInitialWebViewBackground(activity: Activity, webView: WebView) {
+        val theme = savedTheme(activity)
+        val color = if (resolveIsLight(activity, theme)) LIGHT_BG else DARK_BG
+        webView.setBackgroundColor(color)
+    }
+
+    private fun applySystemBars(activity: Activity, theme: String) {
+        if (theme !in VALID_THEMES) return
+        val light = resolveIsLight(activity, theme)
         val window = activity.window ?: return
         val lightBars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         val view = window.decorView
         view.systemUiVisibility = (view.systemUiVisibility and lightBars.inv()) or if (light) lightBars else 0
-        val color = if (light) Color.rgb(233, 230, 223) else Color.rgb(15, 15, 14)
+        val color = if (light) LIGHT_BG else DARK_BG
         window.statusBarColor = color
         window.navigationBarColor = color
     }

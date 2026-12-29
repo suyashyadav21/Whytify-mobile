@@ -18,6 +18,8 @@ class MainActivity : WryActivity() {
     override fun onCreate(state: Bundle?) {
         // The native process context is an Application, not this Activity.
         WhytifyAudioBridge.attachActivity(this)
+        // C03: Match launch window background and system bars to saved theme before first frame.
+        WhytifyAudioBridge.applyInitialAppearance(this)
         super.onCreate(state)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -51,6 +53,7 @@ class MainActivity : WryActivity() {
 
     override fun onWebViewReady(webView: WebView) {
         appWebView = webView
+        WhytifyAudioBridge.applyInitialWebViewBackground(this, webView)
         WhytifyAudioBridge.restoreAppearance(this)
         if (BuildConfig.DEBUG) {
             views.add(WeakReference(webView))

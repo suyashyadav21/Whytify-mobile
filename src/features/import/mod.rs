@@ -12,5 +12,5 @@ mod result_steps;
 mod save;
 pub mod state;
 
-pub use dialog::ImportDialog;
+pub use dialog::{handle_android_back, ImportDialog};
 pub use drop::{handle_drag_over, handle_drop};

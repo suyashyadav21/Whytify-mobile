@@ -87,10 +87,21 @@ fn Loaded(details: ArtistDetails) -> Element {
         None
     };
     let songs_el = if has_tracks {
+        let is_android = cfg!(target_os = "android");
         Some(rsx! {
             section { class: "ow-artist-songs-section mb-10", "aria-labelledby": "ow-artist-songs",
-                h2 { id: "ow-artist-songs", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.top_songs")} }
-                TrackList { tracks: details.tracks.clone(), label: t("artist.top_songs") }
+                if is_android {
+                    TrackList {
+                        tracks: details.tracks.clone(),
+                        label: t("artist.top_songs"),
+                        header_title: Some(rsx! {
+                            h2 { id: "ow-artist-songs", class: "ow-display ow-compact-section-heading text-lg font-extrabold tracking-tight text-fg", {t("artist.top_songs")} }
+                        }),
+                    }
+                } else {
+                    h2 { id: "ow-artist-songs", class: "ow-display mb-3 text-2xl font-extrabold tracking-tight text-fg", {t("artist.top_songs")} }
+                    TrackList { tracks: details.tracks.clone(), label: t("artist.top_songs") }
+                }
             }
         })
     } else {
@@ -190,7 +201,7 @@ pub fn Artist(id: String) -> Element {
         api::artist(&id).await
     }));
     rsx! {
-        div { class: "ow-page pb-10 pt-4",
+        div { class: "ow-page ow-artist-page pb-10 pt-4",
             BackButton {}
             // A restarted resource keeps the old value: show the skeleton, not the previous page.
             match &*res.read_unchecked() {

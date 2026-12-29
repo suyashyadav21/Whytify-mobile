@@ -53,7 +53,38 @@ pub fn browser_args() -> String {
     )
 }
 
-/// HTML injected into `<head>` before first paint: the CSP, styles, font and the JS bridge.
+/// HTML injected into `<head>` before first paint: the CSP, saved initial appearance
+/// bootstrap (prevents wrong-theme startup flash), styles, font and the JS bridge.
+pub fn initial_theme_head_snippet(
+    theme: crate::store::ThemePref,
+    accent: &str,
+    low_power: bool,
+) -> String {
+    let safe_accent = crate::features::settings::boot::accent_of(accent).attr();
+    let (bg_css, set_theme_js) = match theme {
+        crate::store::ThemePref::Dark => (
+            "html{background:#0f0f0e;color-scheme:dark;}".to_owned(),
+            "r.setAttribute('data-theme','dark');",
+        ),
+        crate::store::ThemePref::Light => (
+            "html{background:#e9e6df;color-scheme:light;}".to_owned(),
+            "r.setAttribute('data-theme','light');",
+        ),
+        crate::store::ThemePref::System => (
+            "html{background:#0f0f0e;color-scheme:dark;}@media (prefers-color-scheme:light){html{background:#e9e6df;color-scheme:light;}}".to_owned(),
+            "r.removeAttribute('data-theme');",
+        ),
+    };
+    let lp_js = if low_power {
+        "r.setAttribute('data-low-power','');"
+    } else {
+        "r.removeAttribute('data-low-power');"
+    };
+    format!(
+        "<style id=\"ow-boot-theme\">{bg_css}:root[data-theme-init],:root[data-theme-init] *{{transition:none!important;animation:none!important;}}</style><script>(function(){{var r=document.documentElement;r.setAttribute('data-theme-init','');{set_theme_js}r.setAttribute('data-accent','{safe_accent}');{lp_js}requestAnimationFrame(function(){{requestAnimationFrame(function(){{r.removeAttribute('data-theme-init');}});}});}})();</script>"
+    )
+}
+
 pub fn head_html() -> String {
     #[cfg(feature = "lifecycle-diagnostics")]
     let diagnostic = format!(
@@ -62,8 +93,10 @@ pub fn head_html() -> String {
     );
     #[cfg(not(feature = "lifecycle-diagnostics"))]
     let diagnostic = "";
+    let cfg = crate::store::settings().get();
+    let boot_theme = initial_theme_head_snippet(cfg.theme, &cfg.accent, cfg.low_power);
     format!(
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{FONTS_CSS}</style><style>{MAIN_CSS}</style><script>{}</script><script>{}</script>{diagnostic}",
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">{boot_theme}<style>{FONTS_CSS}</style><style>{MAIN_CSS}</style><script>{}</script><script>{}</script>{diagnostic}",
         crate::ui::js::BRIDGE_JS,
         crate::theme::THEME_JS
     )
@@ -253,5 +286,28 @@ mod csp_tests {
             !CSP.contains('"'),
             "must not break out of the content attribute"
         );
+    }
+
+    #[test]
+    fn initial_theme_head_snippet_matches_dark_light_system_and_sanitizes_accent() {
+        let dark = initial_theme_head_snippet(crate::store::ThemePref::Dark, "rose", false);
+        assert!(dark.contains("background:#0f0f0e"));
+        assert!(dark.contains("setAttribute('data-theme','dark')"));
+        assert!(dark.contains("setAttribute('data-accent','rose')"));
+        assert!(dark.contains("data-theme-init"));
+        assert!(dark.contains("removeAttribute('data-low-power')"));
+
+        let light = initial_theme_head_snippet(crate::store::ThemePref::Light, "pink", true);
+        assert!(light.contains("background:#e9e6df"));
+        assert!(light.contains("setAttribute('data-theme','light')"));
+        assert!(light.contains("setAttribute('data-accent','rose')"));
+        assert!(light.contains("setAttribute('data-low-power','')"));
+
+        let sys =
+            initial_theme_head_snippet(crate::store::ThemePref::System, "evil');alert(1)", false);
+        assert!(sys.contains("prefers-color-scheme:light"));
+        assert!(sys.contains("removeAttribute('data-theme')"));
+        assert!(sys.contains("setAttribute('data-accent','indigo')"));
+        assert!(!sys.contains("alert(1)"));
     }
 }

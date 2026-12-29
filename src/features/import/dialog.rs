@@ -6,12 +6,43 @@ use dioxus::prelude::*;
 use super::flow::{use_ctx, Ctx, Outcome};
 use super::link_step::{BusyStep, LinkStep, SourceStep};
 use super::result_steps::{FailedStep, MatchingStep, PreviewStep, ResultStep};
-use super::state::{check_link, focus_target, needs_close_confirm, LinkCheck, Step};
+use super::state::{
+    back_action, check_link, focus_target, needs_close_confirm, BackAction, LinkCheck, Step,
+};
 use crate::features::shell::slots::{OPEN_IMPORT, PENDING_IMPORT};
 use crate::i18n::t;
 use crate::player::controller;
 use crate::routes::Route;
 use crate::ui::{Banner, BannerKind, Button, ButtonVariant, Dialog, DialogSize};
+
+static IMPORT_BACK_REQ: GlobalSignal<u64> = Signal::global(|| 0);
+
+/// Called by the authoritative `close_top_overlay()` dispatcher (C02).
+/// Returns `true` only while the Import dialog is open, routing Android Back through the
+/// same nested-step / confirmation-protection logic as the dialog UI.
+pub fn handle_android_back() -> bool {
+    if !*OPEN_IMPORT.peek() {
+        return false;
+    }
+    let next = (*IMPORT_BACK_REQ.peek()).wrapping_add(1);
+    *IMPORT_BACK_REQ.write() = next;
+    true
+}
+
+fn handle_back(ctx: Ctx) {
+    match back_action(*ctx.step.peek(), *ctx.confirming.peek()) {
+        BackAction::CancelConfirm => {
+            let mut c = ctx.confirming;
+            c.set(false);
+        }
+        BackAction::StepBack => ctx.back(),
+        BackAction::ConfirmClose => {
+            let mut c = ctx.confirming;
+            c.set(true);
+        }
+        BackAction::Close => close(ctx),
+    }
+}
 
 fn close(ctx: Ctx) {
     ctx.cancel_work();
@@ -34,6 +65,16 @@ fn request_close(ctx: Ctx) {
 pub fn ImportDialog() -> Element {
     let ctx = use_ctx();
     let open = OPEN_IMPORT();
+    let mut last_back_req = use_signal(|| *IMPORT_BACK_REQ.peek());
+    use_effect(move || {
+        let req = *IMPORT_BACK_REQ.read();
+        if req != *last_back_req.peek() {
+            last_back_req.set(req);
+            if *OPEN_IMPORT.peek() {
+                handle_back(ctx);
+            }
+        }
+    });
     use_effect(move || {
         if OPEN_IMPORT() {
             ctx.reset();

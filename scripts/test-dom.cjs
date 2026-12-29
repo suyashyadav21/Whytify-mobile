@@ -342,10 +342,35 @@ test('Phase 7.8: Now Playing artist button spacing, single-column mobile hero, a
     const enJson = JSON.parse(fs.readFileSync('assets/locales/en.json', 'utf8'));
     const trJson = JSON.parse(fs.readFileSync('assets/locales/tr.json', 'utf8'));
 
-    // P78-01: inline artist button excluded from 48dp square minimum.
+    // P78-01 / C01: inline artist button excluded from EVERY 48dp button min-height selector
+    // (both .ow-mobile-shell and .ow-mobile-now-playing) so cascade cannot inflate height to 49dp.
     assert.ok(npRs.includes('ow-np-artist-btn'), 'NowPlayingSubtitle uses ow-np-artist-btn');
-    assert.ok(tailwind.includes(':not(.ow-np-artist-btn)'), 'ow-np-artist-btn excluded from 48dp button min');
+    const ruleRe = /([^{}]+)\{([^{}]*min-height\s*:\s*48px[^{}]*)\}/g;
+    let m;
+    let checkedRules = 0;
+    while ((m = ruleRe.exec(tailwind)) !== null) {
+        const cleanSelectors = m[1].replace(/\/\*[\s\S]*?\*\//g, '');
+        for (const sel of cleanSelectors.split(',').map(s => s.trim())) {
+            if (/^\.(ow-mobile-shell|ow-mobile-now-playing)\s+button\b/.test(sel)) {
+                checkedRules++;
+                assert.ok(
+                    sel.includes(':not(.ow-np-artist-btn)'),
+                    `C01 cascade conflict: selector '${sel}' enforces min-height:48px without excluding .ow-np-artist-btn`,
+                );
+            }
+        }
+    }
+    assert.ok(checkedRules >= 2, 'expected both .ow-mobile-shell and .ow-mobile-now-playing 48px rules checked');
     assert.ok(compiled.includes('.ow-np-artist-btn'), 'compiled CSS includes ow-np-artist-btn');
+
+    // C04 & C05: compact Artist & Album/Single mobile hero + shared TrackList header_title.
+    assert.ok(compiled.includes('.ow-artist-page .ow-detail-hero-art'), 'compact mobile artist art compiled');
+    assert.ok(compiled.includes('.ow-tracklist-head'), 'compact TrackList header_title row compiled');
+    assert.equal(enJson['detail.save_short'], 'Save');
+    assert.equal(enJson['detail.saved_short'], 'Saved');
+    assert.equal(enJson['tracks.heading'], 'Tracks');
+    assert.ok(enJson['detail.save_to_library'].includes('Save to my library'), 'desktop save label preserved');
+    assert.ok(typeof trJson['detail.save_short'] === 'string' && trJson['detail.saved_short']);
 
     // P78-02 & P78-03 / R7.4B: semantic hero hooks + single-column mobile rules + tablet 2-col restore.
     assert.ok(heroRs.includes('ow-detail-hero-art') && heroRs.includes('ow-detail-hero-actions') && heroRs.includes('ow-hero-btn'));

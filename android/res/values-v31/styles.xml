@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@style/Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">#e9e6df</item>
+        <item name="android:colorBackground">#e9e6df</item>
+        <item name="android:statusBarColor">#e9e6df</item>
+        <item name="android:navigationBarColor">#e9e6df</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">#e9e6df</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/whytify_splash_icon</item>
+    </style>
+</resources>

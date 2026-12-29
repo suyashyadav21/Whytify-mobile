@@ -54,6 +54,18 @@ fn Loaded(details: CollectionDetails) -> Element {
     let title = details.title.to_string();
     let save_title = title.clone();
     let cover = details.cover.as_ref().map(|c| c.url.to_string());
+    let is_android = cfg!(target_os = "android");
+    let save_label = match (is_android, saved()) {
+        (true, true) => t("detail.saved_short"),
+        (true, false) => t("detail.save_short"),
+        (false, true) => t("detail.saved"),
+        (false, false) => t("detail.save_to_library"),
+    };
+    let save_aria = if saved() {
+        t("detail.saved")
+    } else {
+        t("detail.save_to_library")
+    };
     rsx! {
         DetailHero {
             backdrop: cover.clone(),
@@ -84,13 +96,14 @@ fn Loaded(details: CollectionDetails) -> Element {
                 HeroButton { icon: "shuffle", disabled: !has_tracks, onclick: move |_| play_shuffled(&shuffle_set), {t("common.shuffle")} }
                 HeroButton {
                     icon: if saved() { "check" } else { "plus" },
+                    aria_label: save_aria,
                     disabled: !has_tracks || saved(),
                     onclick: move |_| {
                         if create_playlist_with(&save_title, &save_set) {
                             saved.set(true);
                         }
                     },
-                    if saved() { {t("detail.saved")} } else { {t("detail.save_to_library")} }
+                    "{save_label}"
                 }
             },
         }
@@ -98,6 +111,9 @@ fn Loaded(details: CollectionDetails) -> Element {
             tracks: details.tracks.clone(),
             show_album: details.kind == CollectionKind::Playlist,
             label: details.title.to_string(),
+            header_title: is_android.then(|| rsx! {
+                h2 { class: "ow-display ow-compact-section-heading text-lg font-extrabold tracking-tight text-fg", {t("tracks.heading")} }
+            }),
         }
     }
 }
@@ -123,7 +139,7 @@ pub fn Album(id: String) -> Element {
         api::collection(collection_kind(&id), &id).await
     }));
     rsx! {
-        div { class: "ow-page pb-10 pt-4",
+        div { class: "ow-page ow-album-page pb-10 pt-4",
             BackButton {}
             // A restarted resource keeps the old value: show the skeleton, not the previous page.
             match &*res.read_unchecked() {

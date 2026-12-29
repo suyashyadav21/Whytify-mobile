@@ -76,6 +76,34 @@ pub fn transition(step: Step, event: Event) -> Step {
     }
 }
 
+/// What Android system Back should do while the Import dialog is open (C02).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackAction {
+    /// Dismiss the close-confirmation prompt and stay on `Matching`.
+    CancelConfirm,
+    /// Navigate back one nested step (`Link` -> `Source`, `Reading` -> `Link`, etc.).
+    StepBack,
+    /// Show the close-confirmation prompt before abandoning active matching work.
+    ConfirmClose,
+    /// Close the dialog cleanly.
+    Close,
+}
+
+pub fn back_action(step: Step, confirming: bool) -> BackAction {
+    if confirming {
+        BackAction::CancelConfirm
+    } else if needs_close_confirm(step) {
+        BackAction::ConfirmClose
+    } else if matches!(
+        step,
+        Step::Link | Step::Reading | Step::Preview | Step::Failed
+    ) {
+        BackAction::StepBack
+    } else {
+        BackAction::Close
+    }
+}
+
 /// Closing needs a confirmation only while matching is running.
 pub fn needs_close_confirm(step: Step) -> bool {
     step == Step::Matching
@@ -248,6 +276,19 @@ mod tests {
         assert!(find_link("just some text").is_none());
         assert!(find_link("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC").is_none());
         assert!(find_link("https://example.com/?list=abc").is_none());
+    }
+
+    #[test]
+    fn android_back_action_covers_all_import_steps_and_confirming() {
+        assert_eq!(back_action(Step::Source, false), BackAction::Close);
+        assert_eq!(back_action(Step::Result, false), BackAction::Close);
+        assert_eq!(back_action(Step::Adding, false), BackAction::Close);
+        assert_eq!(back_action(Step::Link, false), BackAction::StepBack);
+        assert_eq!(back_action(Step::Reading, false), BackAction::StepBack);
+        assert_eq!(back_action(Step::Preview, false), BackAction::StepBack);
+        assert_eq!(back_action(Step::Failed, false), BackAction::StepBack);
+        assert_eq!(back_action(Step::Matching, false), BackAction::ConfirmClose);
+        assert_eq!(back_action(Step::Matching, true), BackAction::CancelConfirm);
     }
 
     #[test]

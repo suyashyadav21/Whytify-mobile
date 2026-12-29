@@ -167,6 +167,16 @@ if (Test-Path $rawSrc) {
     New-Item -ItemType Directory -Force -Path $rawDst | Out-Null
     Copy-Item -Path "$rawSrc\*" -Destination $rawDst -Recurse -Force
 }
+# C03: Overlay version-controlled Whytify launcher icons, adaptive icon, splash icon, and
+# DayNight/API-31+ launch themes onto the generated Gradle project (removing default robot .webp).
+$resSrc = Join-Path $PSScriptRoot "..\android\res"
+$resDst = Join-Path $mainSrc "res"
+Get-ChildItem -Path $resDst -Filter "ic_launcher.webp" -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
+Get-ChildItem -Path $resSrc -Directory | Where-Object { $_.Name -ne "raw" } | ForEach-Object {
+    $dstDir = Join-Path $resDst $_.Name
+    New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
+    Copy-Item -Path "$($_.FullName)\*" -Destination $dstDir -Recurse -Force
+}
 
 # R4-only SAF grant validation is compiled into debug builds only. It is kept
 # out of the production source set and never exposed through the JNI bridge.

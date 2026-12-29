@@ -379,6 +379,19 @@ pub fn media3_clear_next_item() {
     });
 }
 
+/// Returns the device's current UTC offset in minutes east of UTC (DST-aware, synchronous JNI).
+pub fn local_tz_offset_minutes() -> i32 {
+    let mut offset = 0i32;
+    with_bridge(|env, cls, _ctx| {
+        if let Ok(v) = env.call_static_method(cls, "localTzOffsetMinutes", "()I", &[]) {
+            if let Ok(mins) = v.i() {
+                offset = mins;
+            }
+        }
+    });
+    offset
+}
+
 pub fn is_ignoring_battery_optimizations() -> bool {
     let mut ignoring = false;
     with_bridge(|env, cls, ctx| {
