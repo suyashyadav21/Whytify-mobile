@@ -22,6 +22,12 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
 Write-Host "==> Using JAVA_HOME=$env:JAVA_HOME"
 
 $profileDir = if ($Release) { "release" } else { "debug" }
+# C03: Clear stale overlaid PNG launchers before `dx` invokes Gradle internally, avoiding
+# duplicate resource errors against Dioxus's generated `ic_launcher.webp` files.
+$preResDir = Join-Path $PSScriptRoot "..\target\dx\whytify\$profileDir\android\app\app\src\main\res"
+if (Test-Path $preResDir) {
+    Get-ChildItem -Path $preResDir -Filter "ic_launcher.png" -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
+}
 $dxArgs = @("build", "--android", "--target", "aarch64-linux-android")
 if ($Release) { $dxArgs += "--release" }
 if ($LifecycleDiagnostics) { $dxArgs += @("--features", "lifecycle-diagnostics") }
