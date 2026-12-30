@@ -119,6 +119,15 @@ pub fn NowPlaying() -> Element {
         })
     };
     let cover = track.cover.as_ref().map(|cover| cover.url.to_string());
+    let preblur_req = cover.clone();
+    use_effect(use_reactive!(|preblur_req| {
+        #[cfg(target_os = "android")]
+        if let Some(url) = preblur_req {
+            crate::theme::request_preblur_if_missing(&url);
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = preblur_req;
+    }));
     let hi_res_cover = cover.as_deref().map(crate::backend::high_res_cover_url);
     let status = *ctl::STATUS.read();
     let queue_open = DRAWER.read().is_some_and(|tab| tab == DrawerTab::Queue);
@@ -148,6 +157,12 @@ pub fn NowPlaying() -> Element {
                             alt: "",
                             "aria-hidden": "true",
                             class: "ow-np-preblur absolute inset-0 h-full w-full object-cover opacity-70",
+                        }
+                    } else {
+                        div {
+                            "aria-hidden": "true",
+                            class: "absolute inset-0",
+                            style: "background:radial-gradient(circle at 50% 28%,color-mix(in srgb,var(--ow-accent) 20%,transparent),transparent 70%)",
                         }
                     }
                 } else {
@@ -431,7 +446,7 @@ fn NowPlayingSubtitle(
 
 #[cfg(target_os = "android")]
 fn android_preblurred_cover(url: &str) -> Option<String> {
-    crate::backend::palette::cached_blurred_backdrop(url)
+    crate::theme::current_preblur_for(url)
 }
 
 #[cfg(not(target_os = "android"))]
