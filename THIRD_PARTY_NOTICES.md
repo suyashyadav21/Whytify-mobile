@@ -802,6 +802,8 @@ Used by (with the copyright notice each crate ships):
 - deranged 0.5.9 - Copyright (c) 2024 Jacob Pratt et al.
 - digest 0.10.7 - Copyright (c) 2017 Artyom Pavlov
 - digest 0.11.3 - Copyright (c) 2017-2025 RustCrypto Developers / Copyright (c) 2017 Artyom Pavlov
+- dioxus-core 0.7.10
+- dioxus-desktop 0.7.10
 - directories 6.0.0 - Copyright (c) 2018 directories-rs contributors
 - dirs-sys 0.5.0 - Copyright (c) 2018-2019 dirs-rs contributors
 - displaydoc 0.2.7
@@ -1661,6 +1663,8 @@ Used by (with the copyright notice each crate ships):
 - anyhow 1.0.104 - copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of,
 - arboard 3.7.0 - copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of,
 - async-trait 0.1.92 - copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of,
+- dioxus-core 0.7.10 - copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of,
+- dioxus-desktop 0.7.10 - copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of,
 - fdeflate 0.3.7 - copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of,
 - half 2.7.1 - copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of,
 - image 0.25.10 - copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of,
@@ -7261,10 +7265,8 @@ These crates declare an SPDX expression in Cargo.toml but ship no separate licen
 - dioxus-cli-config 0.7.10 (MIT OR Apache-2.0) - authors: Jonathan Kelley, Evan Almloff
 - dioxus-config-macro 0.7.10 (MIT OR Apache-2.0) - authors: Jonathan Kelley
 - dioxus-config-macros 0.7.10 (MIT OR Apache-2.0) - authors: Dioxus Labs
-- dioxus-core 0.7.10 (MIT OR Apache-2.0) - authors: Jonathan Kelley
 - dioxus-core-macro 0.7.10 (MIT OR Apache-2.0) - authors: Jonathan Kelley
 - dioxus-core-types 0.7.10 (MIT OR Apache-2.0) - authors: Jonathan Kelley, Evan Almloff
-- dioxus-desktop 0.7.10 (MIT OR Apache-2.0) - authors: Jonathan Kelley
 - dioxus-devtools 0.7.10 (MIT OR Apache-2.0) - authors: Jonathan Kelley, Evan Almloff
 - dioxus-devtools-types 0.7.10 (MIT OR Apache-2.0) - authors: Jonathan Kelley, Evan Almloff
 - dioxus-document 0.7.10 (MIT OR Apache-2.0) - authors: Jonathan Kelley, Evan Almloff
