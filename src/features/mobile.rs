@@ -67,13 +67,30 @@ fn consume_skip_target(route: &Route) -> bool {
     expected.is_some_and(|exp| same_mobile_page(&exp, route))
 }
 
+fn record_mobile_route_changed(history: &mut Vec<Route>, route: Route) -> bool {
+    if history.last() == Some(&route) {
+        return false;
+    }
+    record_mobile_route(history, route);
+    true
+}
+
 fn handle_mobile_route_effect(route: Route) {
-    *CURRENT_MOBILE_ROUTE.write() = route.to_string();
+    let route_str = route.to_string();
+    if *CURRENT_MOBILE_ROUTE.peek() != route_str {
+        *CURRENT_MOBILE_ROUTE.write() = route_str;
+    }
     if consume_skip_target(&route) {
         return;
     }
+    // OPT-5: NavItem's onclick already records `(source, destination)` synchronously before
+    // navigation commits; peeking avoids an unconditional write notification (which previously
+    // forced a second 36-byte MobileShell edit batch ~20 ms after every tab swap).
+    if MOBILE_ROUTE_HISTORY.peek().last() == Some(&route) {
+        return;
+    }
     let mut history = MOBILE_ROUTE_HISTORY.write();
-    record_mobile_route(&mut history, route);
+    record_mobile_route_changed(&mut history, route);
 }
 
 pub fn pop_mobile_back_route() -> Option<Route> {
@@ -184,8 +201,9 @@ pub fn MobileShell() -> Element {
     use_effect(use_reactive!(|route| {
         handle_mobile_route_effect(route);
     }));
+    let has_history = use_memo(|| MOBILE_ROUTE_HISTORY.read().len() > 1);
     let can_handle_back = !matches!(&route, Route::Home {})
-        || MOBILE_ROUTE_HISTORY.read().len() > 1
+        || has_history()
         || *crate::features::shell::slots::OPEN_IMPORT.read()
         || *crate::features::library::new_dialog::OPEN_NEW_PLAYLIST.read()
         || crate::features::player::state::DRAWER.read().is_some()
@@ -193,7 +211,9 @@ pub fn MobileShell() -> Element {
         || *crate::features::player::state::SHORTCUTS_OPEN.read();
     use_effect(use_reactive!(|route| {
         if let Route::Search { q } = route {
-            *MOBILE_SEARCH_QUERY.write() = q;
+            if *MOBILE_SEARCH_QUERY.peek() != q {
+                *MOBILE_SEARCH_QUERY.write() = q;
+            }
         }
     }));
     use_effect(use_reactive!(|active| {
@@ -964,5 +984,31 @@ mod u02_tests {
         let mut dom = VirtualDom::new(app);
         dom.rebuild_in_place();
         dom.render_immediate(&mut dioxus_core::NoOpMutations);
+    }
+
+    #[test]
+    fn opt5_record_mobile_route_changed_skips_exact_duplicates_and_updates_queries() {
+        let mut history = Vec::new();
+        assert!(record_mobile_route_changed(&mut history, Route::Home {}));
+        assert!(!record_mobile_route_changed(&mut history, Route::Home {}));
+        assert_eq!(history.len(), 1);
+
+        assert!(record_mobile_route_changed(
+            &mut history,
+            Route::Search { q: "hi".into() }
+        ));
+        assert!(!record_mobile_route_changed(
+            &mut history,
+            Route::Search { q: "hi".into() }
+        ));
+        // Updated search query still replaces the top Search entry in place.
+        assert!(record_mobile_route_changed(
+            &mut history,
+            Route::Search { q: "hello".into() }
+        ));
+        assert_eq!(history.len(), 2);
+        assert_eq!(history.last(), Some(&Route::Search { q: "hello".into() }));
+        // Back still pops back to Home cleanly.
+        assert_eq!(pop_route(&mut history), Some(Route::Home {}));
     }
 }
