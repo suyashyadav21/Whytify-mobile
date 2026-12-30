@@ -246,8 +246,9 @@ pub fn media3_pause() {
 }
 
 pub fn media3_seek(pos_ms: u64) {
+    let clamped = pos_ms.min(i64::MAX as u64) as jlong;
     with_bridge(|env, cls, _ctx| {
-        let _ = env.call_static_method(cls, "seekTo", "(J)V", &[JValue::Long(pos_ms as jlong)]);
+        let _ = env.call_static_method(cls, "seekTo", "(J)V", &[JValue::Long(clamped)]);
     });
 }
 
@@ -707,6 +708,9 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
     let action = read_str(&mut env, &action);
     let path = read_str(&mut env, &path);
     let error = read_str(&mut env, &error);
+    if action.len() > 64 || path.len() > 16384 || error.len() > 256 {
+        return;
+    }
     emit_event(AndroidEvent::BackupResult {
         request_id: request_id as u64,
         action,

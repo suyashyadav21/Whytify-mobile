@@ -261,9 +261,10 @@ class SafPickerActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (pickerPending && !isChangingConfigurations && !resultHandled) {
+        if ((pickerPending || permissionPending) && !isChangingConfigurations && !resultHandled) {
             resultHandled = true
             pickerPending = false
+            permissionPending = false
             if (action == ACTION_EXPORT_BACKUP || action == ACTION_IMPORT_BACKUP) {
                 WhytifyAudioBridge.onBackupResult(requestId, action, "", "cancelled")
             } else {

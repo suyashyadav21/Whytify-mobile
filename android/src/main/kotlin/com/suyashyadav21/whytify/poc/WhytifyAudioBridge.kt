@@ -537,9 +537,71 @@ object WhytifyAudioBridge {
         files.sortedBy { it.lastModified() }.take(files.size - maxFiles).forEach { it.delete() }
     }
 
+    private val allowedArtworkHosts = listOf(
+        "ytimg.com",
+        "ggpht.com",
+        "googleusercontent.com",
+        "sndcdn.com",
+        "audius.co",
+        "jamendo.com",
+        "archive.org",
+    )
+    private val allowedArtworkMimeTypes = setOf(
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+    )
+
+    private fun isAllowedArtworkHttps(parsed: Uri): Boolean {
+        if (parsed.scheme?.lowercase() != "https") return false
+        if (parsed.userInfo != null) return false
+        if (parsed.port != -1 && parsed.port != 443) return false
+        val host = parsed.host?.lowercase() ?: return false
+        return allowedArtworkHosts.any { domain -> host == domain || host.endsWith(".$domain") }
+    }
+
+    private fun hasImageMagicBytes(header: ByteArray, length: Int): Boolean {
+        if (length >= 3 &&
+            (header[0].toInt() and 0xFF) == 0xFF &&
+            (header[1].toInt() and 0xFF) == 0xD8 &&
+            (header[2].toInt() and 0xFF) == 0xFF
+        ) return true
+        if (length >= 8 &&
+            (header[0].toInt() and 0xFF) == 0x89 &&
+            header[1] == 0x50.toByte() &&
+            header[2] == 0x4E.toByte() &&
+            header[3] == 0x47.toByte() &&
+            header[4] == 0x0D.toByte() &&
+            header[5] == 0x0A.toByte() &&
+            header[6] == 0x1A.toByte() &&
+            header[7] == 0x0A.toByte()
+        ) return true
+        if (length >= 6 &&
+            header[0] == 'G'.code.toByte() &&
+            header[1] == 'I'.code.toByte() &&
+            header[2] == 'F'.code.toByte() &&
+            header[3] == '8'.code.toByte() &&
+            (header[4] == '7'.code.toByte() || header[4] == '9'.code.toByte()) &&
+            header[5] == 'a'.code.toByte()
+        ) return true
+        if (length >= 12 &&
+            header[0] == 'R'.code.toByte() &&
+            header[1] == 'I'.code.toByte() &&
+            header[2] == 'F'.code.toByte() &&
+            header[3] == 'F'.code.toByte() &&
+            header[8] == 'W'.code.toByte() &&
+            header[9] == 'E'.code.toByte() &&
+            header[10] == 'B'.code.toByte() &&
+            header[11] == 'P'.code.toByte()
+        ) return true
+        return false
+    }
+
     private fun prefetchArtwork(context: Context, artworkUri: String) {
         val parsed = Uri.parse(artworkUri)
-        if (parsed.scheme?.lowercase() != "https") return
+        if (!isAllowedArtworkHttps(parsed)) return
         val dir = artworkCacheDir(context)
         val target = File(dir, artworkCacheKey(artworkUri))
         if (target.isFile && target.length() > 0L) {
@@ -553,20 +615,35 @@ object WhytifyAudioBridge {
                 conn = (URL(artworkUri).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5000
                     readTimeout = 5000
-                    instanceFollowRedirects = true
+                    instanceFollowRedirects = false
                     useCaches = true
                 }
                 val code = conn.responseCode
-                val contentType = conn.contentType?.lowercase() ?: ""
-                if (code !in 200..299 || !contentType.startsWith("image/")) return@execute
+                val contentType = conn.contentType?.substringBefore(';')?.trim()?.lowercase() ?: ""
+                if (code !in 200..299 || contentType !in allowedArtworkMimeTypes) return@execute
                 val maxBytes = 512 * 1024
                 var total = 0
+                val header = ByteArray(12)
+                var headerLen = 0
+                var magicVerified = false
                 conn.inputStream.use { input ->
                     tmp.outputStream().use { out ->
                         val buf = ByteArray(8192)
                         while (true) {
                             val n = input.read(buf)
                             if (n <= 0) break
+                            if (headerLen < header.size) {
+                                val copy = minOf(n, header.size - headerLen)
+                                System.arraycopy(buf, 0, header, headerLen, copy)
+                                headerLen += copy
+                                if (headerLen >= 12) {
+                                    if (!hasImageMagicBytes(header, headerLen)) {
+                                        tmp.delete()
+                                        return@execute
+                                    }
+                                    magicVerified = true
+                                }
+                            }
                             total += n
                             if (total > maxBytes) {
                                 tmp.delete()
@@ -576,7 +653,7 @@ object WhytifyAudioBridge {
                         }
                     }
                 }
-                if (total > 0) {
+                if (total > 0 && (magicVerified || hasImageMagicBytes(header, headerLen))) {
                     tmp.renameTo(target)
                     pruneArtworkCache(dir)
                 } else {
@@ -593,17 +670,26 @@ object WhytifyAudioBridge {
     private fun resolveArtworkUri(context: Context?, artworkUri: String): Uri? {
         if (artworkUri.isEmpty()) return null
         val parsed = Uri.parse(artworkUri)
-        val scheme = parsed.scheme ?: return null
-        if (scheme !in listOf("https", "http", "content", "android.resource")) return null
-        if (context != null && scheme.lowercase() == "https") {
-            val cached = File(artworkCacheDir(context), artworkCacheKey(artworkUri))
-            if (cached.isFile && cached.length() > 0L) {
-                cached.setLastModified(System.currentTimeMillis())
-                return Uri.fromFile(cached)
+        val scheme = parsed.scheme?.lowercase() ?: return null
+        when (scheme) {
+            "https" -> {
+                if (!isAllowedArtworkHttps(parsed)) return null
+                if (context != null) {
+                    val cached = File(artworkCacheDir(context), artworkCacheKey(artworkUri))
+                    if (cached.isFile && cached.length() > 0L) {
+                        cached.setLastModified(System.currentTimeMillis())
+                        return Uri.fromFile(cached)
+                    }
+                    prefetchArtwork(context, artworkUri)
+                }
+                return parsed
             }
-            prefetchArtwork(context, artworkUri)
+            "http" -> {
+                return if (parsed.host == "127.0.0.1" && parsed.userInfo == null) parsed else null
+            }
+            "content", "android.resource" -> return parsed
+            else -> return null
         }
-        return parsed
     }
 
     private fun applyLoad(c: MediaController, load: PendingLoad) {
