@@ -54,6 +54,42 @@ pub fn small_url(url: &str) -> String {
     url.to_owned()
 }
 
+/// Return a density-safe smaller Google CDN rendition for fixed small thumbnails (`logical_px <= 64`)
+/// so high-DPI mobile devices stop decoding `544×544` bitmaps for `40–56 dp` rows (OPT-2).
+/// - `<= 40 dp` -> `=w128-h128-l90-rj` (sharp up to 3.2× DPR; ~18× smaller RGBA8 than 544²).
+/// - `41..=64 dp` -> `=w192-h192-l90-rj` (sharp at 3× DPR; ~8× smaller RGBA8 than 544²).
+/// - `> 64 dp`, non-Google hosts, local `owcover:`, non-sized URLs, and disallowed URLs are unchanged.
+pub fn thumb_url(url: &str, logical_px: u32) -> String {
+    let target = match logical_px {
+        0..=40 => 128,
+        41..=64 => 192,
+        _ => return url.to_owned(),
+    };
+    if !allowed_image_url(url) {
+        return url.to_owned();
+    }
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return url.to_owned();
+    };
+    let is_google_cdn = parsed.host_str().is_some_and(|h| {
+        let h = h.to_ascii_lowercase();
+        ["googleusercontent.com", "ggpht.com", "ytimg.com"]
+            .iter()
+            .any(|d| h == *d || h.ends_with(&format!(".{d}")))
+    });
+    if !is_google_cdn {
+        return url.to_owned();
+    }
+    if let Some(i) = url.rfind("=w") {
+        let tail = &url[i + 2..];
+        let looks_sized = tail.chars().next().is_some_and(|c| c.is_ascii_digit());
+        if looks_sized && !tail.contains('/') && !tail.contains('?') {
+            return format!("{}=w{target}-h{target}-l90-rj", &url[..i]);
+        }
+    }
+    url.to_owned()
+}
+
 /// Asks Google image hosts (`lh3.googleusercontent.com`, `ggpht.com`, `ytimg.com`) for a sharp
 /// high-resolution rendition (`=w800-h800-l90-rj`) for the foreground Now Playing cover.
 /// Non-sized URLs and other hosts are returned unchanged.
@@ -517,6 +553,44 @@ mod tests {
         assert_eq!(high_res_cover_url(non_google), non_google);
         let disallowed = "https://evil.example.com/a=w120-h120-l90-rj";
         assert_eq!(high_res_cover_url(disallowed), disallowed);
+    }
+
+    #[test]
+    fn opt2_thumb_url_picks_dpr_safe_sizes_and_preserves_other_providers() {
+        let g = "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj";
+        assert_eq!(
+            thumb_url(g, 40),
+            "https://lh3.googleusercontent.com/abc=w128-h128-l90-rj"
+        );
+        assert_eq!(
+            thumb_url(g, 44),
+            "https://lh3.googleusercontent.com/abc=w192-h192-l90-rj"
+        );
+        assert_eq!(
+            thumb_url(g, 56),
+            "https://lh3.googleusercontent.com/abc=w192-h192-l90-rj"
+        );
+        assert_eq!(
+            thumb_url(g, 64),
+            "https://lh3.googleusercontent.com/abc=w192-h192-l90-rj"
+        );
+        // Cards (>64 dp) and heroes remain full resolution.
+        assert_eq!(thumb_url(g, 65), g);
+        assert_eq!(thumb_url(g, 192), g);
+
+        // Non-Google providers, local covers, non-sized URLs, and disallowed URLs stay untouched.
+        for untouched in [
+            "https://discoveryprovider.audius.co/ipfs/bafy/480x480.jpg",
+            "https://i1.sndcdn.com/artworks-abc-t500x500.jpg",
+            "https://usercontent.jamendo.com?type=album&id=1",
+            "https://archive.org/services/img/gd1977",
+            "https://lh3.googleusercontent.com/no-size-param",
+            "owcover:deadbeef",
+            "https://evil.example.com/a=w544-h544-l90-rj",
+            "not a url",
+        ] {
+            assert_eq!(thumb_url(untouched, 48), untouched, "{untouched}");
+        }
     }
 
     #[test]

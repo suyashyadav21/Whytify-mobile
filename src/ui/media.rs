@@ -35,8 +35,16 @@ pub fn Cover(
     #[props(default)] class: String,
 ) -> Element {
     // Local-file covers are stored as `owcover:<hash>` and served by the loopback proxy.
+    // OPT-2: Small fixed thumbnails (`<= 64 dp`) request a DPR-safe Google CDN rendition so
+    // high-density phones do not decode `544×544` bitmaps for `40–56 dp` rows.
     let primary = src
-        .map(|u| crate::backend::api::cover_src(&u))
+        .map(|u| {
+            let resolved = crate::backend::api::cover_src(&u);
+            match size {
+                Some(px) if px <= 64 => crate::backend::thumb_url(&resolved, px),
+                _ => resolved,
+            }
+        })
         .filter(|u| !u.is_empty());
     let fallback = fallback_src
         .map(|u| crate::backend::api::cover_src(&u))

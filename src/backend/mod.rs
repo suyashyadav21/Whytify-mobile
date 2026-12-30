@@ -39,4 +39,4 @@ pub mod ytdlp;
 
 pub use api::{data_dir, init};
 pub use error::{ApiError, Coded};
-pub use palette_net::high_res_cover_url;
+pub use palette_net::{high_res_cover_url, thumb_url};
