@@ -8,7 +8,8 @@ use crate::features::tracks::actions::{collection_kind, open_artist, play_shuffl
 use crate::features::tracks::common::ErrorState;
 use crate::features::tracks::format::songs_summary;
 use crate::features::tracks::hero::{DetailHero, HeroButton};
-use crate::features::tracks::playlist_dialog::create_playlist_with;
+use crate::features::tracks::playlist_dialog::{notify_playlist_created, schedule_playlist_with};
+use crate::features::tracks::state::await_library_commit;
 use crate::features::tracks::TrackList;
 use crate::i18n::t;
 use crate::model::{CollectionDetails, CollectionKind};
@@ -36,6 +37,9 @@ pub fn with_track_covers(mut details: CollectionDetails) -> CollectionDetails {
 #[component]
 fn Loaded(details: CollectionDetails) -> Element {
     let mut saved = use_signal(|| false);
+    let mut saving = use_signal(|| false);
+    let mut pending_save = use_signal(|| None::<(u64, Option<String>, String)>);
+    let mut save_seq = use_signal(|| 0u64);
     let total: u64 = details.tracks.iter().map(|t| t.duration_ms).sum();
     let artist = (details.kind == CollectionKind::Album)
         .then(|| {
@@ -97,11 +101,34 @@ fn Loaded(details: CollectionDetails) -> Element {
                 HeroButton {
                     icon: if saved() { "check" } else { "plus" },
                     aria_label: save_aria,
-                    disabled: !has_tracks || saved(),
+                    disabled: !has_tracks || saved() || saving(),
                     onclick: move |_| {
-                        if create_playlist_with(&save_title, &save_set) {
-                            saved.set(true);
+                        if *saving.peek() || *saved.peek() {
+                            return;
                         }
+                        let Some((gen, merged_note, label)) = pending_save
+                            .peek()
+                            .clone()
+                            .or_else(|| schedule_playlist_with(&save_title, &save_set))
+                        else {
+                            return;
+                        };
+                        pending_save.set(Some((gen, merged_note.clone(), label.clone())));
+                        let seq = *save_seq.peek() + 1;
+                        save_seq.set(seq);
+                        saving.set(true);
+                        spawn(async move {
+                            let committed = await_library_commit(gen).await.is_ok();
+                            if *save_seq.peek() != seq {
+                                return;
+                            }
+                            saving.set(false);
+                            if committed {
+                                pending_save.set(None);
+                                saved.set(true);
+                                notify_playlist_created(merged_note.as_deref(), &label);
+                            }
+                        });
                     },
                     "{save_label}"
                 }

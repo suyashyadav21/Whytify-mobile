@@ -12,7 +12,9 @@ use crate::backend::provider::{route_id, ProviderId};
 use crate::features::shell::pages::{BackButton, Page};
 use crate::features::tracks::common::IllustratedEmpty;
 use crate::features::tracks::hero::{DetailHero, HeroButton};
-use crate::features::tracks::state::{library, update_library};
+use crate::features::tracks::state::{
+    await_library_commit, library, try_update_library_with_gen, update_library,
+};
 use crate::features::tracks::TrackList;
 use crate::i18n::{t, t_args, t_count};
 use crate::model::{CountOp, SmartPlaylist, SmartRule, SmartSort, SmartSource, Track};
@@ -251,8 +253,13 @@ pub fn SmartPlaylistDialog(
     let mut sort_sel = use_signal(|| String::from("none"));
     let mut err = use_signal(|| None::<&'static str>);
     let mut prev_open = use_signal(|| false);
+    let mut saving = use_signal(|| false);
+    let mut pending_commit = use_signal(|| None::<(u64, String)>);
+    let mut save_seq = use_signal(|| 0u64);
 
     if open && !*prev_open.peek() {
+        saving.set(false);
+        pending_commit.set(None);
         if let Some(sp) = &initial {
             name.set(sp.name.to_string());
             match_all.set(sp.match_all);
@@ -282,6 +289,11 @@ pub fn SmartPlaylistDialog(
             sort_sel.set("none".into());
         }
         err.set(None);
+    } else if !open && *prev_open.peek() {
+        let next = *save_seq.peek() + 1;
+        save_seq.set(next);
+        saving.set(false);
+        pending_commit.set(None);
     }
     prev_open.set(open);
 
@@ -289,77 +301,118 @@ pub fn SmartPlaylistDialog(
     let created_ms_orig = initial.as_ref().map(|s| s.created_ms);
     let fx_orig = initial.as_ref().and_then(|s| s.fx_preset.clone());
 
-    let save = move |_| {
-        let lim_raw = limit_text().trim().to_owned();
-        let limit = if lim_raw.is_empty() {
-            None
-        } else {
-            match lim_raw.parse::<u32>() {
-                Ok(n) => Some(n),
-                Err(_) => {
-                    err.set(Some("smart.err.limit_zero"));
-                    return;
-                }
-            }
-        };
-        let r = rules();
-        let nm = name();
-        if let Err(e) = validate_smart_playlist(&nm, &r, limit) {
-            err.set(Some(e));
+    let dismiss = Callback::new(move |()| {
+        if *saving.peek() {
             return;
         }
-        let sort = match sort_sel().as_str() {
-            "title" => Some(SmartSort::Title),
-            "artist" => Some(SmartSort::Artist),
-            "plays" => Some(SmartSort::PlaysDesc),
-            "recent" => Some(SmartSort::LastPlayedDesc),
-            "dur_asc" => Some(SmartSort::DurationAsc),
-            "dur_desc" => Some(SmartSort::DurationDesc),
-            _ => None,
-        };
-        let ts = now_ms();
-        let id = edit_id.clone().unwrap_or_else(new_id);
-        let sp = SmartPlaylist {
-            id: id.clone(),
-            name: nm.trim().into(),
-            rules: r,
-            match_all: match_all(),
-            sort,
-            limit,
-            created_ms: created_ms_orig.unwrap_or(ts),
-            updated_ms: ts,
-            fx_preset: fx_orig.clone(),
-        };
-        let is_edit = edit_id.is_some();
-        update_library(move |l| {
-            if is_edit {
-                l.update_smart_playlist(sp.clone())
+        let next = *save_seq.peek() + 1;
+        save_seq.set(next);
+        pending_commit.set(None);
+        on_close.call(());
+    });
+
+    let save = move |_| {
+        if *saving.peek() {
+            return;
+        }
+        let (gen, saved_id) = if let Some(pending) = pending_commit.peek().clone() {
+            pending
+        } else {
+            let lim_raw = limit_text().trim().to_owned();
+            let limit = if lim_raw.is_empty() {
+                None
             } else {
-                l.create_smart_playlist(sp.clone())
+                match lim_raw.parse::<u32>() {
+                    Ok(n) => Some(n),
+                    Err(_) => {
+                        err.set(Some("smart.err.limit_zero"));
+                        return;
+                    }
+                }
+            };
+            let r = rules();
+            let nm = name();
+            if let Err(e) = validate_smart_playlist(&nm, &r, limit) {
+                err.set(Some(e));
+                return;
+            }
+            let sort = match sort_sel().as_str() {
+                "title" => Some(SmartSort::Title),
+                "artist" => Some(SmartSort::Artist),
+                "plays" => Some(SmartSort::PlaysDesc),
+                "recent" => Some(SmartSort::LastPlayedDesc),
+                "dur_asc" => Some(SmartSort::DurationAsc),
+                "dur_desc" => Some(SmartSort::DurationDesc),
+                _ => None,
+            };
+            let ts = now_ms();
+            let id = edit_id.clone().unwrap_or_else(new_id);
+            let sp = SmartPlaylist {
+                id: id.clone(),
+                name: nm.trim().into(),
+                rules: r,
+                match_all: match_all(),
+                sort,
+                limit,
+                created_ms: created_ms_orig.unwrap_or(ts),
+                updated_ms: ts,
+                fx_preset: fx_orig.clone(),
+            };
+            let is_edit = edit_id.is_some();
+            let Some(gen) = try_update_library_with_gen(move |l| {
+                if is_edit {
+                    l.update_smart_playlist(sp.clone())
+                } else {
+                    l.create_smart_playlist(sp.clone())
+                }
+            }) else {
+                return;
+            };
+            (gen, id.to_string())
+        };
+        pending_commit.set(Some((gen, saved_id.clone())));
+        let seq = *save_seq.peek() + 1;
+        save_seq.set(seq);
+        saving.set(true);
+        spawn(async move {
+            let committed = await_library_commit(gen).await.is_ok();
+            if *save_seq.peek() != seq {
+                return;
+            }
+            saving.set(false);
+            if committed {
+                pending_commit.set(None);
+                on_saved.call(saved_id);
+                on_close.call(());
             }
         });
-        on_saved.call(id.to_string());
-        on_close.call(());
     };
 
     rsx! {
         Dialog {
             open,
-            on_close,
+            dismissable: !saving(),
+            on_close: dismiss,
             title: if initial.is_some() { t("smart.edit") } else { t("smart.new") },
             description: Some(t("smart.scope_note")),
             size: DialogSize::Md,
             class: "ow-smart-dialog",
             footer: Some(rsx! {
-                Button { variant: ButtonVariant::Ghost, class: "ow-smart-footer-btn", onclick: move |_| on_close.call(()), {t("common.cancel")} }
-                Button { variant: ButtonVariant::Primary, class: "ow-smart-footer-btn", icon: "check", onclick: save, {t("common.save")} }
+                Button { variant: ButtonVariant::Ghost, class: "ow-smart-footer-btn", disabled: saving(), onclick: move |_| dismiss.call(()), {t("common.cancel")} }
+                Button { variant: ButtonVariant::Primary, class: "ow-smart-footer-btn", icon: "check", disabled: saving(), loading: saving(), onclick: save, {t("common.save")} }
             }),
             div { class: "flex flex-col gap-3",
                 TextInput {
                     label: t("smart.name_label"),
                     value: name(),
                     placeholder: t("smart.name_placeholder"),
-                    oninput: move |v| { name.set(v); err.set(None); },
+                    oninput: move |v| {
+                        name.set(v);
+                        err.set(None);
+                        if pending_commit.peek().is_some() {
+                            pending_commit.set(None);
+                        }
+                    },
                 }
                 div { class: "ow-smart-match-wrap flex flex-col gap-1.5",
                     span { class: "text-sm font-semibold text-fg", {t("smart.match")} }

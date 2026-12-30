@@ -171,4 +171,61 @@ mod tests {
         assert_eq!(classify_commit_ack(5, 8, false), PersistAck::Committed(8));
         assert_eq!(classify_commit_ack(5, 5, true), PersistAck::Failed);
     }
+
+    #[test]
+    fn d06_durable_commit_failure_retry_no_duplicate_and_concurrent_order() {
+        let dir = std::env::temp_dir().join(format!("ow-d06-p81-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let path = dir.join("library.json");
+        let store = store::Store::<Library>::open(&dir);
+
+        // 1. Successful durable save + reopen verification (smart playlist & queue save shape).
+        let (after1, gen1) = store
+            .update_with_gen(|lib| lib.create_playlist("p1", "Saved Queue", 100))
+            .expect("schedule p1");
+        assert_eq!(after1.playlists.len(), 1);
+        assert!(store.wait_for_commit(gen1).expect("commit p1") >= gen1);
+        let reopened = store::Store::<Library>::open(&dir);
+        assert_eq!(reopened.get().playlists.len(), 1);
+        assert_eq!(reopened.get().playlists[0].name, "Saved Queue");
+
+        // 2. Concurrent mutation ordering preserves both mutations and monotonic generations.
+        let (_, gen2) = store
+            .update_with_gen(|lib| lib.create_playlist("p2", "Second", 200))
+            .expect("schedule p2");
+        let (_, gen3) = store
+            .update_with_gen(|lib| lib.create_playlist("p3", "Third", 300))
+            .expect("schedule p3");
+        assert!(gen3 > gen2 && gen2 > gen1);
+        assert!(store.wait_for_commit(gen3).expect("commit p3") >= gen3);
+        let reopened2 = store::Store::<Library>::open(&dir);
+        assert_eq!(reopened2.get().playlists.len(), 3);
+
+        // 3. Inject write failure by replacing target file with a directory, then recover cleanly.
+        let _ = std::fs::remove_file(&path);
+        std::fs::create_dir_all(&path).expect("dir blocker");
+        let (_, gen_fail) = store
+            .update_with_gen(|lib| lib.create_playlist("p4", "Retry Me", 400))
+            .expect("accepted in memory");
+        assert!(
+            store.wait_for_commit(gen_fail).is_err(),
+            "blocked target must fail commit instead of claiming durable save"
+        );
+        // Retry commits the ALREADY-ACCEPTED generation (never creates a duplicate playlist).
+        std::fs::remove_dir_all(&path).expect("unblock target");
+        let committed = store
+            .wait_for_commit(gen_fail)
+            .expect("retry commits accepted gen");
+        assert!(committed >= gen_fail);
+        let reopened3 = store::Store::<Library>::open(&dir);
+        let retry_hits = reopened3
+            .get()
+            .playlists
+            .iter()
+            .filter(|p| p.id == "p4")
+            .count();
+        assert_eq!(retry_hits, 1, "retry must not duplicate mutation");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -9,7 +9,7 @@ use crate::backend::fallback::{markers_compatible, normalize_text};
 use crate::backend::provider::{route_id, ProviderId};
 use crate::features::shell::pages::Page;
 use crate::features::tracks::common::IllustratedEmpty;
-use crate::features::tracks::state::{library, try_update_library};
+use crate::features::tracks::state::{await_library_commit, library, try_update_library_with_gen};
 use crate::i18n::{t, t_args};
 use crate::model::{Id, Playlist, Track, TrackStat};
 use crate::store::library::{now_ms, HistoryEntry, Library};
@@ -479,6 +479,10 @@ pub fn DuplicatesPage() -> Element {
     let groups = find_duplicates(&lib);
     let mut chosen: Signal<HashMap<String, usize>> = use_signal(HashMap::new);
     let mut undo_state: Signal<Option<(Library, Library)>> = use_signal(|| None);
+    let mut busy = use_signal(|| false);
+    let mut pending_undo: Signal<Option<u64>> = use_signal(|| None);
+    let mut pending_merge: Signal<Option<(u64, Library, Library)>> = use_signal(|| None);
+    let mut op_seq = use_signal(|| 0u64);
 
     rsx! {
         Page { title: t("dup.title"), back: true,
@@ -488,17 +492,44 @@ pub fn DuplicatesPage() -> Element {
                     Button {
                         variant: ButtonVariant::Secondary,
                         icon: "refresh-cw",
+                        disabled: busy(),
+                        loading: busy(),
                         onclick: move |_| {
-                            let cur = library();
-                            let Some(restored) = try_undo_merge(&cur, &before, &after_merge) else {
-                                undo_state.set(None);
-                                toast_error("Cannot undo merge because newer library changes exist. Use pre-merge backup in Settings if needed.");
+                            if *busy.peek() {
                                 return;
-                            };
-                            if try_update_library(move |_| restored.clone()) {
-                                undo_state.set(None);
-                                toast_success(t("dup.undone"));
                             }
+                            let existing_undo = *pending_undo.peek();
+                            let gen = if let Some(g) = existing_undo {
+                                g
+                            } else {
+                                let cur = library();
+                                let Some(restored) = try_undo_merge(&cur, &before, &after_merge) else {
+                                    undo_state.set(None);
+                                    pending_undo.set(None);
+                                    toast_error("Cannot undo merge because newer library changes exist. Use pre-merge backup in Settings if needed.");
+                                    return;
+                                };
+                                let Some(g) = try_update_library_with_gen(move |_| restored.clone()) else {
+                                    return;
+                                };
+                                g
+                            };
+                            pending_undo.set(Some(gen));
+                            let seq = *op_seq.peek() + 1;
+                            op_seq.set(seq);
+                            busy.set(true);
+                            spawn(async move {
+                                let committed = await_library_commit(gen).await.is_ok();
+                                if *op_seq.peek() != seq {
+                                    return;
+                                }
+                                busy.set(false);
+                                if committed {
+                                    pending_undo.set(None);
+                                    undo_state.set(None);
+                                    toast_success(t("dup.undone"));
+                                }
+                            });
                         },
                         {t("dup.undo")}
                     }
@@ -571,21 +602,75 @@ pub fn DuplicatesPage() -> Element {
                                             Button {
                                                 variant: ButtonVariant::Primary,
                                                 icon: "check",
+                                                disabled: busy(),
+                                                loading: busy(),
                                                 onclick: move |_| {
-                                                    if let Some(idx) = selected {
-                                                        let snapshot = library();
-                                                        let dir = crate::backend::data_dir();
-                                                        if write_pre_merge_backup(&dir, &snapshot, now_ms()).is_err() {
+                                                    if *busy.peek() {
+                                                        return;
+                                                    }
+                                                    if let Some((gen, snap, expected)) = pending_merge.peek().clone() {
+                                                        let seq = *op_seq.peek() + 1;
+                                                        op_seq.set(seq);
+                                                        busy.set(true);
+                                                        spawn(async move {
+                                                            let committed = await_library_commit(gen).await.is_ok();
+                                                            if *op_seq.peek() != seq {
+                                                                return;
+                                                            }
+                                                            busy.set(false);
+                                                            if committed {
+                                                                pending_merge.set(None);
+                                                                pending_undo.set(None);
+                                                                undo_state.set(Some((snap, expected)));
+                                                                toast_success(t("dup.merged_notice"));
+                                                            }
+                                                        });
+                                                        return;
+                                                    }
+                                                    let Some(idx) = selected else {
+                                                        return;
+                                                    };
+                                                    let snapshot = library();
+                                                    let dir = crate::backend::data_dir();
+                                                    let g2 = g_merge.clone();
+                                                    let seq = *op_seq.peek() + 1;
+                                                    op_seq.set(seq);
+                                                    busy.set(true);
+                                                    spawn(async move {
+                                                        let backup_snap = snapshot.clone();
+                                                        let ts = now_ms();
+                                                        let backup_res = tokio::task::spawn_blocking(move || {
+                                                            write_pre_merge_backup(&dir, &backup_snap, ts)
+                                                        })
+                                                        .await;
+                                                        if *op_seq.peek() != seq {
+                                                            return;
+                                                        }
+                                                        if !matches!(backup_res, Ok(Ok(()))) {
+                                                            busy.set(false);
                                                             toast_error(t("error.store.write"));
                                                             return;
                                                         }
-                                                        let g2 = g_merge.clone();
                                                         let expected_after = apply_merge(&snapshot, &g2, idx);
-                                                        if try_update_library(move |l| apply_merge(l, &g2, idx)) {
-                                                            undo_state.set(Some(((*snapshot).clone(), expected_after)));
+                                                        let g_apply = g2.clone();
+                                                        let Some(gen) = try_update_library_with_gen(move |l| apply_merge(l, &g_apply, idx)) else {
+                                                            busy.set(false);
+                                                            return;
+                                                        };
+                                                        let snap_owned = (*snapshot).clone();
+                                                        pending_merge.set(Some((gen, snap_owned.clone(), expected_after.clone())));
+                                                        let committed = await_library_commit(gen).await.is_ok();
+                                                        if *op_seq.peek() != seq {
+                                                            return;
+                                                        }
+                                                        busy.set(false);
+                                                        if committed {
+                                                            pending_merge.set(None);
+                                                            pending_undo.set(None);
+                                                            undo_state.set(Some((snap_owned, expected_after)));
                                                             toast_success(t("dup.merged_notice"));
                                                         }
-                                                    }
+                                                    });
                                                 },
                                                 {t("dup.merge")}
                                             }

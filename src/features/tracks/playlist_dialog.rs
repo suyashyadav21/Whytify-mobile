@@ -2,9 +2,7 @@
 
 use dioxus::prelude::*;
 
-use super::state::{
-    await_library_commit, library, try_update_library, try_update_library_with_gen,
-};
+use super::state::{await_library_commit, library, try_update_library_with_gen};
 use crate::i18n::{t, t_args};
 use crate::model::Track;
 use crate::store::library::{new_id, now_ms};
@@ -12,22 +10,32 @@ use crate::ui::{
     toast, toast_success, Button, ButtonSize, ButtonVariant, Dialog, DialogSize, Icon, TextInput,
 };
 
-/// Create a playlist with `name` holding `tracks` (only reports accepted/scheduled save).
-pub fn create_playlist_with(name: &str, tracks: &[Track]) -> bool {
+/// Schedule creating a playlist with `name` holding `tracks` and return `(gen, merged_note, name)`.
+/// Callers must await [`await_library_commit`] before emitting durable-success feedback (D06).
+pub fn schedule_playlist_with(
+    name: &str,
+    tracks: &[Track],
+) -> Option<(u64, Option<String>, String)> {
     let id = new_id();
-    let merged_note = library().merged_target_title(tracks);
-    if !try_update_library(|lib| {
-        lib.create_playlist(&id, name, now_ms())
-            .add_to_playlist(&id, tracks, now_ms())
-    }) {
-        return false;
+    let trimmed = name.trim().to_owned();
+    if trimmed.is_empty() {
+        return None;
     }
+    let merged_note = library().merged_target_title(tracks);
+    let gen = try_update_library_with_gen(|lib| {
+        lib.create_playlist(&id, &trimmed, now_ms())
+            .add_to_playlist(&id, tracks, now_ms())
+    })?;
+    Some((gen, merged_note, trimmed))
+}
+
+/// Emit the localized confirmation toast after a playlist creation generation commits durably.
+pub fn notify_playlist_created(merged_note: Option<&str>, name: &str) {
     if let Some(title) = merged_note {
-        toast(t_args("dup.merged_notice_target", &[("title", &title)]));
+        toast(t_args("dup.merged_notice_target", &[("title", title)]));
     } else {
         toast_success(t_args("playlist.added", &[("name", name.trim())]));
     }
-    true
 }
 
 /// Open when `tracks` is `Some`; closes through `on_close` only after durable disk commit (D06)

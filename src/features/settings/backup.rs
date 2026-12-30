@@ -12,7 +12,9 @@ use super::rows::{Card, Row};
 use crate::features::library::duplicates::{
     list_pre_merge_backups, load_pre_merge_backup, PreMergeBackup,
 };
-use crate::features::tracks::state::{notify_library_changed, try_update_library};
+use crate::features::tracks::state::{
+    await_library_commit, notify_library_changed, try_update_library_with_gen,
+};
 use crate::i18n::{t, t_args};
 use crate::player::controller as ctl;
 use crate::store::backup::{self, BackupData, BackupError, ImportMode};
@@ -461,6 +463,9 @@ pub fn BackupCard() -> Element {
     let mut import_mode = use_signal(ImportMode::default);
     let mut confirm_replace = use_signal(|| false);
     let mut busy = use_signal(|| false);
+    let mut pm_busy = use_signal(|| false);
+    let mut pending_pm: Signal<Option<(u64, String)>> = use_signal(|| None);
+    let mut pm_seq = use_signal(|| 0u64);
     let pre_merge = list_pre_merge_backups(&crate::backend::data_dir());
 
     let mode_items = vec![
@@ -665,30 +670,107 @@ pub fn BackupCard() -> Element {
             rsx! {
                 Dialog {
                     open: target.is_some(),
-                    on_close: move |()| confirm_pm.set(None),
+                    dismissable: !pm_busy(),
+                    on_close: move |()| {
+                        if *pm_busy.peek() {
+                            return;
+                        }
+                        let next = *pm_seq.peek() + 1;
+                        pm_seq.set(next);
+                        pending_pm.set(None);
+                        confirm_pm.set(None);
+                    },
                     title: t_args("backup.pre_merge.confirm", &[("date", &date)]),
                     description: Some(t("backup.pre_merge.confirm_body")),
                     size: DialogSize::Sm,
                     footer: Some(rsx! {
-                        Button { variant: ButtonVariant::Ghost, onclick: move |_| confirm_pm.set(None), {t("common.cancel")} }
+                        Button {
+                            variant: ButtonVariant::Ghost,
+                            disabled: pm_busy(),
+                            onclick: move |_| {
+                                if *pm_busy.peek() {
+                                    return;
+                                }
+                                let next = *pm_seq.peek() + 1;
+                                pm_seq.set(next);
+                                pending_pm.set(None);
+                                confirm_pm.set(None);
+                            },
+                            {t("common.cancel")}
+                        }
                         Button {
                             variant: ButtonVariant::Primary,
                             icon: "history",
+                            disabled: pm_busy(),
+                            loading: pm_busy(),
                             onclick: move |_| {
-                                if let Some(b) = confirm_pm.take() {
-                                    match load_pre_merge_backup(&b.path) {
-                                        Ok(restored) => {
-                                            let queue = store::library().get().last_queue.clone();
-                                            if try_update_library(|_| Library {
-                                                last_queue: queue.clone(),
-                                                ..restored.clone()
-                                            }) {
-                                                toast_success(t_args("backup.pre_merge.restored", &[("date", &date_confirm)]));
-                                            }
-                                        }
-                                        Err(e) => toast_error(e),
-                                    }
+                                if *pm_busy.peek() {
+                                    return;
                                 }
+                                if let Some((gen, restored_date)) = pending_pm.peek().clone() {
+                                    let seq = *pm_seq.peek() + 1;
+                                    pm_seq.set(seq);
+                                    pm_busy.set(true);
+                                    spawn(async move {
+                                        let committed = await_library_commit(gen).await.is_ok();
+                                        if *pm_seq.peek() != seq {
+                                            return;
+                                        }
+                                        pm_busy.set(false);
+                                        if committed {
+                                            pending_pm.set(None);
+                                            confirm_pm.set(None);
+                                            toast_success(t_args("backup.pre_merge.restored", &[("date", &restored_date)]));
+                                        }
+                                    });
+                                    return;
+                                }
+                                let Some(b) = confirm_pm.peek().clone() else {
+                                    return;
+                                };
+                                let restored_date = date_confirm.clone();
+                                let seq = *pm_seq.peek() + 1;
+                                pm_seq.set(seq);
+                                pm_busy.set(true);
+                                spawn(async move {
+                                    let path = b.path.clone();
+                                    let loaded = tokio::task::spawn_blocking(move || load_pre_merge_backup(&path)).await;
+                                    if *pm_seq.peek() != seq {
+                                        return;
+                                    }
+                                    let restored = match loaded {
+                                        Ok(Ok(lib)) => lib,
+                                        Ok(Err(e)) => {
+                                            pm_busy.set(false);
+                                            toast_error(e);
+                                            return;
+                                        }
+                                        Err(e) => {
+                                            pm_busy.set(false);
+                                            toast_error(e.to_string());
+                                            return;
+                                        }
+                                    };
+                                    let queue = store::library().get().last_queue.clone();
+                                    let Some(gen) = try_update_library_with_gen(|_| Library {
+                                        last_queue: queue.clone(),
+                                        ..restored.clone()
+                                    }) else {
+                                        pm_busy.set(false);
+                                        return;
+                                    };
+                                    pending_pm.set(Some((gen, restored_date.clone())));
+                                    let committed = await_library_commit(gen).await.is_ok();
+                                    if *pm_seq.peek() != seq {
+                                        return;
+                                    }
+                                    pm_busy.set(false);
+                                    if committed {
+                                        pending_pm.set(None);
+                                        confirm_pm.set(None);
+                                        toast_success(t_args("backup.pre_merge.restored", &[("date", &restored_date)]));
+                                    }
+                                });
                             },
                             {t("backup.pre_merge.restore")}
                         }
