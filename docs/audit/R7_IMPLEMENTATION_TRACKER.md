@@ -17,6 +17,12 @@ Severity and confidence classifications preserve the audited baseline unless new
 
 ## Summary counts (`R7.5` investigation complete; `R7.4D` CLOSED `44/44 PASS`)
 
+> **`R7.5` Batch 2 Physically Verified (`eb0ed24`, 2026-12-30, `SM-A176B`):** See [R7_5_BATCH2_IMPLEMENTATION_AND_VERIFICATION.md](R7_5_BATCH2_IMPLEMENTATION_AND_VERIFICATION.md).
+> - Batch 1 manual acceptance recorded: **`12/12 PASS`** (`56/56` cumulative across `R7.4C`/`R7.4D`/`B1`).
+> - Implemented: `OPT-4` (`d63a540`), `OPT-5` (`4efada2`, `eq_delta`: `240→210` / `50→40` / `60→45`), `UI02` (`eb0ed24`, `Sort by`/`Limit` `129 px`, `×` pinned). Host PASS (`DOM 14/14`, `557/0/7 ignored`, Clippy, ARM64).
+> - Diag APK `20,619,174` B (`60E19510...D70`, `OVERALL: PASS`); `R7.4D` Beta untouched; `FINAL_ERR_LINES=0`, `SETTINGS_DIFF=NONE`.
+> - Findings: `PERF-02` flat/no leak across 3×120 s cycles (`105.6–116.6 MiB`); `PERF-03` reflects Exynos GPU DVFS (`208` vs `611 MHz`); `05-opt4-now-playing.png` cold-miss plain backdrop regression noted. Stop before further changes / Phase 8.
+
 > **`R7.5` Batch 1 Physically Verified (`c512792`, 2026-12-30, `SM-A176B`):** See [R7_5_BATCH1_IMPLEMENTATION_AND_VERIFICATION.md](R7_5_BATCH1_IMPLEMENTATION_AND_VERIFICATION.md).
 > - In-place install PASS (`firstInstallTime`/8 perms intact, no autoplay, `FINAL_ERR_LINES=0`, `SETTINGS_DIFF=NONE`, `R7.4D` Beta APK untouched).
 > - Unlocked Perfetto `drawVk`: **`17.23/15.41/36.28 → 12.49/11.73/20.82 ms` (`gt25: 10→1`, `-90%`)**; warm `111→62 ms`; `W1` `93.87→88.60%` / `p95 113→93 ms` / `gt25 73→53`; peak `wv_unk 85.20→62.23 MiB`; `home_ax_nodes 1488→782`.
