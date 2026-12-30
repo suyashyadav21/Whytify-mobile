@@ -10,11 +10,13 @@ Zero source changes, zero APK rebuilds, zero destructive actions, zero system se
 
 ## 1. Executive Summary and Seven Separate Verdicts
 
+> **Owner manual regression recorded (2026-12-30):** **Now Playing ambient artwork = `FAIL`** (`Mist` — EsDeeKid rendered flat dark vs Reference A `Cali Man` blurred silhouette glow; earlier `07-now-playing.png` for `CRANK` was also flat dark). Unrelated automated smoke checks remain **`PASS`**. Root cause confirmed and fixed in **`42fb598`** (`Phase8.1-RC2`, `D15D7E56...3CA`, offline-verified, physical `PENDING`). See [PHASE_8_1_RC_NOW_PLAYING_AMBIENT_REGRESSION.md](PHASE_8_1_RC_NOW_PLAYING_AMBIENT_REGRESSION.md).
+
 | Gate | Verdict | Rationale |
 |---|---|---|
 | **Ordinary RC installation** | **`PASS`** | Exact RC APK installed in place (`adb install -r`); `DEVICE_BASE_SIZE=20656150`, `firstInstallTime` & 8 perms + `ACCESS_LOCAL_NETWORK` intact, `ALLOW_BACKUP` absent, `HAS_DIAG_DUMP=False`. |
-| **Automated runtime smoke test** | **`PASS`** | Cold `534 ms`, no autoplay (`state=NONE(0)`, `custom actions=[]`), Home, `"Movie soundtracks"` unclipped, Search `Hello` + `X`, `SmartPlaylistDialog`, Now Playing, More (`Queue: 50 songs`), Storage/Backup UI, **Privacy (no false `D04` warning!)**, `0` crashes/ANRs/JNI errors, `SETTINGS_DIFF=NONE`. |
-| **Manual runtime acceptance** | **`PENDING`** | Handed off to owner (checklist A–E below); zero manual results invented. |
+| **Automated runtime smoke test** | **`PASS`** *(note: `07` ambient check superseded by owner `FAIL`)* | Cold `534 ms`, no autoplay (`state=NONE(0)`, `custom actions=[]`), Home, `"Movie soundtracks"` unclipped, Search `Hello` + `X`, `SmartPlaylistDialog`, More (`Queue: 50 songs`), Storage/Backup UI, **Privacy (no false `D04` warning!)**, `0` crashes/ANRs/JNI errors, `SETTINGS_DIFF=NONE`. |
+| **Manual runtime acceptance** | **`FAIL` (Now Playing ambient artwork) / others `PENDING`** | Owner reported `Mist` flat dark background regression; fixed in `Phase8.1-RC2` (`42fb598`). |
 | **Private tester distribution** | **`GO`** | Private dev-signed ARM64 evaluation package complete with `SHA256SUMS.txt` & honest companion docs. |
 | **Isolated verification readiness** | **READY (awaiting approval)** | 4-option comparison complete (§7); spare ARM64 device recommended. No environment provisioned. |
 | **Production signing readiness** | **NOT READY (`HOLD`)** | Offline production keystore not generated; `.poc` → `com.suyashyadav21.whytify` cutover not approved. |
@@ -45,7 +47,7 @@ Zero source changes, zero APK rebuilds, zero destructive actions, zero system se
 - Search `Hello` & `X` clear (`03`, `04`): exact text, zero duplication, `Hello?` loaded, `X` cleared & restored suggestions — **PASS**
 - `"Movie soundtracks"` tile (`02`, `04`): unclipped — **PASS**
 - `SmartPlaylistDialog` open & Back (`06`): clean layout, no mutation — **PASS**
-- Now Playing (`07`): sharp artwork, ambient glow, aligned seek — **PASS**
+- Now Playing (`07`): sharp artwork, aligned seek — **ambient artwork glow `FAIL`** (owner confirmed `Mist` flat dark; `07` `CRANK` also flat dark — fixed in `Phase8.1-RC2` `42fb598`)
 - Storage & Backup UI (`09`): `Save backup` / `Restore` visible (no export/restore triggered) — **PASS**
 - Privacy (`11-privacy-real.png`): green **`No data is sent`** + endpoint list; **no false interrupted-wipe warning banner (`D04` clean!)** — **PASS**
 - Runtime integrity: `MAIN_PID=22378` unchanged, **`FINAL_CRASH_LINES=0`**, `FINAL_ERR_LINES=2` (benign Chromium WebView `variations_seed_loader.cc` signature warning only; **0 Whytify/Rust/JNI errors**)
