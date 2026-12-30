@@ -49,29 +49,34 @@ This runs CSS freshness, `cargo fmt`, `cargo clippy`, `cargo test`, `node --test
    Get-FileHash .\Whytify-0.3.0-windows-x64-portable.zip -Algorithm SHA256
    ```
 
-## 5. Android Production Cutover & Offline Signing Plan (Phase 8)
+## 5. Android Production Cutover & Offline Signing Plan (Phase 8 / 8.2)
 
-> **Status: NOT executed.** The development PoC remains `com.suyashyadav21.whytify.poc` (`Whytify PoC`) signed with a local development keystore. Do not generate production keys, store passwords, or cut over the package ID until separately approved.
+> **Status: NOT executed.** The development PoC remains `com.suyashyadav21.whytify.poc` (`Whytify PoC`, `versionName="0.3.0"`, `versionCode="1"`) signed with a local development keystore (`2edeaecb...feb6a`). Production target is `com.suyashyadav21.whytify` (`1.0.0`, `versionCode 1`, alongside `.poc`). Do **not** generate production keys, ask for passwords, commit secrets, or cut over the package ID until separately approved.
 
 ### 5.1 Pre-cutover checklist
 
-1. Refresh `cargo-deny` advisory database online (`cargo deny check advisories bans licenses sources`) — local offline DB in Phase 8 was dated `2026-12-11`.
-2. Close remaining mandatory physical checks in `docs/audit/PHASE_8_ISOLATED_VERIFICATION_PLAN.md` (Phase 8 diagnostic smoke on `SM-A176B`, ordinary Beta smoke, API 26–36 compatibility checks, isolated destructive/SAF/BT checks).
+1. Refresh `cargo-deny` advisory database online (`cargo deny check advisories bans licenses sources`). Note: Phase 8.1 resolved all 3 `RUSTSEC` CVEs (`zbus 5.19.2`, `zvariant 5.15.2`); remaining Linux-only yanked `field-offset 0.3.6` is absent from Android ARM64.
+2. Close remaining mandatory physical checks in `docs/audit/PHASE_8_ISOLATED_VERIFICATION_PLAN.md`:
+   - Next ordinary build smoke (after Phase 8.2 UI corrections `P8.2-UI01`/`UI02` are built and approved).
+   - Isolated destructive `D01`–`D08` tests on a spare ARM64 device or dedicated Work Profile (zero personal data).
+   - API 26–36 runtime compatibility checks & 16 KB page-size runtime verification.
+   - Connected Bluetooth A2DP `P05` check if silence recurs.
 3. Review and finalize `docs/PRIVACY_NOTICE_DRAFT.md` against `docs/PRIVACY.md` and actual shipped features.
-4. Confirm version code (`versionCode` integer monotonically incremented per release) and semantic `versionName`.
-5. Confirm `lifecycle-diagnostics` feature is **NOT** enabled for public release APKs/AABs.
+4. Confirm version code (`versionCode` integer monotonically incremented per release) and semantic `versionName` (`1.0.0` at public production cutover).
+5. Confirm `lifecycle-diagnostics` feature is **NOT** enabled for public release APKs/AABs (`0/15` forbidden diagnostic markers).
 
 ### 5.2 Offline production keystore generation (owner-only, outside repository)
 
-Perform offline on a trusted machine owned by the repository maintainer. **Never** commit keystores, passwords, or `key.properties` into Git.
+Perform offline on a trusted machine owned by the repository maintainer. **Never** commit keystores, passwords, or `key.properties` into Git. Never share keystore passwords in chat or CI logs.
 
 - Generate a dedicated release upload keystore (RSA 4096 or EC P-256, PKCS12 format) into a secure directory outside `C:\Projects\Whytify-mobile`.
-- Record encrypted offline backups of both the `.jks`/`.p12` file and credentials in a password manager / cold backup.
-- Record only the **public SHA-256 signing certificate fingerprint** in release notes.
+- Enter passwords privately on the local machine (interactive prompt or local encrypted vault).
+- Store encrypted offline backups of both the keystore file and credentials in separate safe locations.
+- Record only the **public SHA-256 signing certificate fingerprint** in release notes and verify it with `apksigner verify --print-certs` on every release artifact.
 
 ### 5.3 Package ID cutover (`com.suyashyadav21.whytify.poc` → `com.suyashyadav21.whytify`)
 
-Changing `applicationId` creates a **separate Android app** — Android will not upgrade in place from `com.suyashyadav21.whytify.poc`. Users migrating from PoC/Beta must export a backup JSON from the PoC app and import it into the production app. See the full exact file-and-line checklist in [PHASE_8_1_FINAL_CORRECTIVE_HARDENING.md](audit/PHASE_8_1_FINAL_CORRECTIVE_HARDENING.md) §8.
+Changing `applicationId` creates a **separate Android app** alongside `.poc` — Android will not upgrade in place from `com.suyashyadav21.whytify.poc`. Users migrating from PoC/Beta must perform a **user-controlled backup export** from `.poc`, install the production app (`com.suyashyadav21.whytify`), import/restore the backup JSON, and confirm playlists, likes, history, and preferences before removing `.poc`. See the full exact file-and-line checklist in [PHASE_8_1_FINAL_CORRECTIVE_HARDENING.md](audit/PHASE_8_1_FINAL_CORRECTIVE_HARDENING.md) §8.
 
 Files requiring coordinated updates at cutover:
 - `Dioxus.toml` (`[application.android]` / `package_name` / display name `Whytify`).

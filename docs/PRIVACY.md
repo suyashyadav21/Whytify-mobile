@@ -15,20 +15,20 @@ whole audio files into private storage, or change the original audio files.
 ## Platform availability
 
 The destination inventory below includes inherited desktop functionality; listing a
-service does not mean its feature is available in Android. Android has the R3 mobile
-shell/settings and the R4 local-library implementation; R4 physical storage and local
-format acceptance is pending. Online playback and recovery remain separate R5 work.
-Desktop-only yt-dlp, Windows media overlays and desktop file watchers are not Android
-implementations. Android scrobbling credential storage is unavailable: reads return no
-credential and writes fail explicitly. No Android keystore integration is claimed.
-Spotify's inherited `spotify-auth.json` behavior is separate from scrobbling keyring
-storage; no mobile sign-in feature is enabled by R2.1.
+service does not mean its feature is available in Android. Android uses the mobile shell,
+local library (MediaStore + SAF), online playback via native Media3/ExoPlayer, recovery,
+and in-app backup export/restore (`android:allowBackup="false"`, `fullBackupContent`, and
+`dataExtractionRules` disable OS cloud backup and device-to-device transfer).
+Desktop-only `yt-dlp`, Windows media overlays, Discord Rich Presence, and desktop file
+watchers are not Android implementations. Android scrobbling credential storage is
+unavailable: reads return no credential and writes fail explicitly. No Android keystore
+integration is claimed. Spotify's inherited `spotify-auth.json` behavior is separate from
+scrobbling keyring storage; no mobile sign-in feature is enabled.
 
-R4 adds no network destinations or telemetry. Local scanning, tags, artwork and
-search are on-device operations. Native DOM updates execute only a
-packaged dispatcher with JSON data and keep the existing CSP. The WebView2 flag and
-hidden-audio policy described below apply to desktop; Android playback uses native
-Media3 and Android URI permissions. Manual tests, release benchmarking and supported
+Local scanning, tags, artwork and search are on-device operations. Native DOM updates
+execute only a packaged dispatcher with JSON data and keep the existing CSP. The WebView2
+flag and hidden-audio policy described below apply to desktop; Android playback uses
+native Media3 and Android URI permissions. Manual tests, release benchmarking and supported
 Android API runtime coverage are tracked in `PROJECT_STATUS.md`.
 
 ## What Whytify connects to
