@@ -17,11 +17,10 @@ Severity and confidence classifications preserve the audited baseline unless new
 
 ## Summary counts (`R7.5` investigation complete; `R7.4D` CLOSED `44/44 PASS`)
 
-> **`R7.5` Batch 1 Built & Offline-Verified (`c512792`, 2026-12-30) — Physical Verification PENDING:** See [R7_5_BATCH1_IMPLEMENTATION_AND_VERIFICATION.md](R7_5_BATCH1_IMPLEMENTATION_AND_VERIFICATION.md).
-> - Implemented: `OPT-1` (`9acb5de`), `OPT-2` (`be21452`), `OPT-3` (`b993abd`), `R7.5-UI01` (`c3db207`), Clippy cfg-gates (`c512792`). `OPT-4` & `OPT-5` deferred.
-> - Host PASS (`css`, DOM `12/12`, native-host `314`, `cargo test 556/0/7 ignored` + `opt1_ 2/2`, Clippy `-D warnings`, ARM64 checks).
-> - Diagnostic APK: `target/r7-evidence/r7-5-batch1-apk/app-release-dev-signed.apk` (`20,615,078` B, SHA-256 `CF9FD545B4413EB035643F7563A8531E37E030BEAD40F58B97F6BC7E01835AEA`, `OVERALL: PASS`). `R7.4D` APKs preserved unchanged.
-> - Physical verification pending (`adb devices -l` empty).
+> **`R7.5` Batch 1 Physically Verified (`c512792`, 2026-12-30, `SM-A176B`):** See [R7_5_BATCH1_IMPLEMENTATION_AND_VERIFICATION.md](R7_5_BATCH1_IMPLEMENTATION_AND_VERIFICATION.md).
+> - In-place install PASS (`firstInstallTime`/8 perms intact, no autoplay, `FINAL_ERR_LINES=0`, `SETTINGS_DIFF=NONE`, `R7.4D` Beta APK untouched).
+> - Unlocked Perfetto `drawVk`: **`17.23/15.41/36.28 → 12.49/11.73/20.82 ms` (`gt25: 10→1`, `-90%`)**; warm `111→62 ms`; `W1` `93.87→88.60%` / `p95 113→93 ms` / `gt25 73→53`; peak `wv_unk 85.20→62.23 MiB`; `home_ax_nodes 1488→782`.
+> - Caveats: `RAPID_30` `gpu_gt25 9→19`, `wv_settled_60s 97.29→109.90 MiB`, `cycle2_30s 142.80 MiB`, 2 `SmartPlaylistDialog` polish defects (`Sort by`/`Limit` height, multi-rule `×` wrapping), user checks pending on dialog-keyboard/Edit/rapid track switch. Batch 2 deferred pending approval.
 
 > **`R7.5` Performance & Memory Investigation (`b293f2a`, 2026-12-30, no source edits):** See [R7_5_PERFORMANCE_BASELINE_AND_OPTIMIZATION_PLAN.md](R7_5_PERFORMANCE_BASELINE_AND_OPTIMIZATION_PLAN.md).
 > - Controlled `R7.4D` baseline (`SM-A176B`, `wv_pid=14996` `/u0a100i`, `SETTINGS_DIFF=NONE`, `0` errors): cold `415 ms`, warm `111 ms`, `W1` `93.87%` jank / `p50=34 ms` / `gpu_p50=14 ms` / `gt25=73`, **`wv_settled_60s=97.29 MiB`** (`<100 MiB`, no leak), `main_settled_60s=215.92 MiB`.
