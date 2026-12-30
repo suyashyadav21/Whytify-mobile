@@ -8,6 +8,8 @@ APK: `dist/private-beta/Phase8.1-RC3/Whytify-Mobile-Phase8.1-RC3.apk` (`20,668,4
 Device: Samsung `SM-A176B`, serial `RZCYA1KNJTE`, Android `17` / API `37`, `1080x2340`, override `480 dpi` (`360 dp` logical width)
 Evidence directory: `target/r7-evidence/phase8-1-rc3-physical/` (gitignored)
 
+> **Follow-up (`9e7548a`, 2026-12-31):** All three defects (`RC3-BACK-01`, `V06` wrap, `V14` trailing fade) are fixed and offline-verified in **Phase 8.1 RC4** (`CBD4DD623B35C3989A0A4FE3A54B68C78FE1DA208A72863850AAD4229A49F17A`). Physical verification of RC4 remains `PENDING`; private tester readiness remains `HOLD`. See [PHASE_8_1_RC4_FINAL_CORRECTIVE_BATCH.md](PHASE_8_1_RC4_FINAL_CORRECTIVE_BATCH.md).
+
 Zero source edits, zero APK rebuilds, zero RC4 build, zero production signing, zero package migration, zero destructive tests, zero pushes/tags/publication, zero system setting modifications.
 
 ---
