@@ -17,6 +17,8 @@ Severity and confidence classifications preserve the audited baseline unless new
 
 ## Summary counts (`R7.5` investigation complete; `R7.4D` CLOSED `44/44 PASS`)
 
+> **Phase 8 Physical Verification & Security Closure (`f91b332`, 2026-12-30):** See [PHASE_8_PHYSICAL_VERIFICATION_AND_CLOSURE.md](PHASE_8_PHYSICAL_VERIFICATION_AND_CLOSURE.md). `SM-A176B` in-place install **PARTIAL PASS** (`ALLOW_BACKUP` removed, `263 ms` cold, no autoplay, `0` errors; unlocked interactive checks pending). Fresh `cargo-deny` (`2026-12-30`) found 3 Linux-only `zbus`/`zvariant` advisories (absent from Android ARM64). `D06` corrected: 5 secondary callers (`smart.rs`, `save_dialog.rs`, `duplicates.rs`, `backup.rs`, `playlist_dialog.rs:19`) do not await durable commit. Public release: **`HOLD`**.
+
 > **Phase 8 Security, Privacy & Compatibility Hardening (`1cbdcd8`, 2026-12-30):** See [PHASE_8_SECURITY_PRIVACY_COMPATIBILITY.md](PHASE_8_SECURITY_PRIVACY_COMPATIBILITY.md) & [PHASE_8_FINDINGS_MATRIX.md](PHASE_8_FINDINGS_MATRIX.md).
 > - Fixed & host-verified: **`L02`** (`b95c9c9`, backup/extraction exclusion), **`L03`** (`77394e7`, strict artwork host allowlist + no redirects + MIME/magic bytes), **`L04`** (`77394e7`, least-privilege `MediaSession.Callback`), **`D08`** (`77394e7`, `SafPickerActivity` `permissionPending`), **`P8.11`** (`77394e7`, JNI bounds), **`P8.4`** (`9a5034b`, `RustWebView.kt` hardening), **`P8.12`** (`1cbdcd8`, `THIRD_PARTY_NOTICES.md`).
 > - Host PASS (`558/0/7 ignored`, `DOM 14/14`, `verify-native-host 314`, Clippy, ARM64 ordinary & diag, `cargo deny --offline` with `2026-12-11` DB staleness caveat).
