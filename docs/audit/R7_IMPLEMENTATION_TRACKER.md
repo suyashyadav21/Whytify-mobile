@@ -17,6 +17,12 @@ Severity and confidence classifications preserve the audited baseline unless new
 
 ## Summary counts (`R7.5` investigation complete; `R7.4D` CLOSED `44/44 PASS`)
 
+> **`R7.6` Reliability & Data Protection Complete (`75cb937`, 2026-12-30, zero source changes/rebuilds):** See [R7_6_RELIABILITY_AND_DATA_PROTECTION.md](R7_6_RELIABILITY_AND_DATA_PROTECTION.md).
+> - R7.5 Final manual acceptance recorded: **`10/10 PASS`** (`74/74` cumulative across `R7.4C`–`R7.5 Final`; `UI03` closed).
+> - Synthetic host verification: **`141/141 PASS`** (`109` store/backup/wipe/D01–D08, `24` loader/runtime, `8` `dioxus-desktop edits`).
+> - Non-destructive `SM-A176B` smoke PASS (`COLD 385 ms`, no autoplay, `eq=70/70`, `tao=566/566 q=0`, `FINAL_ERR_LINES=0`, only auto-brightness drifted `94→63`).
+> - Zero critical data-loss defects; `recover_pending_wipe` startup caller gap & secondary `D06` scheduled-ack distinction documented. **`CONDITIONAL GO` for Phase 8** (isolated destructive/SAF, connected BT, ordinary Beta, and quantitative perf targets remain open).
+
 > **`R7.5` Final Corrective Release (`528ee41`, 2026-12-30, `SM-A176B`):** See [R7_5_FINAL_CORRECTIVE_RELEASE.md](R7_5_FINAL_CORRECTIVE_RELEASE.md).
 > - Batch 2 manual acceptance recorded: **`8/8 PASS`** (`64/64` cumulative across `R7.4C`/`R7.4D`/`B1`/`B2`; `UI02` closed).
 > - `R7.5-UI03` implemented (`528ee41`, reactive `CURRENT_PREBLUR` + `request_preblur_if_missing` + `radial-gradient` fallback); host PASS (`558/0/7 ignored`, `DOM 14/14`, Clippy, ARM64); diag APK `89732755...1BB3` `OVERALL: PASS`.
