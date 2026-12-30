@@ -70,9 +70,9 @@ fn SuggestionTile(term: String, hue: &'static str) -> Element {
     rsx! {
         button {
             r#type: "button",
-            class: "ow-tile group relative flex h-[88px] items-end justify-between gap-3 overflow-hidden rounded-xl border border-line p-4 text-left text-fg {hue}",
+            class: "ow-tile group relative flex h-[88px] items-end justify-between gap-3 overflow-hidden rounded-xl border border-line p-4 text-left text-fg max-[600px]:gap-2 max-[600px]:px-3.5 {hue}",
             onclick: move |_| go(&target),
-            span { class: "ow-display relative line-clamp-2 text-lg font-bold leading-tight", "{term}" }
+            span { class: "ow-display relative min-w-0 flex-1 line-clamp-2 break-words text-lg font-bold leading-tight max-[600px]:text-base", "{term}" }
             Icon { name: "arrow-right", size: 18, class: "flex-none text-muted transition-colors group-hover:text-accent-text" }
         }
     }
