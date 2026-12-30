@@ -17,6 +17,8 @@ Severity and confidence classifications preserve the audited baseline unless new
 
 ## Summary counts (`R7.5` investigation complete; `R7.4D` CLOSED `44/44 PASS`)
 
+> **Phase 8.1 Ordinary RC Built & Offline-Verified (`df52840`, app `66b4328`, 2026-12-30):** See [PHASE_8_1_ORDINARY_RC_BUILD_AND_VERIFICATION.md](PHASE_8_1_ORDINARY_RC_BUILD_AND_VERIFICATION.md). Single full `cargo test` **`560/0/7 ignored`**. Ordinary RC `26823962...69B` (`20,656,150` B, `0/15` diag/test markers, `allowBackup=0x0`, `16 KB` `0x4000` OK-compressed, lint PASS) packaged with companion docs under `dist/private-beta/Phase8.1-RC/` (runtime **`PENDING`**, public **`HOLD`**).
+
 > **Phase 8.1 Physical Verification & RC Readiness (`316531c`, 2026-12-30):** See [PHASE_8_1_PHYSICAL_VERIFICATION_AND_RC_READINESS.md](PHASE_8_1_PHYSICAL_VERIFICATION_AND_RC_READINESS.md). Automated core **PASS** on `SM-A176B` (`516 ms` cold, `"Movie soundtracks"` fixed, Search/`X`, Backup UI, `SmartPlaylistDialog`, SAF open, `eq=52/52`, `0` crashes, `SETTINGS_DIFF=NONE`). Ordinary RC: **`CONDITIONAL GO`** (run 1 clean full `cargo test` at gate). Public release: **`HOLD`**.
 
 > **Phase 8.1 Final Corrective Hardening (`66b4328`, 2026-12-30):** See [PHASE_8_1_FINAL_CORRECTIVE_HARDENING.md](PHASE_8_1_FINAL_CORRECTIVE_HARDENING.md). Fixed all 6 `D06` callers (`1611ea9`), `D04` warning banner (`763d539`), `zbus`/`zvariant` advisories (`59f705a`; 0 CVEs remain, yanked Linux `field-offset 0.3.6` noted), and `"Movie soundtracks"` clip (`b631f75`/`66b4328`). Host PASS (`560/560`, Clippy, ARM64). Diag APK `39C3E78A...7A4` (`20,684,822` B) offline-verified; `SM-A176B` disconnected (`PENDING`).
