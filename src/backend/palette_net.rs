@@ -1,7 +1,8 @@
 //! The network and disk side of the palette extraction: the image-host allow-list, the bounded
 //! download (https, three image host families, no redirects, size cap) and the small JSON cache.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -290,6 +291,115 @@ pub fn cached_palette(url: &str) -> Option<Palette> {
         .filter(|p| p.mean_luma.is_finite())
 }
 
+// ---- pre-blurred ambient backdrop cache (OPT-1) ----------------------------------------------
+
+const BLUR_DIM: u32 = 48;
+const BLUR_SIGMA: f32 = 5.0;
+const BLUR_JPEG_QUALITY: u8 = 72;
+const MAX_BLURRED_ENTRIES: usize = 16;
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Build a tiny pre-blurred ambient backdrop JPEG data URI (`48×48`, sigma `5.0`, q`72`, ~1–2 KiB)
+/// so Android WebView skips full-viewport live `filter: blur(16px)` on 2.5M pixels (OPT-1).
+pub fn make_blurred_backdrop_data_uri(bytes: &[u8]) -> Option<String> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let small = img.resize_exact(BLUR_DIM, BLUR_DIM, image::imageops::FilterType::Triangle);
+    let blurred = image::imageops::blur(&small.to_rgba8(), BLUR_SIGMA);
+    let rgb = image::DynamicImage::ImageRgba8(blurred).to_rgb8();
+    let mut buf = Vec::with_capacity(2048);
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(
+        Cursor::new(&mut buf),
+        BLUR_JPEG_QUALITY,
+    );
+    enc.encode_image(&rgb).ok()?;
+    Some(format!("data:image/jpeg;base64,{}", encode_base64(&buf)))
+}
+
+fn blurred_cache() -> &'static Mutex<VecDeque<(String, String)>> {
+    static CACHE: OnceLock<Mutex<VecDeque<(String, String)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+fn blurred_in_flight() -> &'static Mutex<HashSet<String>> {
+    static SET: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn put_blurred_in_memory(key: String, data_uri: String) {
+    if let Ok(mut cache) = blurred_cache().lock() {
+        cache.retain(|(k, _)| *k != key);
+        cache.push_back((key, data_uri));
+        while cache.len() > MAX_BLURRED_ENTRIES {
+            cache.pop_front();
+        }
+    }
+}
+
+/// Look up a previously generated pre-blurred backdrop data URI (zero network, bounded LRU).
+pub fn cached_blurred_backdrop(url: &str) -> Option<String> {
+    if !allowed_image_url(url) {
+        return None;
+    }
+    let key = url_key(url);
+    let mut cache = blurred_cache().lock().ok()?;
+    let idx = cache.iter().position(|(k, _)| *k == key)?;
+    let entry = cache.remove(idx)?;
+    let val = entry.1.clone();
+    cache.push_back(entry);
+    Some(val)
+}
+
+/// Fetch (if needed) and generate a bounded pre-blurred backdrop data URI with single-flight
+/// deduplication per canonical cover URL key.
+pub async fn blurred_backdrop_for(url: &str) -> Option<String> {
+    if !allowed_image_url(url) {
+        return None;
+    }
+    if let Some(hit) = cached_blurred_backdrop(url) {
+        return Some(hit);
+    }
+    let key = url_key(url);
+    let acquired = blurred_in_flight()
+        .lock()
+        .ok()
+        .is_some_and(|mut s| s.insert(key.clone()));
+    if !acquired {
+        return None;
+    }
+    struct Guard(String);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let Ok(mut s) = blurred_in_flight().lock() {
+                s.remove(&self.0);
+            }
+        }
+    }
+    let _guard = Guard(key.clone());
+    let bytes = download(&small_url(url)).await.ok()?;
+    let data_uri = tokio::task::spawn_blocking(move || make_blurred_backdrop_data_uri(&bytes))
+        .await
+        .ok()??;
+    put_blurred_in_memory(key, data_uri.clone());
+    Some(data_uri)
+}
+
 /// Palette of the cover at `url`, from the disk cache or the network. `Err` means "use the
 /// default look" (offline, host not allowed, undecodable image).
 pub async fn palette_for(url: &str) -> Result<Palette, String> {
@@ -298,9 +408,16 @@ pub async fn palette_for(url: &str) -> Result<Palette, String> {
         return Ok(p);
     }
     let bytes = download(&small_url(url)).await?;
-    let palette = tokio::task::spawn_blocking(move || from_image_bytes(&bytes))
-        .await
-        .map_err(|e| e.to_string())??;
+    let want_blur = cfg!(target_os = "android");
+    let (palette, blur_uri) = tokio::task::spawn_blocking(move || {
+        let blur = want_blur.then(|| make_blurred_backdrop_data_uri(&bytes)).flatten();
+        from_image_bytes(&bytes).map(|p| (p, blur))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if let Some(uri) = blur_uri {
+        put_blurred_in_memory(key.clone(), uri);
+    }
     // B4: Never serialize or write `palette.json` while holding `global_cache().lock()`.
     let snapshot = global_cache()
         .lock()
@@ -400,5 +517,32 @@ mod tests {
         assert_eq!(high_res_cover_url(non_google), non_google);
         let disallowed = "https://evil.example.com/a=w120-h120-l90-rj";
         assert_eq!(high_res_cover_url(disallowed), disallowed);
+    }
+
+    #[test]
+    fn opt1_blurred_backdrop_is_bounded_jpeg_data_uri_and_lru_evicts() {
+        let mut img = image::RgbImage::new(128, 128);
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            *px = image::Rgb([(x * 2) as u8, (y * 2) as u8, 140]);
+        }
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let uri = make_blurred_backdrop_data_uri(&png).expect("pre-blurred JPEG");
+        assert!(uri.starts_with("data:image/jpeg;base64,"));
+        assert!(
+            uri.len() < 8_192,
+            "data URI must stay small and bounded (got {})",
+            uri.len()
+        );
+        assert!(make_blurred_backdrop_data_uri(b"not an image").is_none());
+
+        // LRU eviction keeps cache strictly bounded to MAX_BLURRED_ENTRIES.
+        for i in 0..(MAX_BLURRED_ENTRIES + 5) {
+            put_blurred_in_memory(format!("opt1-k-{i}"), uri.clone());
+        }
+        let len = blurred_cache().lock().unwrap().len();
+        assert!(len <= MAX_BLURRED_ENTRIES, "len={len}");
     }
 }

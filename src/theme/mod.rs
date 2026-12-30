@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use dioxus::prelude::*;
 
+#[cfg(target_os = "android")]
+use crate::backend::palette::{blurred_backdrop_for, cached_blurred_backdrop};
 use crate::backend::palette::{allowed_image_url, cached_palette, palette_for, small_url, Palette};
 use crate::player::controller as ctl;
 use crate::ui::LOW_POWER;
@@ -91,9 +93,35 @@ fn safe_payload(p: &Palette, url: &str) -> serde_json::Value {
     payload(p, &url)
 }
 
+#[cfg(any(target_os = "android", test))]
+fn safe_mobile_payload(p: &Palette, preblurred: Option<&str>) -> serde_json::Value {
+    let mut v = payload(p, "");
+    v["preblur_only"] = serde_json::Value::Bool(true);
+    if let Some(uri) = preblurred.filter(|u| u.starts_with("data:image/jpeg;base64,")) {
+        v["burl"] = serde_json::Value::String(uri.to_owned());
+    }
+    v
+}
+
+#[cfg(not(target_os = "android"))]
 pub(crate) fn apply(p: &Palette, url: &str) {
     crate::ui::dom::apply(crate::ui::dom::Update::Palette {
         palette: safe_payload(p, url),
+    });
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn apply(p: &Palette, url: &str) {
+    let burl = cached_blurred_backdrop(url);
+    crate::ui::dom::apply(crate::ui::dom::Update::Palette {
+        palette: safe_mobile_payload(p, burl.as_deref()),
+    });
+}
+
+#[cfg(target_os = "android")]
+fn apply_with_burl(p: &Palette, burl: &str) {
+    crate::ui::dom::apply(crate::ui::dom::Update::Palette {
+        palette: safe_mobile_payload(p, Some(burl)),
     });
 }
 
@@ -123,6 +151,16 @@ pub fn use_ambient_theme() {
         AMBIENT_SAW_TRACK.store(true, Ordering::SeqCst);
         if let Some(p) = cached_palette(&url) {
             apply(&p, &url);
+            #[cfg(target_os = "android")]
+            if !*LOW_POWER.peek() && cached_blurred_backdrop(&url).is_none() {
+                spawn(async move {
+                    if let Some(burl) = blurred_backdrop_for(&url).await {
+                        if GENERATION.load(Ordering::SeqCst) == generation {
+                            apply_with_burl(&p, &burl);
+                        }
+                    }
+                });
+            }
             return;
         }
         spawn(async move {
@@ -184,6 +222,20 @@ mod tests {
         assert!(should_clear_palette(false, true, true));
         assert!(!should_clear_palette(true, true, true));
         assert!(!should_clear_palette(true, false, true));
+    }
+
+    #[test]
+    fn opt1_mobile_payload_uses_only_validated_preblurred_jpeg_never_raw_url() {
+        let p = from_pixels(&[[40, 120, 200]; 16]);
+        let ok = safe_mobile_payload(&p, Some("data:image/jpeg;base64,/9j/4AAQ"));
+        assert_eq!(ok["preblur_only"], true);
+        assert_eq!(ok["url"], "");
+        assert_eq!(ok["burl"], "data:image/jpeg;base64,/9j/4AAQ");
+
+        let bad = safe_mobile_payload(&p, Some("https://evil.example/a.jpg"));
+        assert_eq!(bad["preblur_only"], true);
+        assert_eq!(bad["url"], "");
+        assert!(bad.get("burl").is_none());
     }
 }
 

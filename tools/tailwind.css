@@ -949,8 +949,15 @@ body::before {
   --ow-mobile-section-title: clamp(18px, 5.2vw, 22px);
   --ow-mobile-section-gap: 18px;
 }
+/* OPT-1: Mobile ambient backdrop uses bounded pre-blurred 48x48 artwork (data-preblurred)
+   with zero live full-viewport CSS blur filter and no persistent will-change layer. */
 html:has(.ow-mobile-shell) .ow-bd-layer {
-  filter: blur(min(var(--ow-bd-blur), 16px)) saturate(var(--ow-bd-sat)) brightness(calc(var(--ow-bd-bright) * var(--ow-bd-mult)));
+  filter: none;
+  will-change: auto;
+  inset: -4%;
+}
+html:has(.ow-mobile-shell):not([data-preblurred]) .ow-bd-layer {
+  display: none;
 }
 .ow-mobile-shell .ow-glass {
   -webkit-backdrop-filter: blur(8px) saturate(1.2);
