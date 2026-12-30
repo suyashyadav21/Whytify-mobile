@@ -17,6 +17,8 @@ Severity and confidence classifications preserve the audited baseline unless new
 
 ## Summary counts (`R7.5` investigation complete; `R7.4D` CLOSED `44/44 PASS`)
 
+> **Phase 8.1 RC5 Physical Verification — `V01`–`V04`, `V07`, `V11`–`V13`, `V15` `PASS`; `Cali Man`/`Mist` `PENDING` (`05230e0`, 2026-12-31, `SM-A176B`):** `COLD 678 ms`, `FINAL_PID=14404`, `FINAL_FATAL_HITS=0`, auto-brightness `171→102`. Exact mockup match on Liked/Downloads/History/5 tabs; vivid `Me v Me` spatial ambient glow; phone awake on Home for owner check of `V05`/`V06`/`V08`–`V10`. See [PHASE_8_1_RC5_PHYSICAL_ACCEPTANCE.md](PHASE_8_1_RC5_PHYSICAL_ACCEPTANCE.md).
+
 > **Phase 8.1 RC5 Owner Visual Corrective Batch (`05230e0`, 2026-12-31, Awaiting Install Approval):** RC4 owner acceptance recorded (`20 PASS, 5 FAIL, 3 PENDING`). Fixed `RC5-UI01`–`UI04` (Liked Songs `PlayBar::meta_below`, split Downloads toolbar, History inline `Select`, desktop-matched `64×64`/`σ=2.4`/graded/`scale(1.35)`/`--ow-sa-d` NP preblur). Host PASS (`DOM 18/18`, **`566/0/7 ignored`**, ARM64 ordinary & diag). Ordinary RC5 `601DA66A...88E9` (`20,598,607` B) offline-verified; `RC`–`RC4` untouched. See [PHASE_8_1_RC5_OWNER_VISUAL_CORRECTIVE_BATCH.md](PHASE_8_1_RC5_OWNER_VISUAL_CORRECTIVE_BATCH.md).
 
 > **Phase 8.1 RC4 Physical Verification — `RC3-BACK-01` CLOSED, Private Tester `GO`, Public `HOLD` (`9e7548a`, 2026-12-31, `SM-A176B`):** `COLD 653 ms`, `PID=8041`, `FINAL_FATAL_HITS=0`, `SETTINGS_DIFF=NONE`. **`RC4-BACK-01` `PASS`** (`9/9` cycles; `B07` `PENDING`), **`RC4-03` `PASS`**, **`RC4-02` `PARTIAL PASS`** (`360 dp` Row 3 wrap with Inter Variable), regressions **`PASS`**, `NP` monochrome/transitions **`PENDING`** owner. See [PHASE_8_1_RC4_PHYSICAL_ACCEPTANCE.md](PHASE_8_1_RC4_PHYSICAL_ACCEPTANCE.md).
