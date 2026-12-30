@@ -412,4 +412,22 @@ mod tests {
             assert!(!is_cover_file(bad), "{bad}");
         }
     }
+
+    #[test]
+    fn d04_pending_wipe_warning_flag_tracks_manual_retry_lifecycle() {
+        let d = temp();
+        datadir::write_marker(&d).expect("marker");
+        touch(&d.join("library.json"));
+        touch(&d.join("unrelated.txt"));
+        assert!(!datadir::has_pending_wipe(&d));
+        datadir::write_wipe_journal(&d, 1, 1).expect("journal");
+        assert!(datadir::has_pending_wipe(&d), "UI warning must trigger");
+        let report = wipe_own_data(&d).expect("manual retry wipe");
+        assert_eq!(report.deleted, 1);
+        assert!(report.locked.is_empty());
+        assert!(!report.journal_error);
+        assert!(!datadir::has_pending_wipe(&d), "warning clears after retry");
+        assert!(d.join("unrelated.txt").exists(), "foreign file survives");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

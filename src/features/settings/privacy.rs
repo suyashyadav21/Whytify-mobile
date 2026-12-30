@@ -95,8 +95,14 @@ fn open_data_folder() {
 #[component]
 pub fn Privacy() -> Element {
     let mut wipe_open = use_signal(|| false);
+    let pending_wipe = crate::store::datadir::has_pending_wipe(&api::data_dir());
     rsx! {
         SectionTitle { title: t("settings.section.privacy"), icon: "shield-check" }
+        if pending_wipe {
+            Banner { kind: BannerKind::Warning, title: "Incomplete data reset detected",
+                p { "A previous data reset did not finish. Some app-managed files may still remain. Whytify does not automatically resume deletion on startup. Use Delete all my data below to retry safely — unrelated files are never touched." }
+            }
+        }
         Banner { kind: BannerKind::Success, title: t("settings.privacy.headline"),
             p { {t("settings.privacy.body")} }
             p { class: "mt-2", {t("settings.privacy.except")} }
