@@ -71,7 +71,7 @@ Perform offline on a trusted machine owned by the repository maintainer. **Never
 
 ### 5.3 Package ID cutover (`com.suyashyadav21.whytify.poc` → `com.suyashyadav21.whytify`)
 
-Changing `applicationId` creates a **separate Android app** — Android will not upgrade in place from `com.suyashyadav21.whytify.poc`. Users migrating from PoC/Beta must export a backup JSON from the PoC app and import it into the production app.
+Changing `applicationId` creates a **separate Android app** — Android will not upgrade in place from `com.suyashyadav21.whytify.poc`. Users migrating from PoC/Beta must export a backup JSON from the PoC app and import it into the production app. See the full exact file-and-line checklist in [PHASE_8_1_FINAL_CORRECTIVE_HARDENING.md](audit/PHASE_8_1_FINAL_CORRECTIVE_HARDENING.md) §8.
 
 Files requiring coordinated updates at cutover:
 - `Dioxus.toml` (`[application.android]` / `package_name` / display name `Whytify`).
