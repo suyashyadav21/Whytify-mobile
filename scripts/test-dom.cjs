@@ -431,3 +431,31 @@ test('R7.4D: D01 Cover boot refresh, D02 NewPlaylistDialog mounted & full-tile b
     // Launcher icon fix: build script removes Dioxus API 24+ robot foreground vector.
     assert.ok(buildPs.includes('drawable-v24\\ic_launcher_foreground.xml'));
 });
+
+test('R7.5 Batch 1: OPT-1 preblurred backdrop, OPT-2 DPR-safe thumbs, OPT-3 content-visibility, and R7.5-UI01 SmartPlaylistDialog', () => {
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const compiled = fs.readFileSync('assets/main.css', 'utf8');
+    const themeScript = fs.readFileSync('src/theme/script.rs', 'utf8');
+    const mediaRs = fs.readFileSync('src/ui/media.rs', 'utf8');
+    const smartRs = fs.readFileSync('src/features/library/smart.rs', 'utf8');
+    const songTabsRs = fs.readFileSync('src/features/library/song_tabs.rs', 'utf8');
+
+    // OPT-1: mobile backdrop disables live blur filter and persistent will-change.
+    assert.ok(themeScript.includes('data-preblurred') && themeScript.includes('preblur_only'));
+    assert.ok(compiled.includes('html:has(.ow-mobile-shell) .ow-bd-layer') && compiled.includes('filter:none'));
+    assert.ok(!tailwind.match(/html:has\(\.ow-mobile-shell\)\s*\.ow-bd-layer\s*\{[^}]*blur\(/), 'mobile bd-layer must not use live blur()');
+
+    // OPT-2: Cover routes small fixed thumbnails through thumb_url().
+    assert.ok(mediaRs.includes('crate::backend::thumb_url(&resolved, px)'));
+
+    // OPT-3: content-visibility: auto compiled and scoped to .ow-mobile-shell (sticky/overlay untouched).
+    assert.ok(compiled.includes('content-visibility:auto'));
+    assert.ok(compiled.includes('.ow-home-shelf') && compiled.includes('.ow-history-group'));
+    assert.ok(songTabsRs.includes('if n > 0 { "ow-history-group mb-2" } else { "mb-2" }'), 'first History day group stays eager');
+
+    // R7.5-UI01: no invalid border-hairline tokens remain in SmartPlaylistDialog; mobile grid rules compiled.
+    assert.ok(!smartRs.includes('border-hairline'), 'invalid border-hairline token must be removed from smart.rs');
+    assert.ok(smartRs.includes('ow-smart-dialog') && smartRs.includes('ow-smart-match'));
+    assert.ok(compiled.includes('.ow-smart-dialog') && compiled.includes('.ow-smart-match'));
+    assert.ok(compiled.includes('.ow-smart-meta-row'));
+});

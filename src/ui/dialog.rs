@@ -54,6 +54,9 @@ pub fn Dialog(
     #[props(into)] title: String,
     #[props(into, default)] description: Option<String>,
     #[props(default)] size: DialogSize,
+    /// Optional extra class applied to the dialog panel (e.g. mobile-scoped layout tuning).
+    #[props(into, default)]
+    class: String,
     /// Backdrop click and Esc close the dialog unless false (e.g. mid-import).
     #[props(default = true)]
     dismissable: bool,
@@ -65,7 +68,7 @@ pub fn Dialog(
         return rsx! {};
     }
     rsx! {
-        DialogShell { title, description, size, dismissable, closing, on_close, footer, {children} }
+        DialogShell { title, description, size, class, dismissable, closing, on_close, footer, {children} }
     }
 }
 
@@ -74,6 +77,7 @@ fn DialogShell(
     title: String,
     description: Option<String>,
     size: DialogSize,
+    class: String,
     dismissable: bool,
     closing: bool,
     on_close: EventHandler<()>,
@@ -102,7 +106,7 @@ fn DialogShell(
         ("ow-fade-in", "ow-pop-in", "")
     };
     rsx! {
-        div { class: "fixed inset-0 z-50 flex items-center justify-center p-6 {events}",
+        div { class: "ow-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-6 {events}",
             "data-ow-overlay": "dialog",
             div {
                 class: "absolute inset-0 bg-scrim {backdrop_anim}",
@@ -115,18 +119,18 @@ fn DialogShell(
                 "aria-modal": "true",
                 "aria-labelledby": "{title_id}",
                 "aria-describedby": description.as_ref().map(|_| desc_id.clone()),
-                class: "ow-glass relative flex max-h-full w-full flex-col overflow-hidden rounded-xl {width} {panel_anim}",
+                class: "ow-glass relative flex max-h-full w-full flex-col overflow-hidden rounded-xl {width} {class} {panel_anim}",
                 onkeydown: move |e| {
                     if e.key() == Key::Escape && dismissable {
                         e.stop_propagation();
                         on_close.call(());
                     }
                 },
-                div { class: "flex items-start gap-4 px-6 pt-5",
+                div { class: "ow-dialog-head flex items-start gap-4 px-6 pt-5",
                     div { class: "min-w-0 flex-1",
-                        h2 { id: "{title_id}", class: "text-2xl font-bold text-fg", "{title}" }
+                        h2 { id: "{title_id}", class: "ow-dialog-title text-2xl font-bold text-fg", "{title}" }
                         if let Some(d) = description.clone() {
-                            p { id: "{desc_id}", class: "mt-1 text-sm text-muted", "{d}" }
+                            p { id: "{desc_id}", class: "ow-dialog-desc mt-1 text-sm text-muted", "{d}" }
                         }
                     }
                     if dismissable {
@@ -140,12 +144,12 @@ fn DialogShell(
                     }
                 }
                 div {
-                    class: "min-h-0 flex-1 overflow-y-auto px-6 py-4",
+                    class: "ow-dialog-body min-h-0 flex-1 overflow-y-auto px-6 py-4",
                     "data-dialog-body": "true",
                     {children}
                 }
                 if let Some(f) = footer {
-                    div { class: "flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-4",
+                    div { class: "ow-dialog-footer flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-4",
                         {f}
                     }
                 }

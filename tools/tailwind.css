@@ -1196,6 +1196,97 @@ html:has(.ow-mobile-shell):not([data-preblurred]) .ow-bd-layer {
     contain-intrinsic-size: auto 420px;
   }
 }
+/* R7.5-UI01: Scoped mobile layout for Create/Edit SmartPlaylistDialog (desktop untouched). */
+.ow-mobile-shell .ow-dialog-backdrop:has(.ow-smart-dialog) {
+  padding: 12px;
+}
+.ow-mobile-shell .ow-smart-dialog {
+  max-height: calc(100dvh - 24px);
+}
+.ow-mobile-shell .ow-smart-dialog .ow-dialog-head {
+  align-items: center;
+  gap: 8px;
+  padding: 16px 16px 0 16px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-dialog-title {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-dialog-desc {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-dialog-body {
+  padding: 14px 16px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-match {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  border-radius: 12px;
+  padding: 3px;
+  gap: 4px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-match button {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 8px;
+  border-radius: 9px;
+  font-size: 0.8125rem;
+  line-height: 1.15;
+  white-space: normal;
+  text-align: center;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-rule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-ctrl {
+  flex: 1 1 120px;
+  min-width: 0;
+  min-height: 42px;
+  font-size: 0.875rem;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-add-rule {
+  min-height: 44px;
+  border-radius: 10px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-sort {
+  flex: 1.65 1 150px;
+  min-width: 0;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-limit {
+  flex: 1 1 88px;
+  min-width: 84px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-dialog-footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 16px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-footer-btn {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-remove-btn {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 0;
+}
 /* Segmented controls never overflow horizontally on mobile viewports. */
 .ow-mobile-shell .ow-seg {
   max-width: 100%;

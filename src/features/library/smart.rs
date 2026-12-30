@@ -349,9 +349,10 @@ pub fn SmartPlaylistDialog(
             title: if initial.is_some() { t("smart.edit") } else { t("smart.new") },
             description: Some(t("smart.scope_note")),
             size: DialogSize::Md,
+            class: "ow-smart-dialog",
             footer: Some(rsx! {
-                Button { variant: ButtonVariant::Ghost, onclick: move |_| on_close.call(()), {t("common.cancel")} }
-                Button { variant: ButtonVariant::Primary, icon: "check", onclick: save, {t("common.save")} }
+                Button { variant: ButtonVariant::Ghost, class: "ow-smart-footer-btn", onclick: move |_| on_close.call(()), {t("common.cancel")} }
+                Button { variant: ButtonVariant::Primary, class: "ow-smart-footer-btn", icon: "check", onclick: save, {t("common.save")} }
             }),
             div { class: "flex flex-col gap-3",
                 TextInput {
@@ -360,8 +361,8 @@ pub fn SmartPlaylistDialog(
                     placeholder: t("smart.name_placeholder"),
                     oninput: move |v| { name.set(v); err.set(None); },
                 }
-                div { class: "flex items-center justify-between gap-2",
-                    span { class: "text-xs font-medium text-muted", {t("smart.match")} }
+                div { class: "ow-smart-match-wrap flex flex-col gap-1.5",
+                    span { class: "text-sm font-semibold text-fg", {t("smart.match")} }
                     SegmentedControl {
                         items: vec![
                             TabItem::new("all", t("smart.match.all")),
@@ -369,7 +370,7 @@ pub fn SmartPlaylistDialog(
                         ],
                         value: if match_all() { "all".to_owned() } else { "any".to_owned() },
                         group: "smart-match",
-                        class: "ow-seg",
+                        class: "ow-seg ow-smart-match",
                         aria_label: t("smart.match"),
                         on_change: move |v: String| match_all.set(v == "all"),
                     }
@@ -379,9 +380,9 @@ pub fn SmartPlaylistDialog(
                         {
                             let kind = rule_kind_id(&rule);
                             rsx! {
-                                div { key: "rule-{idx}", class: "flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface/50 p-2",
+                                div { key: "rule-{idx}", class: "ow-smart-rule-row flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface/50 p-2",
                                     select {
-                                        class: "rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                                        class: "ow-smart-ctrl rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                                         value: "{kind}",
                                         onchange: move |ev| {
                                             let k = ev.value();
@@ -403,7 +404,9 @@ pub fn SmartPlaylistDialog(
                                     if rules().len() > 1 {
                                         Button {
                                             variant: ButtonVariant::Ghost,
+                                            class: "ow-smart-remove-btn",
                                             icon: "x",
+                                            aria_label: t("common.remove"),
                                             onclick: move |_| {
                                                 rules.with_mut(|list| {
                                                     if idx < list.len() { list.remove(idx); }
@@ -419,6 +422,7 @@ pub fn SmartPlaylistDialog(
                     }
                     Button {
                         variant: ButtonVariant::Secondary,
+                        class: "ow-smart-add-rule w-full",
                         icon: "plus",
                         onclick: move |_| {
                             rules.with_mut(|list| list.push(SmartRule::Liked { value: true }));
@@ -426,11 +430,11 @@ pub fn SmartPlaylistDialog(
                         {t("smart.add_rule")}
                     }
                 }
-                div { class: "flex flex-wrap items-center gap-3",
-                    label { class: "flex items-center gap-2 text-xs text-muted",
+                div { class: "ow-smart-meta-row flex flex-wrap items-end gap-3",
+                    label { class: "ow-smart-sort flex flex-col gap-1.5 text-sm font-semibold text-fg",
                         {t("smart.sort")}
                         select {
-                            class: "rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                            class: "ow-smart-ctrl w-full rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm font-normal text-fg",
                             value: "{sort_sel()}",
                             onchange: move |ev| sort_sel.set(ev.value()),
                             option { value: "none", {t("smart.sort.none")} }
@@ -442,13 +446,13 @@ pub fn SmartPlaylistDialog(
                             option { value: "dur_desc", {t("smart.sort.dur_desc")} }
                         }
                     }
-                    label { class: "flex items-center gap-2 text-xs text-muted",
+                    label { class: "ow-smart-limit flex flex-col gap-1.5 text-sm font-semibold text-fg",
                         {t("smart.limit")}
                         input {
                             r#type: "number",
                             min: "1",
                             placeholder: "—",
-                            class: "w-20 rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                            class: "ow-smart-ctrl w-full rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm font-normal text-fg",
                             value: "{limit_text()}",
                             oninput: move |ev| { limit_text.set(ev.value()); err.set(None); },
                         }
@@ -471,7 +475,7 @@ fn render_rule_inputs(
     match rule {
         SmartRule::Liked { value } => rsx! {
             select {
-                class: "rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                class: "ow-smart-ctrl rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                 value: if *value { "true" } else { "false" },
                 onchange: move |ev| {
                     let v = ev.value() == "true";
@@ -491,7 +495,7 @@ fn render_rule_inputs(
             let count_val = *value;
             rsx! {
                 select {
-                    class: "rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                    class: "ow-smart-ctrl rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                     value: "{op_s}",
                     onchange: move |ev| {
                         let new_op = match ev.value().as_str() {
@@ -510,7 +514,7 @@ fn render_rule_inputs(
                 input {
                     r#type: "number",
                     min: "0",
-                    class: "w-20 rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                    class: "ow-smart-ctrl w-20 rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                     value: "{count_val}",
                     oninput: move |ev| {
                         if let Ok(n) = ev.value().parse::<u32>() {
@@ -527,7 +531,7 @@ fn render_rule_inputs(
             let w_val = *within;
             rsx! {
                 select {
-                    class: "rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                    class: "ow-smart-ctrl rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                     value: if w_val { "within" } else { "not_within" },
                     onchange: move |ev| {
                         let w = ev.value() == "within";
@@ -541,7 +545,7 @@ fn render_rule_inputs(
                 input {
                     r#type: "number",
                     min: "0",
-                    class: "w-20 rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                    class: "ow-smart-ctrl w-20 rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                     value: "{d_val}",
                     oninput: move |ev| {
                         if let Ok(n) = ev.value().parse::<u32>() {
@@ -557,7 +561,7 @@ fn render_rule_inputs(
         SmartRule::ArtistContains { text } => rsx! {
             input {
                 r#type: "text",
-                class: "min-w-36 flex-1 rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                class: "ow-smart-ctrl min-w-36 flex-1 rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                 placeholder: t("smart.val.artist_placeholder"),
                 value: "{text}",
                 oninput: move |ev| {
@@ -578,7 +582,7 @@ fn render_rule_inputs(
                     r#type: "number",
                     min: "0",
                     placeholder: t("smart.val.min_secs"),
-                    class: "w-20 rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                    class: "ow-smart-ctrl w-20 rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                     value: "{min_s}",
                     oninput: move |ev| {
                         let parsed = ev.value().trim().parse::<u64>().ok().map(|s| s * 1000);
@@ -593,7 +597,7 @@ fn render_rule_inputs(
                     r#type: "number",
                     min: "0",
                     placeholder: t("smart.val.max_secs"),
-                    class: "w-20 rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                    class: "ow-smart-ctrl w-20 rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                     value: "{max_s}",
                     oninput: move |ev| {
                         let parsed = ev.value().trim().parse::<u64>().ok().map(|s| s * 1000);
@@ -610,7 +614,7 @@ fn render_rule_inputs(
             let cur = provider.id();
             rsx! {
                 select {
-                    class: "rounded-md border border-hairline bg-surface px-2 py-1 text-xs text-fg",
+                    class: "ow-smart-ctrl rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
                     value: "{cur}",
                     onchange: move |ev| {
                         if let Some(p) = SmartSource::from_id(&ev.value()) {
