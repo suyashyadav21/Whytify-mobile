@@ -959,10 +959,16 @@ html:has(.ow-mobile-shell) .ow-bd-layer {
 html:has(.ow-mobile-shell):not([data-preblurred]) .ow-bd-layer {
   display: none;
 }
+/* OPT-4: Remove residual live backdrop blur from mobile overlays (Dialog, Menu, Tooltip, and
+   sibling ToastHost via html:has). Preserves Hybrid Glass H translucent/solid hierarchy via surface
+   fill, hairline border, and shadow while leaving desktop blur untouched. */
+html:has(.ow-mobile-shell) .ow-glass,
 .ow-mobile-shell .ow-glass {
-  -webkit-backdrop-filter: blur(8px) saturate(1.2);
-  backdrop-filter: blur(8px) saturate(1.2);
+  background: var(--ow-glass);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
+:root[data-low-power] html:has(.ow-mobile-shell) .ow-glass,
 :root[data-low-power] .ow-mobile-shell .ow-glass {
   background: var(--ow-glass-solid);
   -webkit-backdrop-filter: none;
@@ -970,6 +976,9 @@ html:has(.ow-mobile-shell):not([data-preblurred]) .ow-bd-layer {
 }
 .ow-mobile-shell .ow-mobile-now-playing img.blur-3xl {
   filter: blur(10px);
+}
+.ow-mobile-shell .ow-mobile-now-playing img.ow-np-preblur {
+  filter: none;
 }
 /* P76-01 & P76-02: Permanent Hybrid Glass H mobile chrome — opaque theme-token fills with subtle
    accent sheen, hairline edges, non-color-mix fallbacks for Chromium <111, and zero live

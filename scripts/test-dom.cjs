@@ -459,3 +459,17 @@ test('R7.5 Batch 1: OPT-1 preblurred backdrop, OPT-2 DPR-safe thumbs, OPT-3 cont
     assert.ok(compiled.includes('.ow-smart-dialog') && compiled.includes('.ow-smart-match'));
     assert.ok(compiled.includes('.ow-smart-meta-row'));
 });
+
+test('R7.5 Batch 2 OPT-4: mobile overlays and sibling ToastHost drop live backdrop-filter blur while desktop stays untouched', () => {
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const compiled = fs.readFileSync('assets/main.css', 'utf8');
+    const npRs = fs.readFileSync('src/features/player/mobile.rs', 'utf8');
+
+    // Desktop .ow-glass keeps its live blur untouched.
+    assert.ok(tailwind.includes('backdrop-filter: blur(24px) saturate(1.5);'), 'desktop .ow-glass blur preserved');
+    // Mobile overlays AND sibling ToastHost (via html:has) must NOT apply live backdrop-filter blur.
+    assert.ok(compiled.includes('html:has(.ow-mobile-shell) .ow-glass'), 'sibling ToastHost covered by html:has rule');
+    assert.ok(!tailwind.match(/\.ow-mobile-shell\s+\.ow-glass\s*\{[^}]*blur\(/), 'mobile .ow-glass must not use live blur()');
+    assert.ok(tailwind.includes('.ow-mobile-shell .ow-mobile-now-playing img.ow-np-preblur'), 'NowPlaying preblur rule present');
+    assert.ok(npRs.includes('android_preblurred_cover(&url)') && npRs.includes('ow-np-preblur'), 'NowPlaying uses preblurred cover on Android');
+});

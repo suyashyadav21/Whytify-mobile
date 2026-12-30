@@ -141,11 +141,22 @@ pub fn NowPlaying() -> Element {
             role: "region",
             "aria-label": t("player.fullscreen"),
             if let Some(url) = cover.clone() {
-                img {
-                    src: "{url}",
-                    alt: "",
-                    "aria-hidden": "true",
-                    class: "absolute inset-0 h-full w-full object-cover opacity-70 blur-3xl",
+                if cfg!(target_os = "android") {
+                    if let Some(burl) = android_preblurred_cover(&url) {
+                        img {
+                            src: "{burl}",
+                            alt: "",
+                            "aria-hidden": "true",
+                            class: "ow-np-preblur absolute inset-0 h-full w-full object-cover opacity-70",
+                        }
+                    }
+                } else {
+                    img {
+                        src: "{url}",
+                        alt: "",
+                        "aria-hidden": "true",
+                        class: "absolute inset-0 h-full w-full object-cover opacity-70 blur-3xl",
+                    }
                 }
             }
             div { class: "absolute inset-0 bg-[rgba(8,7,12,.72)]" }
@@ -416,6 +427,16 @@ fn NowPlayingSubtitle(
             }
         }
     }
+}
+
+#[cfg(target_os = "android")]
+fn android_preblurred_cover(url: &str) -> Option<String> {
+    crate::backend::palette::cached_blurred_backdrop(url)
+}
+
+#[cfg(not(target_os = "android"))]
+fn android_preblurred_cover(_url: &str) -> Option<String> {
+    None
 }
 
 #[cfg(test)]
