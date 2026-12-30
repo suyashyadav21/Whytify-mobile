@@ -381,26 +381,28 @@ pub fn SmartPlaylistDialog(
                             let kind = rule_kind_id(&rule);
                             rsx! {
                                 div { key: "rule-{idx}", class: "ow-smart-rule-row flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface/50 p-2",
-                                    select {
-                                        class: "ow-smart-ctrl rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
-                                        value: "{kind}",
-                                        onchange: move |ev| {
-                                            let k = ev.value();
-                                            rules.with_mut(|list| {
-                                                if let Some(slot) = list.get_mut(idx) {
-                                                    *slot = default_rule(&k);
-                                                }
-                                            });
-                                            err.set(None);
-                                        },
-                                        option { value: "liked", {t("smart.rule.liked")} }
-                                        option { value: "plays", {t("smart.rule.plays")} }
-                                        option { value: "last_played", {t("smart.rule.last_played")} }
-                                        option { value: "artist", {t("smart.rule.artist")} }
-                                        option { value: "duration", {t("smart.rule.duration")} }
-                                        option { value: "source", {t("smart.rule.source")} }
+                                    div { class: "ow-smart-rule-fields flex min-w-0 flex-1 flex-wrap items-center gap-2",
+                                        select {
+                                            class: "ow-smart-ctrl rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg",
+                                            value: "{kind}",
+                                            onchange: move |ev| {
+                                                let k = ev.value();
+                                                rules.with_mut(|list| {
+                                                    if let Some(slot) = list.get_mut(idx) {
+                                                        *slot = default_rule(&k);
+                                                    }
+                                                });
+                                                err.set(None);
+                                            },
+                                            option { value: "liked", {t("smart.rule.liked")} }
+                                            option { value: "plays", {t("smart.rule.plays")} }
+                                            option { value: "last_played", {t("smart.rule.last_played")} }
+                                            option { value: "artist", {t("smart.rule.artist")} }
+                                            option { value: "duration", {t("smart.rule.duration")} }
+                                            option { value: "source", {t("smart.rule.source")} }
+                                        }
+                                        { render_rule_inputs(idx, &rule, rules, err) }
                                     }
-                                    { render_rule_inputs(idx, &rule, rules, err) }
                                     if rules().len() > 1 {
                                         Button {
                                             variant: ButtonVariant::Ghost,

@@ -473,3 +473,21 @@ test('R7.5 Batch 2 OPT-4: mobile overlays and sibling ToastHost drop live backdr
     assert.ok(tailwind.includes('.ow-mobile-shell .ow-mobile-now-playing img.ow-np-preblur'), 'NowPlaying preblur rule present');
     assert.ok(npRs.includes('android_preblurred_cover(&url)') && npRs.includes('ow-np-preblur'), 'NowPlaying uses preblurred cover on Android');
 });
+
+test('R7.5 Batch 2 UI02: SmartPlaylistDialog Sort/Limit stay 42px and remove button never wraps onto own row', () => {
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const compiled = fs.readFileSync('assets/main.css', 'utf8');
+    const smartRs = fs.readFileSync('src/features/library/smart.rs', 'utf8');
+
+    // Defect 1: .ow-smart-ctrl must NOT apply flex-basis:120px inside flex-col Sort/Limit labels.
+    const ctrlBlock = tailwind.match(/\.ow-smart-dialog \.ow-smart-ctrl\s*\{([^}]*)\}/);
+    assert.ok(ctrlBlock, 'found .ow-smart-ctrl block');
+    assert.ok(!ctrlBlock[1].includes('flex:'), '.ow-smart-ctrl must not set flex-basis vertically on flex-col labels');
+    assert.ok(ctrlBlock[1].includes('height: 42px'), '.ow-smart-ctrl fixes height to 42px');
+    assert.ok(compiled.includes('.ow-smart-meta-row .ow-smart-ctrl'), 'compiled CSS scopes meta-row ctrl override');
+
+    // Defect 2: rule fields live in a dedicated wrapper beside the pinned 44px remove column.
+    assert.ok(smartRs.includes('ow-smart-rule-fields'), 'smart.rs wraps rule controls in .ow-smart-rule-fields');
+    assert.ok(compiled.includes('.ow-smart-rule-row:has(.ow-smart-remove-btn)'), 'compiled CSS uses 2-col grid when remove btn exists');
+    assert.ok(compiled.includes('grid-template-columns:minmax(0,1fr) 44px'), 'remove btn stays pinned in trailing 44px column');
+});

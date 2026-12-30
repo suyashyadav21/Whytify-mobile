@@ -1249,17 +1249,34 @@ html:has(.ow-mobile-shell) .ow-glass,
   text-align: center;
 }
 .ow-mobile-shell .ow-smart-dialog .ow-smart-rule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 10px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-rule-row:has(.ow-smart-remove-btn) {
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-rule-fields {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 10px;
+  min-width: 0;
 }
 .ow-mobile-shell .ow-smart-dialog .ow-smart-ctrl {
-  flex: 1 1 120px;
   min-width: 0;
+  height: 42px;
   min-height: 42px;
   font-size: 0.875rem;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-rule-fields .ow-smart-ctrl {
+  flex: 1 1 92px;
+}
+.ow-mobile-shell .ow-smart-dialog .ow-smart-meta-row .ow-smart-ctrl {
+  flex: 0 0 auto;
+  width: 100%;
 }
 .ow-mobile-shell .ow-smart-dialog .ow-smart-add-rule {
   min-height: 44px;
@@ -1292,7 +1309,9 @@ html:has(.ow-mobile-shell) .ow-glass,
 }
 .ow-mobile-shell .ow-smart-dialog .ow-smart-remove-btn {
   flex: 0 0 auto;
+  width: 44px;
   min-width: 44px;
+  height: 44px;
   min-height: 44px;
   padding-inline: 0;
 }
