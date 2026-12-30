@@ -22,10 +22,13 @@ class RustWebView(context: Context, val initScripts: Array<String>, val id: Stri
     init {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.setGeolocationEnabled(true)
+        settings.setGeolocationEnabled(false)
         settings.databaseEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.mediaPlaybackRequiresUserGesture = false
-        settings.javaScriptCanOpenWindowsAutomatically = true
+        settings.javaScriptCanOpenWindowsAutomatically = false
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             isDocumentStartScriptEnabled = true

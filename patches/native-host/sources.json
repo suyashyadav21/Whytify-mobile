@@ -356,7 +356,7 @@
     "vendor/wry-0.53.5/src/android/kotlin/PermissionHelper.kt": "15fbd8ac2606c9f930cfd047a1074cedec286b7257e2a644e5caa45fdcab74e4",
     "vendor/wry-0.53.5/src/android/kotlin/proguard-wry.pro": "6ca9893ad15a895ddbd6fa6d5fc9091736c8aff5dd15e0ffe4b3bf3f61751a7c",
     "vendor/wry-0.53.5/src/android/kotlin/RustWebChromeClient.kt": "4a8208b598e2a5d1abaf0022d8880e35c2302280ecc2ccfa88826915590b4ea3",
-    "vendor/wry-0.53.5/src/android/kotlin/RustWebView.kt": "53c6e9e3e0db18ece81450b97e0bfd56187b6e20741a2c0b351b3b4b6d43c1a5",
+    "vendor/wry-0.53.5/src/android/kotlin/RustWebView.kt": "a80b8be9758d6bb2a3ed2cc070a88b54f5ea677ab6ff1d85a260d8cf2ff3e87a",
     "vendor/wry-0.53.5/src/android/kotlin/RustWebViewClient.kt": "830207d2635cee34bd920b9b63aae19deb3f18dfba487abfce191ec737990c1a",
     "vendor/wry-0.53.5/src/android/kotlin/WryActivity.kt": "2288575665215ae0f54590afae37d73f3868b5126a629725849f6007d015f4e4",
     "vendor/wry-0.53.5/src/android/main_pipe.rs": "550cbf4baf8e12d3d23d5c890018b5367cba9d3c624de5c0eb768082c46546b0",

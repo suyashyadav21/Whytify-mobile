@@ -165,3 +165,12 @@ Reviewed all six files that drifted after `ec29bf5` (`app.rs`, `edits.rs`,
   poison diagnostic event instead of constant-folding it away.
 - Regenerated review diffs and `sources.json`; `verify-native-host.py` passes
   (314 files verified).
+
+## Phase 8 updates (2026-12-30)
+
+- `wry/src/android/kotlin/RustWebView.kt` (`P8.4`): explicitly hardened Android
+  WebView defaults (`allowFileAccess = false`, `allowContentAccess = false`,
+  `setGeolocationEnabled(false)`, `javaScriptCanOpenWindowsAutomatically = false`,
+  `mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW`). Regenerated
+  `patches/native-host/wry-0.53.5.patch` and `sources.json` via
+  `python scripts/verify-native-host.py --record`.
