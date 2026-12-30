@@ -218,6 +218,29 @@ Copy-Item -Path "$domAssets\*" -Destination $assetsDst -Force
 
 $manifestPath = Join-Path $mainSrc "AndroidManifest.xml"
 $manifest = Get-Content $manifestPath -Raw
+# Disable OS cloud backup and device-to-device data extraction for local-first privacy (Phase 8 L02).
+$manifest = [regex]::Replace(
+    $manifest,
+    '<application\b[^>]*>',
+    {
+        param($appMatch)
+        $appTag = $appMatch.Value
+        $appTag = $appTag -replace '\sandroid:allowBackup="[^"]*"', ''
+        $appTag = $appTag -replace '\sandroid:fullBackupContent="[^"]*"', ''
+        $appTag = $appTag -replace '\sandroid:dataExtractionRules="[^"]*"', ''
+        $appTag.Replace(
+            '<application',
+            '<application android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules"'
+        )
+    }
+)
+$applicationTags = [regex]::Matches($manifest, '<application\b[^>]*>')
+if ($applicationTags.Count -ne 1 -or
+    $applicationTags[0].Value -notmatch 'android:allowBackup="false"' -or
+    $applicationTags[0].Value -notmatch 'android:fullBackupContent="@xml/backup_rules"' -or
+    $applicationTags[0].Value -notmatch 'android:dataExtractionRules="@xml/data_extraction_rules"') {
+    throw "Generated Android manifest must disable allowBackup and wire backup/dataExtraction rules."
+}
 # Keep existing root-task behavior for launcher/session re-entry. The pinned host
 # separately supports forced Activity destruction/recreation; singleTask is not that fix.
 $manifest = [regex]::Replace(
@@ -305,6 +328,31 @@ foreach ($apk in $apkFiles) {
     if (-not $Release -and -not $hasDebugSafHelper) {
         throw "Debug APK $($apk.Name) is missing the R4-only SAF test receiver."
     }
-    Write-Host "Verified packaged MainActivity launchMode=singleTask in $($apk.Name)"
+    $appStart = -1
+    for ($i = 0; $i -lt $manifestTree.Count; $i++) {
+        if ($manifestTree[$i] -match '^\s*E: application\b') {
+            $appStart = $i
+            break
+        }
+    }
+    if ($appStart -lt 0) { throw "Packaged APK $($apk.Name) has no <application> element." }
+    $appAttrEnd = $manifestTree.Count
+    for ($i = $appStart + 1; $i -lt $manifestTree.Count; $i++) {
+        if ($manifestTree[$i] -match '^\s*E: ') {
+            $appAttrEnd = $i
+            break
+        }
+    }
+    $appAttrs = $manifestTree[$appStart..($appAttrEnd - 1)] -join "`n"
+    if ($appAttrs -notmatch 'android:allowBackup.*0x0\b') {
+        throw "Packaged APK $($apk.Name) does not set android:allowBackup=false."
+    }
+    if ($appAttrs -notmatch 'android:fullBackupContent') {
+        throw "Packaged APK $($apk.Name) is missing android:fullBackupContent."
+    }
+    if ($appAttrs -notmatch 'android:dataExtractionRules') {
+        throw "Packaged APK $($apk.Name) is missing android:dataExtractionRules."
+    }
+    Write-Host "Verified packaged allowBackup=false, backup rules, and MainActivity launchMode=singleTask in $($apk.Name)"
 }
 $apkFiles | Select-Object FullName, @{N="MB";E={[math]::Round($_.Length/1MB, 2)}}
