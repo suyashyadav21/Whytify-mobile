@@ -182,10 +182,22 @@ fn footer(ctx: Ctx) -> Option<Element> {
                 {t("import.cancel")}
             }
         }),
-        Step::Preview => Some(rsx! {
-            Button { variant: ButtonVariant::Ghost, onclick: move |_| close(ctx), {t("import.cancel")} }
-            Button { id: "ow-imp-confirm", icon: "list-plus", onclick: move |_| ctx.confirm(), {t("import.confirm")} }
-        }),
+        Step::Preview => {
+            let back_cls = if cfg!(target_os = "android") {
+                "ow-import-footer-btn ow-import-footer-back"
+            } else {
+                ""
+            };
+            let next_cls = if cfg!(target_os = "android") {
+                "ow-import-footer-btn ow-import-footer-next"
+            } else {
+                ""
+            };
+            Some(rsx! {
+                Button { variant: ButtonVariant::Ghost, class: back_cls, onclick: move |_| close(ctx), {t("import.cancel")} }
+                Button { id: "ow-imp-confirm", class: next_cls, icon: "list-plus", onclick: move |_| ctx.confirm(), {t("import.confirm")} }
+            })
+        }
         Step::Result => (ctx.outcome)().map(|o| result_footer(ctx, o)),
         Step::Failed => Some(failed_footer(ctx)),
     }
@@ -194,12 +206,12 @@ fn footer(ctx: Ctx) -> Option<Element> {
 fn link_footer(ctx: Ctx) -> Element {
     let valid = matches!(check_link(&(ctx.input)()), LinkCheck::Valid(_));
     let back_cls = if cfg!(target_os = "android") {
-        "ow-import-footer-btn"
+        "ow-import-footer-btn ow-import-footer-back"
     } else {
         "mr-auto"
     };
     let next_cls = if cfg!(target_os = "android") {
-        "ow-import-footer-btn"
+        "ow-import-footer-btn ow-import-footer-next"
     } else {
         ""
     };
@@ -211,10 +223,21 @@ fn link_footer(ctx: Ctx) -> Element {
 
 fn failed_footer(ctx: Ctx) -> Element {
     let retry = (ctx.failure)().is_some_and(|f| f.retry);
+    let back_cls = if cfg!(target_os = "android") {
+        "ow-import-footer-btn ow-import-footer-back"
+    } else {
+        ""
+    };
+    let next_cls = if cfg!(target_os = "android") {
+        "ow-import-footer-btn ow-import-footer-next"
+    } else {
+        ""
+    };
     rsx! {
-        Button { variant: ButtonVariant::Ghost, onclick: move |_| close(ctx), {t("common.close")} }
+        Button { variant: ButtonVariant::Ghost, class: back_cls, onclick: move |_| close(ctx), {t("common.close")} }
         Button {
             id: "ow-imp-primary",
+            class: next_cls,
             variant: if retry { ButtonVariant::Primary } else { ButtonVariant::Secondary },
             onclick: move |_| if retry { ctx.retry() } else { ctx.back_from_failure() },
             if retry { {t("common.retry")} } else { {t("common.back")} }

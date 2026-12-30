@@ -1044,14 +1044,29 @@ html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
   flex: 0 0 auto;
 }
 .ow-mobile-shell .ow-import-dialog .ow-dialog-footer:has(.ow-import-footer-btn) {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
 }
 .ow-mobile-shell .ow-import-dialog .ow-import-footer-btn {
-  width: 100%;
-  min-height: 46px;
+  min-height: 48px;
+}
+/* P8.2-UI02: Flush-start secondary Back/Cancel/Close and flush-end primary Next/Confirm/Retry. */
+.ow-mobile-shell .ow-import-dialog .ow-import-footer-back {
+  width: auto;
+  justify-content: flex-start;
+  padding-inline: 0 12px;
+  border-radius: 10px;
+}
+.ow-mobile-shell .ow-import-dialog .ow-import-footer-next {
+  width: auto;
+  min-width: 152px;
+  max-width: 100%;
+  margin-inline-start: auto;
   justify-content: center;
+  padding-inline: 20px;
 }
 /* RC3-UI03: Search screen consistent mobile horizontal boundaries, compact spacing, and thin
    accessible focus indicator. */
@@ -1111,6 +1126,33 @@ html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
   border: 0;
   background: transparent;
   min-height: 0;
+}
+/* P8.2-UI01: Compact actionable Download / progress / Retry control stacked under song count
+   with an expanded pointer hit target (`::after`) so Row 1 stays balanced without overlapping
+   Shuffle (inline-start) or Default order (block-end). */
+.ow-mobile-shell .ow-mobile-playbar:has(.ow-mobile-dl-meta-btn) {
+  margin-bottom: 12px;
+}
+.ow-mobile-shell .ow-mobile-playbar-meta .ow-mobile-dl-meta-btn {
+  position: relative;
+  align-self: flex-start;
+  min-width: 0;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+.ow-mobile-shell .ow-mobile-playbar-meta .ow-mobile-dl-meta-btn::after {
+  content: "";
+  position: absolute;
+  inset-block: -16px -12px;
+  inset-inline: -6px;
+}
+.ow-mobile-shell .ow-mobile-playbar-meta .ow-mobile-dl-meta-btn:focus-visible {
+  outline: 1px solid var(--ow-accent-text);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 .ow-mobile-shell .ow-mobile-list-toolbar .ow-compact-dl-status {
   flex: 0 1 auto;
@@ -1279,7 +1321,7 @@ html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
 /* C01: Minimum 48dp touch target for standard mobile buttons, excluding switches, compact
    row/mini-player icons, segmented controls, compact view tabs, radio controls, and inline
    Now Playing artist links (excluded on BOTH selectors so specificity matches cleanly). */
-.ow-mobile-shell button:not(.ow-switch):not(.ow-row-icon-btn):not(.ow-mini-btn):not(.ow-compact-tab):not(.ow-np-artist-btn):not(.ow-seg button):not([role="radio"]),
+.ow-mobile-shell button:not(.ow-switch):not(.ow-row-icon-btn):not(.ow-mini-btn):not(.ow-compact-tab):not(.ow-np-artist-btn):not(.ow-mobile-dl-meta-btn):not(.ow-import-footer-next):not(.ow-seg button):not([role="radio"]),
 .ow-mobile-now-playing button:not(.ow-switch):not(.ow-row-icon-btn):not(.ow-np-artist-btn),
 .ow-mobile-queue-sheet button:not(.ow-switch):not(.ow-row-icon-btn),
 .ow-mobile-settings-nav a {

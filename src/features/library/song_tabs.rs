@@ -69,15 +69,9 @@ fn search_button() -> Element {
 #[component]
 pub fn LikedTab() -> Element {
     let liked = library().liked.clone();
-    let (done, total, busy) = crate::features::downloads::list_progress(&liked);
-    let all_downloaded = !busy && total > 0 && done == total;
-    let android_meta_below = (cfg!(target_os = "android") && all_downloaded).then(|| {
-        rsx! { crate::features::downloads::DownloadedStatus {} }
-    });
-    let android_dl = (cfg!(target_os = "android") && !liked.is_empty() && !all_downloaded).then(|| {
-        rsx! {
-            crate::features::downloads::DownloadAllButton { tracks: liked.clone(), compact: true }
-        }
+    let progress = crate::features::downloads::list_progress_detail(&liked);
+    let android_meta_below = (cfg!(target_os = "android") && progress.total > 0).then(|| {
+        rsx! { crate::features::downloads::LikedDownloadMeta { tracks: liked.clone() } }
     });
     rsx! {
         if !liked.is_empty() {
@@ -89,7 +83,6 @@ pub fn LikedTab() -> Element {
         }
         TrackList {
             sortable: true,
-            compact_controls: android_dl,
             tracks: liked,
             label: t("library.tab.liked"),
             empty: rsx! {

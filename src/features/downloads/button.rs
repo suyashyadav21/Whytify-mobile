@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 
-use super::{enqueue, list_progress};
+use super::{enqueue, list_progress, list_progress_detail};
 use crate::i18n::{t, t_args};
 use crate::model::Track;
 use crate::routes::Route;
@@ -34,6 +34,99 @@ pub fn DownloadedStatus() -> Element {
             "aria-label": "{label}",
             Icon { name: "download-done", size: 13 }
             span { class: "truncate", "{label}" }
+        }
+    }
+}
+
+/// Compact download state control rendered directly beneath the song count inside `PlayBar`
+/// on Android Liked Songs (`P8.2-UI01`), keeping Row 2 strictly `Default order` / `Select`
+/// across every download state (none, partial, queued, active, failed/retry, all downloaded).
+#[component]
+pub fn LikedDownloadMeta(tracks: Vec<Track>) -> Element {
+    let nav = use_navigator();
+    let progress = list_progress_detail(&tracks);
+    if progress.total == 0 {
+        return rsx! {};
+    }
+    if progress.busy() {
+        let label = t_args(
+            "downloads.ring",
+            &[
+                ("done", &progress.done.to_string()),
+                ("total", &progress.total.to_string()),
+            ],
+        );
+        let text = format!("{}/{}", progress.done, progress.total);
+        let title = if progress.paused {
+            t("downloads.queue.paused")
+        } else {
+            t("downloads.queue.title")
+        };
+        let r = 5.5_f64;
+        let circ = 2.0 * std::f64::consts::PI * r;
+        let share = (progress.done as f64 / progress.total as f64).clamp(0.0, 1.0);
+        let offset = circ * (1.0 - share);
+        return rsx! {
+            button {
+                r#type: "button",
+                class: "ow-mobile-dl-meta-btn inline-flex min-w-0 items-center gap-1 text-xs font-semibold leading-tight text-fg tabular-nums transition-opacity duration-(--ow-dur-hover) active:opacity-70",
+                "aria-label": "{label}",
+                title: "{title}",
+                onclick: move |_| {
+                    nav.push(Route::Library { tab: "downloads".into() });
+                },
+                if progress.active && !progress.paused {
+                    svg {
+                        class: "h-3.5 w-3.5 flex-none -rotate-90",
+                        view_box: "0 0 14 14",
+                        "aria-hidden": "true",
+                        circle { cx: "7", cy: "7", r: "{r}", fill: "none", stroke: "var(--ow-border-strong)", stroke_width: "2" }
+                        circle {
+                            cx: "7",
+                            cy: "7",
+                            r: "{r}",
+                            fill: "none",
+                            stroke: "var(--ow-accent)",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_dasharray: "{circ}",
+                            stroke_dashoffset: "{offset}",
+                        }
+                    }
+                } else {
+                    Icon { name: if progress.paused { "pause" } else { "clock" }, size: 13 }
+                }
+                span { class: "truncate", "{text}" }
+            }
+        };
+    }
+    if progress.all_downloaded() {
+        return rsx! { DownloadedStatus {} };
+    }
+    if progress.failed > 0 {
+        let retry_label = t("downloads.queue.retry");
+        let full_label = format!("{retry_label}: {}", t("downloads.queue.failed"));
+        return rsx! {
+            button {
+                r#type: "button",
+                class: "ow-mobile-dl-meta-btn ow-mobile-dl-meta-retry inline-flex min-w-0 items-center gap-1 text-xs font-semibold leading-tight text-danger transition-opacity duration-(--ow-dur-hover) active:opacity-70",
+                "aria-label": "{full_label}",
+                onclick: move |_| enqueue(&tracks),
+                Icon { name: "rotate-ccw", size: 13 }
+                span { class: "truncate", "{retry_label}" }
+            }
+        };
+    }
+    let full_label = t("downloads.download_all");
+    let visible_label = t("downloads.download_short");
+    rsx! {
+        button {
+            r#type: "button",
+            class: "ow-mobile-dl-meta-btn inline-flex min-w-0 items-center gap-1 text-xs font-semibold leading-tight text-fg transition-opacity duration-(--ow-dur-hover) active:opacity-70",
+            "aria-label": "{full_label}",
+            onclick: move |_| enqueue(&tracks),
+            Icon { name: "download", size: 13 }
+            span { class: "truncate", "{visible_label}" }
         }
     }
 }

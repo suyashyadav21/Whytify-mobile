@@ -548,9 +548,10 @@ test('Phase 8.1 RC3: opaque mobile menus, stacked import link, aligned search, c
     assert.ok(searchRs.includes('ow-mobile-search-page') && searchRs.includes('ow-mobile-search-input') && searchRs.includes('ow-mobile-search-tabs'));
     assert.ok(tailwind.includes('.ow-mobile-search-input input:focus-visible') && tailwind.includes('outline: 1px solid var(--ow-accent-text);'));
 
-    // RC3-UI04 & UI05: Liked Songs and Downloads merge Sort/Select (and Download) into compact mobile toolbar.
+    // RC3-UI04 & UI05 (refined in P8.2-UI01): Liked Songs keeps download control inside PlayBar meta_below;
+    // Downloads keeps compact two-row mobile toolbar.
     assert.ok(listRs.includes('ow-mobile-list-toolbar') && listRs.includes('compact_controls'));
-    assert.ok(songTabsRs.includes('ow-mobile-playbar') && songTabsRs.includes('compact: true'));
+    assert.ok(songTabsRs.includes('ow-mobile-playbar') && songTabsRs.includes('LikedDownloadMeta'));
     assert.ok(downloadsRs.includes('ow-mobile-playbar'));
 
     // Library tabs: scroll selected tab into view + subtle right-edge fade affordance.
@@ -603,9 +604,9 @@ test('RC5: Liked Songs PlayBar metadata, split Downloads toolbar, History inline
     const npRs = fs.readFileSync('src/features/player/mobile.rs', 'utf8');
     const palNetRs = fs.readFileSync('src/backend/palette_net.rs', 'utf8');
 
-    // RC5-UI01: Downloaded status nests under song count inside PlayBar metadata column.
-    assert.ok(dlBtnRs.includes('pub fn DownloadedStatus()'));
-    assert.ok(songTabsRs.includes('meta_below: Option<Element>') && songTabsRs.includes('DownloadedStatus'));
+    // RC5-UI01 (extended in P8.2-UI01): Download status/action nests under song count inside PlayBar metadata column.
+    assert.ok(dlBtnRs.includes('pub fn DownloadedStatus()') && dlBtnRs.includes('pub fn LikedDownloadMeta('));
+    assert.ok(songTabsRs.includes('meta_below: Option<Element>') && songTabsRs.includes('LikedDownloadMeta'));
     assert.ok(tailwind.includes('.ow-mobile-playbar-meta .ow-compact-dl-status'));
 
     // RC5-UI02: Shared split toolbar puts Sort left and Select right (48dp target).
@@ -623,4 +624,38 @@ test('RC5: Liked Songs PlayBar metadata, split Downloads toolbar, History inline
     assert.ok(npRs.includes('bg-[rgba(8,7,12,var(--ow-sa-d,.36))]') && npRs.includes('opacity-80'));
     assert.ok(!npRs.includes('bg-[rgba(8,7,12,.72)]'), 'heavy 72% black scrim removed');
     assert.ok(tailwind.includes('transform: scale(1.35);') && compiled.includes('scale(1.35)'));
+});
+
+test('Phase 8.2: Liked Songs conditional toolbar in PlayBar and flush-start/end import dialog footer', () => {
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const compiled = fs.readFileSync('assets/main.css', 'utf8');
+    const songTabsRs = fs.readFileSync('src/features/library/song_tabs.rs', 'utf8');
+    const dlBtnRs = fs.readFileSync('src/features/downloads/button.rs', 'utf8');
+    const dlModRs = fs.readFileSync('src/features/downloads/mod.rs', 'utf8');
+    const importDialogRs = fs.readFileSync('src/features/import/dialog.rs', 'utf8');
+
+    // P8.2-UI01: LikedTab always passes download state into PlayBar::meta_below (never compact_controls).
+    const likedStart = songTabsRs.indexOf('pub fn LikedTab()');
+    const likedEnd = songTabsRs.indexOf('pub fn LocalTab()', likedStart);
+    const likedBody = songTabsRs.slice(likedStart, likedEnd);
+    assert.ok(likedBody.includes('LikedDownloadMeta'));
+    assert.ok(!likedBody.includes('compact_controls:'), 'LikedTab must never push Download onto Row 2');
+    assert.ok(dlModRs.includes('pub struct ListProgress') && dlModRs.includes('pub fn list_progress_detail'));
+    assert.ok(dlBtnRs.includes('ow-mobile-dl-meta-btn') && dlBtnRs.includes('ow-mobile-dl-meta-retry'));
+    assert.ok(dlBtnRs.includes('DownloadedStatus {}'), 'all-downloaded static state preserved');
+    assert.ok(tailwind.includes('.ow-mobile-playbar-meta .ow-mobile-dl-meta-btn::after'));
+    assert.ok(tailwind.includes(':not(.ow-mobile-dl-meta-btn)'));
+    assert.ok(compiled.includes('.ow-mobile-dl-meta-btn'));
+
+    // P8.2-UI02: Import dialog footer aligns Back/Cancel/Close flush-start and Next/Confirm/Retry flush-end.
+    assert.ok(importDialogRs.includes('ow-import-footer-back') && importDialogRs.includes('ow-import-footer-next'));
+    assert.ok(tailwind.includes('.ow-import-footer-back') && tailwind.includes('padding-inline: 0 12px;'));
+    assert.ok(tailwind.includes('.ow-import-footer-next') && tailwind.includes('margin-inline-start: auto;'));
+    assert.ok(compiled.includes('.ow-import-footer-back') && compiled.includes('.ow-import-footer-next'));
+    assert.ok(!tailwind.includes('grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 10px;\n}\n.ow-mobile-shell .ow-import-dialog'));
+
+    // RC3-BACK-01 borrow fix remains intact in handle_back.
+    assert.ok(importDialogRs.includes('let step = *ctx.step.peek();'));
+    assert.ok(importDialogRs.includes('let confirming = *ctx.confirming.peek();'));
+    assert.ok(importDialogRs.includes('match back_action(step, confirming)'));
 });

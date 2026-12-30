@@ -7,7 +7,7 @@ mod button;
 mod live;
 mod queue;
 
-pub use button::{DownloadAllButton, DownloadedStatus};
+pub use button::{DownloadAllButton, LikedDownloadMeta};
 pub use queue::{QueuePanel, SidebarProgress};
 
 use std::collections::{HashSet, VecDeque};
@@ -369,21 +369,78 @@ pub fn cancel_all() {
     crate::backend::media::cancel_downloads();
 }
 
-/// Progress of one list: (downloaded, downloadable, any of its tracks queued or downloading).
-pub fn list_progress(tracks: &[Track]) -> (usize, usize, bool) {
-    let done = downloaded_ids();
-    let pending: HashSet<String> = PENDING.read().iter().map(|t| t.id.to_string()).collect();
-    let active = ACTIVE.read().as_ref().map(|t| t.id.to_string());
+/// Detailed download progress for one list of tracks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ListProgress {
+    pub done: usize,
+    pub total: usize,
+    pub queued: usize,
+    pub active: bool,
+    pub failed: usize,
+    pub paused: bool,
+}
+
+impl ListProgress {
+    pub fn busy(self) -> bool {
+        self.active || self.queued > 0
+    }
+
+    pub fn all_downloaded(self) -> bool {
+        !self.busy() && self.total > 0 && self.done == self.total
+    }
+}
+
+fn compute_list_progress(
+    tracks: &[Track],
+    done: &HashSet<String>,
+    pending: &HashSet<String>,
+    active: Option<&str>,
+    failed: &HashSet<String>,
+    paused: bool,
+) -> ListProgress {
     let mut seen = HashSet::new();
     let list: Vec<&Track> = tracks
         .iter()
         .filter(|t| downloadable(t) && seen.insert(t.id.to_string()))
         .collect();
     let finished = list.iter().filter(|t| done.contains(t.id.as_str())).count();
-    let busy = list
+    let active_hit = active.is_some_and(|aid| list.iter().any(|t| t.id.as_str() == aid));
+    let queued = list
         .iter()
-        .any(|t| pending.contains(t.id.as_str()) || active.as_deref() == Some(t.id.as_str()));
-    (finished, list.len(), busy)
+        .filter(|t| pending.contains(t.id.as_str()) && active != Some(t.id.as_str()))
+        .count();
+    let failed_count = list
+        .iter()
+        .filter(|t| !done.contains(t.id.as_str()) && failed.contains(t.id.as_str()))
+        .count();
+    ListProgress {
+        done: finished,
+        total: list.len(),
+        queued,
+        active: active_hit,
+        failed: failed_count,
+        paused,
+    }
+}
+
+/// Detailed progress of one list, including queued, active, failed, and paused states.
+pub fn list_progress_detail(tracks: &[Track]) -> ListProgress {
+    let done = downloaded_ids();
+    let pending: HashSet<String> = PENDING.read().iter().map(|t| t.id.to_string()).collect();
+    let active = ACTIVE.read().as_ref().map(|t| t.id.to_string());
+    let failed: HashSet<String> = FAILED
+        .read()
+        .iter()
+        .map(|(t, _)| t.id.to_string())
+        .collect();
+    let paused = *PAUSED.read();
+    compute_list_progress(tracks, &done, &pending, active.as_deref(), &failed, paused)
+}
+
+/// Progress of one list: (downloaded, downloadable, any of its tracks queued or downloading).
+pub fn list_progress(tracks: &[Track]) -> (usize, usize, bool) {
+    let p = list_progress_detail(tracks);
+    (p.done, p.total, p.busy())
 }
 
 #[cfg(test)]
@@ -395,6 +452,82 @@ mod tests {
             id: id.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn list_progress_detail_covers_all_liked_states() {
+        let a = tr("aaaaaaaaaaa");
+        let b = tr("bbbbbbbbbbb");
+        let local = tr("local-123");
+        let empty: HashSet<String> = HashSet::new();
+        let both = vec![a.clone(), b.clone()];
+
+        // Empty & local-only
+        let p_empty = compute_list_progress(&[], &empty, &empty, None, &empty, false);
+        assert_eq!(p_empty.total, 0);
+        assert!(!p_empty.busy() && !p_empty.all_downloaded());
+        let p_local = compute_list_progress(
+            std::slice::from_ref(&local),
+            &empty,
+            &empty,
+            None,
+            &empty,
+            false,
+        );
+        assert_eq!(p_local.total, 0);
+
+        // None downloaded & partial & all downloaded
+        let done_a: HashSet<String> = ["aaaaaaaaaaa".to_string()].into();
+        let done_ab: HashSet<String> =
+            ["aaaaaaaaaaa".to_string(), "bbbbbbbbbbb".to_string()].into();
+        let p_none = compute_list_progress(&both, &empty, &empty, None, &empty, false);
+        assert_eq!((p_none.done, p_none.total, p_none.busy()), (0, 2, false));
+        let p_part = compute_list_progress(&both, &done_a, &empty, None, &empty, false);
+        assert_eq!(
+            (p_part.done, p_part.total, p_part.all_downloaded()),
+            (1, 2, false)
+        );
+        let p_all = compute_list_progress(&both, &done_ab, &empty, None, &empty, false);
+        assert!(p_all.all_downloaded());
+
+        // Single-song list
+        let p_one = compute_list_progress(
+            std::slice::from_ref(&a),
+            &empty,
+            &empty,
+            None,
+            &empty,
+            false,
+        );
+        assert_eq!((p_one.done, p_one.total), (0, 1));
+        let p_one_done = compute_list_progress(
+            std::slice::from_ref(&a),
+            &done_a,
+            &empty,
+            None,
+            &empty,
+            false,
+        );
+        assert!(p_one_done.all_downloaded());
+
+        // Queued, active, paused
+        let pend_b: HashSet<String> = ["bbbbbbbbbbb".to_string()].into();
+        let p_q = compute_list_progress(&both, &done_a, &pend_b, None, &empty, false);
+        assert!(p_q.busy() && !p_q.active && p_q.queued == 1);
+        let p_act =
+            compute_list_progress(&both, &done_a, &pend_b, Some("bbbbbbbbbbb"), &empty, false);
+        assert!(p_act.busy() && p_act.active && p_act.queued == 0);
+        let p_paused = compute_list_progress(&both, &done_a, &pend_b, None, &empty, true);
+        assert!(p_paused.busy() && p_paused.paused);
+
+        // Failed / retry ignores tracks already downloaded
+        let failed_ab: HashSet<String> =
+            ["aaaaaaaaaaa".to_string(), "bbbbbbbbbbb".to_string()].into();
+        let p_fail = compute_list_progress(&both, &done_a, &empty, None, &failed_ab, false);
+        assert_eq!(
+            (p_fail.failed, p_fail.busy(), p_fail.all_downloaded()),
+            (1, false, false)
+        );
     }
 
     #[test]
