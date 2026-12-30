@@ -6,8 +6,6 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-#[cfg(any(target_os = "android", test))]
-use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -385,15 +383,16 @@ fn blurred_key(url: &str) -> String {
 }
 
 #[cfg(any(target_os = "android", test))]
-fn blurred_in_flight() -> &'static Mutex<HashMap<String, Arc<tokio::sync::Notify>>> {
-    static MAP: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Notify>>>> = OnceLock::new();
+fn blurred_in_flight() -> &'static Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>> {
+    static MAP: OnceLock<Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>> =
+        OnceLock::new();
     MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 #[cfg(any(target_os = "android", test))]
 struct BlurredFlightGuard {
     key: String,
-    notify: Arc<tokio::sync::Notify>,
+    tx: tokio::sync::watch::Sender<bool>,
 }
 
 #[cfg(any(target_os = "android", test))]
@@ -402,14 +401,15 @@ impl Drop for BlurredFlightGuard {
         if let Ok(mut map) = blurred_in_flight().lock() {
             map.remove(&self.key);
         }
-        self.notify.notify_waiters();
+        // Always wake subscribers (even if leader errored, panicked, or was cancelled).
+        let _ = self.tx.send(true);
     }
 }
 
 #[cfg(any(target_os = "android", test))]
 enum BlurredFlightSlot {
     Leader(BlurredFlightGuard),
-    Wait(Arc<tokio::sync::Notify>),
+    Wait(tokio::sync::watch::Receiver<bool>),
     Unavailable,
 }
 
@@ -419,13 +419,14 @@ fn acquire_blurred_flight(key: &str) -> BlurredFlightSlot {
         return BlurredFlightSlot::Unavailable;
     };
     if let Some(existing) = map.get(key) {
-        return BlurredFlightSlot::Wait(Arc::clone(existing));
+        // Subscribing under the mutex eliminates Tokio Notify's lazy-poll missed wakeup race.
+        return BlurredFlightSlot::Wait(existing.subscribe());
     }
-    let notify = Arc::new(tokio::sync::Notify::new());
-    map.insert(key.to_owned(), Arc::clone(&notify));
+    let (tx, _rx) = tokio::sync::watch::channel(false);
+    map.insert(key.to_owned(), tx.clone());
     BlurredFlightSlot::Leader(BlurredFlightGuard {
         key: key.to_owned(),
-        notify,
+        tx,
     })
 }
 
@@ -472,13 +473,10 @@ pub async fn blurred_backdrop_for(url: &str) -> Option<String> {
     let key = blurred_key(url);
     let _guard = match acquire_blurred_flight(&key) {
         BlurredFlightSlot::Leader(g) => g,
-        BlurredFlightSlot::Wait(notify) => {
-            let notified = notify.notified();
-            // Re-check cache after registering `notified` to avoid losing a race with `Drop`.
-            if let Some(hit) = cached_blurred_backdrop(url) {
-                return Some(hit);
-            }
-            notified.await;
+        BlurredFlightSlot::Wait(mut rx) => {
+            // Race-free: `watch::Receiver::wait_for` resolves immediately if leader already
+            // sent `true` or dropped before this future is first polled.
+            let _ = rx.wait_for(|&done| done).await;
             return cached_blurred_backdrop(url);
         }
         BlurredFlightSlot::Unavailable => return None,
@@ -739,12 +737,12 @@ mod tests {
             BlurredFlightSlot::Leader(g) => g,
             _ => panic!("first caller must be leader"),
         };
-        let waiter_notify = match acquire_blurred_flight(&key) {
-            BlurredFlightSlot::Wait(n) => n,
+        let mut waiter_rx = match acquire_blurred_flight(&key) {
+            BlurredFlightSlot::Wait(rx) => rx,
             _ => panic!("second caller must wait on leader"),
         };
         let wait_task = tokio::spawn(async move {
-            waiter_notify.notified().await;
+            let _ = waiter_rx.wait_for(|&done| done).await;
             true
         });
         tokio::task::yield_now().await;
@@ -755,5 +753,24 @@ mod tests {
             .expect("waiter woke promptly")
             .expect("waiter task succeeded"));
         assert!(!blurred_in_flight().lock().unwrap().contains_key(&key));
+
+        // Race-free completion BEFORE waiter's first poll (the exact lazy-Notify hazard fixed in RC3).
+        let key2 = format!("rc-ambient-flight-early-{}", std::process::id());
+        let leader2 = match acquire_blurred_flight(&key2) {
+            BlurredFlightSlot::Leader(g) => g,
+            _ => panic!("leader2"),
+        };
+        let mut early_rx = match acquire_blurred_flight(&key2) {
+            BlurredFlightSlot::Wait(rx) => rx,
+            _ => panic!("waiter2"),
+        };
+        drop(leader2);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), early_rx.wait_for(|&done| done))
+                .await
+                .expect("early-completed waiter must never hang")
+                .is_ok()
+        );
+        assert!(!blurred_in_flight().lock().unwrap().contains_key(&key2));
     }
 }

@@ -21,8 +21,18 @@ use crate::ui::{
 #[component]
 fn PlayBar(tracks: Vec<Track>, children: Element) -> Element {
     let (a, b) = (tracks.clone(), tracks.clone());
+    let cls = if cfg!(target_os = "android") {
+        "ow-mobile-playbar mb-2 flex flex-wrap items-center gap-2.5"
+    } else {
+        "mb-5 flex flex-wrap items-center gap-3"
+    };
+    let count_cls = if cfg!(target_os = "android") {
+        "ml-1 text-sm font-medium text-muted"
+    } else {
+        "ml-2 text-sm font-medium text-muted"
+    };
     rsx! {
-        div { class: "mb-5 flex flex-wrap items-center gap-3",
+        div { class: cls,
             GradientPlayButton { size: PlaySize::Md, label: t("common.play"), onclick: move |_| play_all(&a) }
             Button {
                 variant: ButtonVariant::Secondary,
@@ -30,8 +40,10 @@ fn PlayBar(tracks: Vec<Track>, children: Element) -> Element {
                 onclick: move |_| shuffle_all(&b),
                 {t("common.shuffle")}
             }
-            span { class: "ml-2 text-sm font-medium text-muted", {t_count("common.songs", tracks.len())} }
-            div { class: "ml-auto flex items-center gap-2", {children} }
+            span { class: count_cls, {t_count("common.songs", tracks.len())} }
+            if !cfg!(target_os = "android") {
+                div { class: "ml-auto flex items-center gap-2", {children} }
+            }
         }
     }
 }
@@ -45,14 +57,22 @@ fn search_button() -> Element {
 #[component]
 pub fn LikedTab() -> Element {
     let liked = library().liked.clone();
+    let android_dl = (cfg!(target_os = "android") && !liked.is_empty()).then(|| {
+        rsx! {
+            crate::features::downloads::DownloadAllButton { tracks: liked.clone(), compact: true }
+        }
+    });
     rsx! {
         if !liked.is_empty() {
             PlayBar { tracks: liked.clone(),
-                crate::features::downloads::DownloadAllButton { tracks: liked.clone() }
+                if !cfg!(target_os = "android") {
+                    crate::features::downloads::DownloadAllButton { tracks: liked.clone() }
+                }
             }
         }
         TrackList {
             sortable: true,
+            compact_controls: android_dl,
             tracks: liked,
             label: t("library.tab.liked"),
             empty: rsx! {

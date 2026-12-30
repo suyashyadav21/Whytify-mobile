@@ -147,13 +147,14 @@ pub fn LinkStep(ctx: Ctx) -> Element {
         Kind::Youtube => t("import.source.youtube"),
         Kind::Apple => t("import.source.apple"),
     };
+    let is_android = cfg!(target_os = "android");
     rsx! {
-        div { class: "flex flex-col gap-4",
+        div { class: "flex min-w-0 flex-col gap-4",
             h3 { class: "ow-display text-lg font-bold text-fg", "{heading}" }
-            div { class: "flex items-start gap-2",
+            div { class: if is_android { "ow-import-link-stack flex min-w-0 flex-col gap-2.5" } else { "flex items-start gap-2" },
                 TextInput {
                     id: "ow-imp-link",
-                    class: "min-w-0 flex-1",
+                    class: "min-w-0 w-full flex-1",
                     label: t("import.link.label"),
                     value: input,
                     placeholder: placeholder(kind),
@@ -166,7 +167,7 @@ pub fn LinkStep(ctx: Ctx) -> Element {
                 Button {
                     variant: ButtonVariant::Secondary,
                     icon: "clipboard-paste",
-                    class: "mt-[27px]",
+                    class: if is_android { "ow-import-paste-btn w-full justify-center" } else { "mt-[27px]" },
                     onclick: move |_| ctx.paste(),
                     {t("import.paste")}
                 }

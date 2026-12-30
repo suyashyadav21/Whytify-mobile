@@ -23,10 +23,20 @@ pub fn ring_offset(done: usize, total: usize) -> f64 {
 }
 
 #[component]
-pub fn DownloadAllButton(tracks: Vec<Track>) -> Element {
+pub fn DownloadAllButton(tracks: Vec<Track>, #[props(default)] compact: bool) -> Element {
     let nav = use_navigator();
     let (done, total, busy) = list_progress(&tracks);
-    let pill = "inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold text-fg ring-1 ring-line-strong transition-[background-color] duration-(--ow-dur-hover) hover:bg-hover active:bg-press disabled:pointer-events-none disabled:opacity-50";
+    let pill = if compact {
+        "ow-compact-dl-btn inline-flex min-h-10 items-center gap-1.5 rounded-md px-3 text-sm font-semibold text-fg ring-1 ring-line-strong transition-[background-color] duration-(--ow-dur-hover) hover:bg-hover active:bg-press disabled:pointer-events-none disabled:opacity-50"
+    } else {
+        "inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold text-fg ring-1 ring-line-strong transition-[background-color] duration-(--ow-dur-hover) hover:bg-hover active:bg-press disabled:pointer-events-none disabled:opacity-50"
+    };
+    let full_label = t("downloads.download_all");
+    let visible_label = if compact {
+        t("downloads.download_short")
+    } else {
+        full_label.clone()
+    };
     if busy {
         let circumference = 2.0 * std::f64::consts::PI * RING_R;
         let offset = ring_offset(done, total);
@@ -77,10 +87,11 @@ pub fn DownloadAllButton(tracks: Vec<Track>) -> Element {
         button {
             r#type: "button",
             class: "{pill}",
+            "aria-label": "{full_label}",
             disabled: total == 0,
             onclick: move |_| enqueue(&tracks),
             Icon { name: "download", size: 16 }
-            {t("downloads.download_all")}
+            "{visible_label}"
         }
     }
 }

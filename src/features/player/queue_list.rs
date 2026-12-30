@@ -220,7 +220,6 @@ fn NowRow(entry: QueueEntry, playing: bool) -> Element {
 
 #[component]
 fn QueueRow(entry: QueueEntry, first: bool, last: bool) -> Element {
-    let mut actions_open = use_signal(|| false);
     let uid = entry.uid;
     let artists = entry.track.artists_label();
     let duration = format_time(entry.track.duration_ms as f64 / 1000.0);
@@ -258,54 +257,33 @@ fn QueueRow(entry: QueueEntry, first: bool, last: bool) -> Element {
                 span { class: "text-xs tabular-nums text-muted", "{duration}" }
             }
             if cfg!(target_os = "android") {
-                IconButton {
-                    icon: if actions_open() { "x" } else { "ellipsis" },
-                    label: t("common.more"),
-                    size: IconButtonSize::Sm,
-                    expanded: actions_open(),
-                    haspopup: "menu",
-                    onclick: move |_| actions_open.set(!actions_open()),
-                }
-                if actions_open() {
-                    div {
-                        role: "menu",
-                        "aria-label": t("common.more"),
-                        "data-ow-overlay": "menu",
-                        class: "absolute bottom-full right-0 z-50 mb-1 min-w-[220px] rounded-lg border border-line bg-surface p-1.5 shadow-[var(--ow-shadow-pop)]",
-                        button {
-                            r#type: "button",
-                            role: "menuitem",
-                            class: "flex h-12 w-full items-center gap-3 rounded-md px-3 text-left text-sm text-fg hover:bg-hover",
-                            onclick: move |_| { actions_open.set(false); ctl::play_uid(uid); },
-                            Icon { name: "play", size: 18 }
-                            span { {t("queue.play_now")} }
-                        }
-                        button {
-                            r#type: "button",
-                            role: "menuitem",
-                            disabled: first,
-                            class: "flex h-12 w-full items-center gap-3 rounded-md px-3 text-left text-sm text-fg hover:bg-hover disabled:opacity-50",
-                            onclick: move |_| { actions_open.set(false); ctl::move_uid_by(uid, -1); },
-                            Icon { name: "arrow-up", size: 18 }
-                            span { {t("queue.move_up")} }
-                        }
-                        button {
-                            r#type: "button",
-                            role: "menuitem",
-                            disabled: last,
-                            class: "flex h-12 w-full items-center gap-3 rounded-md px-3 text-left text-sm text-fg hover:bg-hover disabled:opacity-50",
-                            onclick: move |_| { actions_open.set(false); ctl::move_uid_by(uid, 1); },
-                            Icon { name: "arrow-down", size: 18 }
-                            span { {t("queue.move_down")} }
-                        }
-                        button {
-                            r#type: "button",
-                            role: "menuitem",
-                            class: "flex h-12 w-full items-center gap-3 rounded-md px-3 text-left text-sm text-danger-text hover:bg-hover",
-                            onclick: move |_| { actions_open.set(false); ctl::remove_uid(uid); },
-                            Icon { name: "x", size: 18 }
-                            span { {t("queue.remove")} }
-                        }
+                DropdownMenu {
+                    icon: "ellipsis",
+                    aria_label: t("common.more"),
+                    align: MenuAlign::End,
+                    trigger_class: "h-10 w-10",
+                    MenuItem {
+                        icon: "play",
+                        label: t("queue.play_now"),
+                        onselect: move |_| ctl::play_uid(uid),
+                    }
+                    MenuItem {
+                        icon: "arrow-up",
+                        label: t("queue.move_up"),
+                        disabled: first,
+                        onselect: move |_| ctl::move_uid_by(uid, -1),
+                    }
+                    MenuItem {
+                        icon: "arrow-down",
+                        label: t("queue.move_down"),
+                        disabled: last,
+                        onselect: move |_| ctl::move_uid_by(uid, 1),
+                    }
+                    MenuItem {
+                        icon: "x",
+                        label: t("queue.remove"),
+                        danger: true,
+                        onselect: move |_| ctl::remove_uid(uid),
                     }
                 }
             } else {

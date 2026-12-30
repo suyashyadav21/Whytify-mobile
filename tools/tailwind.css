@@ -980,6 +980,156 @@ html:has(.ow-mobile-shell) .ow-glass,
 .ow-mobile-shell .ow-mobile-now-playing img.ow-np-preblur {
   filter: none;
 }
+/* RC3-UI01: Opaque elevated menu surface on mobile (zero live backdrop-filter, zero bleed-through).
+   Applies to Queue row action menus and every shared DropdownMenu / ContextMenu on mobile. */
+html:has(.ow-mobile-shell) dialog[role="menu"].ow-glass,
+.ow-mobile-shell dialog[role="menu"].ow-glass {
+  background: var(--ow-glass-solid);
+  border: 1px solid var(--ow-border-strong);
+  box-shadow: var(--ow-panel-edge), var(--ow-shadow-pop);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html:has(.ow-mobile-shell) dialog[role="menu"] {
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px);
+}
+html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
+  min-height: 48px;
+}
+/* RC3-UI02: Bring a playlist dialog mobile layout — full-width URL input stacked above
+   Paste from clipboard, scrollable body, keyboard-accessible balanced footer. */
+.ow-mobile-shell .ow-dialog-backdrop:has(.ow-import-dialog) {
+  padding: max(12px, env(safe-area-inset-top, 0px)) 16px max(12px, env(safe-area-inset-bottom, 0px));
+}
+.ow-mobile-shell .ow-import-dialog {
+  max-height: 100%;
+  width: 100%;
+  max-width: min(100%, 520px);
+}
+.ow-mobile-shell .ow-import-dialog .ow-dialog-head {
+  align-items: center;
+  gap: 8px;
+  padding: 16px 16px 0 16px;
+}
+.ow-mobile-shell .ow-import-dialog .ow-dialog-title {
+  font-size: 1.25rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.ow-mobile-shell .ow-import-dialog .ow-dialog-body {
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+.ow-mobile-shell .ow-import-dialog .ow-import-link-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ow-mobile-shell .ow-import-dialog .ow-import-link-stack input {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  height: 46px;
+}
+.ow-mobile-shell .ow-import-dialog .ow-import-paste-btn {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+  margin-top: 0;
+}
+.ow-mobile-shell .ow-import-dialog .ow-dialog-footer {
+  padding: 12px 16px;
+  flex: 0 0 auto;
+}
+.ow-mobile-shell .ow-import-dialog .ow-dialog-footer:has(.ow-import-footer-btn) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ow-mobile-shell .ow-import-dialog .ow-import-footer-btn {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+}
+/* RC3-UI03: Search screen consistent mobile horizontal boundaries, compact spacing, and thin
+   accessible focus indicator. */
+.ow-mobile-shell .ow-mobile-search-page {
+  width: 100%;
+  min-width: 0;
+}
+.ow-mobile-shell .ow-mobile-search-input {
+  width: 100%;
+  min-width: 0;
+}
+.ow-mobile-shell .ow-mobile-search-input input:focus-visible {
+  outline: 1px solid var(--ow-accent-text);
+  outline-offset: 0;
+  border-color: var(--ow-accent-text);
+}
+.ow-mobile-shell .ow-mobile-search-tabs {
+  width: 100%;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 2px;
+  padding: 2px;
+  border-bottom: 1px solid var(--ow-border);
+  border-radius: 10px;
+}
+.ow-mobile-shell .ow-mobile-search-tabs button {
+  flex: 1 0 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 10px;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  margin-bottom: 0;
+}
+.ow-mobile-shell .ow-mobile-search-page .ow-mobile-list-toolbar {
+  margin-bottom: 6px;
+}
+/* RC3-UI04 & RC3-UI05: Compact two-row mobile toolbars for Liked Songs and Downloads. */
+.ow-mobile-shell .ow-mobile-playbar {
+  min-width: 0;
+  row-gap: 8px;
+}
+.ow-mobile-shell .ow-mobile-list-toolbar {
+  width: 100%;
+  min-width: 0;
+  row-gap: 8px;
+}
+.ow-mobile-shell .ow-mobile-list-toolbar .ow-compact-dl-btn,
+.ow-mobile-shell .ow-mobile-list-toolbar .ow-mobile-select-btn,
+.ow-mobile-shell .ow-mobile-list-toolbar button {
+  min-height: 44px;
+  min-width: 0;
+  padding-inline: 12px;
+}
+/* Library tabs: compact spacing + subtle trailing scroll affordance on narrow phones. */
+.ow-mobile-shell .ow-mobile-library-tabs {
+  width: 100%;
+  max-width: 100%;
+  padding: 4px;
+  gap: 2px;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 18px), rgba(0, 0, 0, 0.35) 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 18px), rgba(0, 0, 0, 0.35) 100%);
+}
+.ow-mobile-shell .ow-mobile-library-tabs button {
+  min-height: 40px;
+  min-width: 0;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+@media (min-width: 600px) {
+  .ow-mobile-shell .ow-mobile-library-tabs {
+    width: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
 /* P76-01 & P76-02: Permanent Hybrid Glass H mobile chrome — opaque theme-token fills with subtle
    accent sheen, hairline edges, non-color-mix fallbacks for Chromium <111, and zero live
    backdrop-filter across normal, Low Power, and reduced-motion modes (explicitly overridden at

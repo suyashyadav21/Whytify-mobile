@@ -164,6 +164,9 @@ pub fn TrackList(
     #[props(default)] header_title: Option<Element>,
     #[props(default)] toolbar_leading: Option<Element>,
     #[props(default)] selection_leading: Option<Element>,
+    /// Optional controls merged into the compact single-row mobile toolbar alongside Sort & Select.
+    #[props(default)]
+    compact_controls: Option<Element>,
     /// Show source pills for every provider (including YouTube Music, used in search results).
     #[props(default)]
     show_all_sources: bool,
@@ -315,7 +318,44 @@ pub fn TrackList(
         Vec::new()
     };
     let (queue_set, playlist_set, download_set) = (picked.clone(), picked.clone(), picked.clone());
+    let mobile_combined_toolbar = cfg!(target_os = "android")
+        && framed
+        && header_title.is_none()
+        && toolbar_leading.is_none()
+        && !selecting()
+        && ((sortable && len > 1) || compact_controls.is_some());
     rsx! {
+        if mobile_combined_toolbar {
+            div { class: "ow-mobile-list-toolbar mb-2 flex flex-wrap items-center gap-2",
+                {compact_controls}
+                if len > 1 || selection_leading.is_some() {
+                    div { class: "ml-auto flex flex-wrap items-center justify-end gap-1.5",
+                        if sortable && len > 1 {
+                            SortControl {
+                                value: sort(),
+                                on_change: move |s| {
+                                    selected.write().clear();
+                                    sort.set(s);
+                                },
+                            }
+                        }
+                        {selection_leading}
+                        if len > 1 {
+                            Button {
+                                variant: ButtonVariant::Ghost,
+                                size: ButtonSize::Sm,
+                                icon: "check",
+                                class: "ow-mobile-select-btn",
+                                onclick: move |_| {
+                                    selecting.set(true);
+                                },
+                                {t("bulk.select")}
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         if toolbar_leading.is_some() || (sortable && len > 1) {
             div { class: "mb-2 flex flex-wrap items-center gap-2",
                 {toolbar_leading}
@@ -400,6 +440,7 @@ pub fn TrackList(
             }
         } else if let Some(title) = header_title {
             div { class: "ow-tracklist-head mb-1.5 flex min-h-9 items-center", {title} }
+        }
         }
         div {
             class: "{frame} ow-mobile-track-list",

@@ -99,6 +99,7 @@ pub fn ImportDialog() -> Element {
             on_close: move |_| request_close(ctx),
             title: t("import.title"),
             size: DialogSize::Md,
+            class: "ow-import-dialog",
             footer: footer(ctx),
             if (ctx.confirming)() {
                 ConfirmClose { ctx }
@@ -187,9 +188,19 @@ fn footer(ctx: Ctx) -> Option<Element> {
 
 fn link_footer(ctx: Ctx) -> Element {
     let valid = matches!(check_link(&(ctx.input)()), LinkCheck::Valid(_));
+    let back_cls = if cfg!(target_os = "android") {
+        "ow-import-footer-btn"
+    } else {
+        "mr-auto"
+    };
+    let next_cls = if cfg!(target_os = "android") {
+        "ow-import-footer-btn"
+    } else {
+        ""
+    };
     rsx! {
-        Button { variant: ButtonVariant::Ghost, class: "mr-auto", icon: "arrow-left", onclick: move |_| ctx.back(), {t("common.back")} }
-        Button { id: "ow-imp-continue", disabled: !valid, onclick: move |_| ctx.submit(), {t("common.continue")} }
+        Button { variant: ButtonVariant::Ghost, class: back_cls, icon: "arrow-left", onclick: move |_| ctx.back(), {t("common.back")} }
+        Button { id: "ow-imp-continue", class: next_cls, disabled: !valid, onclick: move |_| ctx.submit(), {t("common.continue")} }
     }
 }
 

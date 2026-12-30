@@ -26,16 +26,26 @@ pub fn DownloadsTab() -> Element {
     let total = size_text(downloads::total_bytes());
     let (a, b, list) = (tracks.clone(), tracks.clone(), tracks.clone());
     let ids: Vec<String> = tracks.iter().map(|t| t.id.to_string()).collect();
+    let row_cls = if cfg!(target_os = "android") {
+        "ow-mobile-playbar mb-2 flex flex-wrap items-center gap-2.5"
+    } else {
+        "mb-5 flex flex-wrap items-center gap-3"
+    };
+    let count_cls = if cfg!(target_os = "android") {
+        "ml-1 text-sm font-medium text-muted"
+    } else {
+        "ml-2 text-sm font-medium text-muted"
+    };
     rsx! {
         QueuePanel {}
         if !tracks.is_empty() {
-            div { class: "mb-5 flex flex-wrap items-center gap-3",
+            div { class: row_cls,
                 GradientPlayButton { size: PlaySize::Md, label: t("common.play"), onclick: move |_| play_all(&a) }
                 Button { variant: ButtonVariant::Secondary, icon: "shuffle", onclick: move |_| shuffle_all(&b), {t("common.shuffle")} }
                 if !cfg!(target_os = "android") {
                     Button { variant: ButtonVariant::Secondary, icon: "folder-open", onclick: move |_| downloads::export(ids.clone()), {t("downloads.export_all")} }
                 }
-                span { class: "ml-2 text-sm font-medium text-muted",
+                span { class: count_cls,
                     {t_args("downloads.summary", &[("songs", &t_count("common.songs", tracks.len())), ("size", &total)])}
                 }
             }

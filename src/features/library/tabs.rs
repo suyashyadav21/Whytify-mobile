@@ -18,6 +18,14 @@ pub fn LibraryTabs(
     let values: Vec<String> = items.iter().map(|i| i.value.clone()).collect();
     let current = values.iter().position(|v| *v == value).unwrap_or(0);
     let group_c = group.clone();
+    let active_tab_id = tab_id(&group, &value);
+    use_effect(use_reactive!(|active_tab_id| {
+        if cfg!(target_os = "android") {
+            document::eval(&format!(
+                "document.getElementById('{active_tab_id}')?.scrollIntoView({{block:'nearest',inline:'nearest'}})"
+            ));
+        }
+    }));
     let mobile_class = if cfg!(target_os = "android") {
         "ow-mobile-library-tabs"
     } else {

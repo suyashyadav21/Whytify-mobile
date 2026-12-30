@@ -103,9 +103,11 @@ pub fn Privacy() -> Element {
                 p { "A previous data reset did not finish. Some app-managed files may still remain. Whytify does not automatically resume deletion on startup. Use Delete all my data below to retry safely — unrelated files are never touched." }
             }
         }
-        Banner { kind: BannerKind::Success, title: t("settings.privacy.headline"),
-            p { {t("settings.privacy.body")} }
-            p { class: "mt-2", {t("settings.privacy.except")} }
+        Banner {
+            kind: BannerKind::Success,
+            title: t(if cfg!(target_os = "android") { "settings.privacy.headline.android" } else { "settings.privacy.headline" }),
+            p { {t(if cfg!(target_os = "android") { "settings.privacy.body.android" } else { "settings.privacy.body" })} }
+            p { class: "mt-2", {t(if cfg!(target_os = "android") { "settings.privacy.except.android" } else { "settings.privacy.except" })} }
         }
         h3 { class: "mb-2 mt-6 text-base font-semibold text-fg", {t("settings.privacy.list_title")} }
         Card {

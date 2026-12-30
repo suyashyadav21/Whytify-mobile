@@ -41,7 +41,7 @@ pub fn Storage() -> Element {
     rsx! {
         SectionTitle { title: t("settings.section.storage"), intro: t("settings.storage.help"), icon: "hard-drive" }
         Card {
-            Row { label: t("settings.storage.cache_title"), help: t("settings.storage.cache_title.help"),
+            Row { label: t("settings.storage.cache_title"), help: t(if cfg!(target_os = "android") { "settings.storage.cache_title.help.android" } else { "settings.storage.cache_title.help" }),
                 {usage}
             }
             Row { label: t("settings.storage.folder"), help: t("settings.storage.folder.help"),

@@ -218,12 +218,28 @@ pub fn Search(q: String) -> Element {
         .iter()
         .map(|t_| TabItem::new(t_.value(), t(t_.label_key())))
         .collect();
+    let page_cls = if cfg!(target_os = "android") {
+        "ow-mobile-search-page"
+    } else {
+        ""
+    };
+    let input_cls = if cfg!(target_os = "android") {
+        "ow-mobile-search-input mb-2.5"
+    } else {
+        "mb-4"
+    };
+    let tabs_cls = if cfg!(target_os = "android") {
+        "ow-seg ow-mobile-search-tabs mb-2"
+    } else {
+        "ow-seg mb-6"
+    };
     rsx! {
         Page { title: t("search.title"),
+            div { class: "{page_cls} flex min-w-0 flex-col",
             if cfg!(target_os = "android") {
                 SearchInput {
                     id: "ow-mobile-search",
-                    class: "mb-4",
+                    class: input_cls,
                     value: raw_draft(),
                     aria_label: t("search.aria_label"),
                     placeholder: t("search.placeholder"),
@@ -262,13 +278,13 @@ pub fn Search(q: String) -> Element {
             if idle {
                 IdleView {}
             } else {
-                div { class: "ow-enter",
+                div { class: "ow-enter min-w-0",
                 Tabs {
                     items,
                     value: tab().value(),
                     group: GROUP,
                     aria_label: t("search.title"),
-                    class: "ow-seg mb-6",
+                    class: tabs_cls,
                     on_change: move |v: String| picked.set(Tab::parse(&v)),
                 }
                 TabPanel { value: tab().value(), group: GROUP, focusable: false,
@@ -281,6 +297,7 @@ pub fn Search(q: String) -> Element {
                     }
                 }
                 }
+            }
             }
         }
     }

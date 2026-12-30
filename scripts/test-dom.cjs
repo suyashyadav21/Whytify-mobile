@@ -518,5 +518,47 @@ test('Phase 8.1 RC2: NowPlaying static preblur ignores Android default LOW_POWER
 
     // Single-flight waiter and normalized key keep concurrent requests deduped without live blur.
     assert.ok(paletteNetRs.includes('fn blurred_key(url: &str) -> String') && paletteNetRs.includes('url_key(&small_url(url))'));
-    assert.ok(paletteNetRs.includes('BlurredFlightSlot::Wait(notify)') && paletteNetRs.includes('notify.notified()'));
+    assert.ok(paletteNetRs.includes('BlurredFlightSlot::Wait(mut rx)') && paletteNetRs.includes('rx.wait_for(|&done| done)'));
+});
+
+test('Phase 8.1 RC3: opaque mobile menus, stacked import link, aligned search, compact toolbars, and library tabs', () => {
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const queueRs = fs.readFileSync('src/features/player/queue_list.rs', 'utf8');
+    const importLinkRs = fs.readFileSync('src/features/import/link_step.rs', 'utf8');
+    const importDialogRs = fs.readFileSync('src/features/import/dialog.rs', 'utf8');
+    const searchRs = fs.readFileSync('src/features/search/page.rs', 'utf8');
+    const songTabsRs = fs.readFileSync('src/features/library/song_tabs.rs', 'utf8');
+    const downloadsRs = fs.readFileSync('src/features/library/downloads_tab.rs', 'utf8');
+    const listRs = fs.readFileSync('src/features/tracks/list.rs', 'utf8');
+    const libTabsRs = fs.readFileSync('src/features/library/tabs.rs', 'utf8');
+    const enJson = JSON.parse(fs.readFileSync('assets/locales/en.json', 'utf8'));
+
+    // RC3-UI01: Mobile menus are opaque (--ow-glass-solid) with zero live blur; Queue uses shared DropdownMenu.
+    assert.ok(tailwind.includes('dialog[role="menu"].ow-glass'));
+    assert.ok(tailwind.match(/dialog\[role="menu"\]\.ow-glass\s*\{[^}]*var\(--ow-glass-solid\)/));
+    assert.ok(!queueRs.includes('bg-surface p-1.5 shadow-[var(--ow-shadow-pop)]'), 'transparent Queue div menu removed');
+    assert.ok(queueRs.includes('DropdownMenu') && queueRs.includes('queue.play_now') && queueRs.includes('queue.move_up') && queueRs.includes('queue.move_down') && queueRs.includes('queue.remove'));
+
+    // RC3-UI02: Import link step stacks vertically on mobile with full-width input and paste button.
+    assert.ok(importDialogRs.includes('ow-import-dialog') && importDialogRs.includes('ow-import-footer-btn'));
+    assert.ok(importLinkRs.includes('ow-import-link-stack') && importLinkRs.includes('ow-import-paste-btn'));
+    assert.ok(tailwind.includes('.ow-import-link-stack') && tailwind.includes('flex-direction: column;'));
+
+    // RC3-UI03: Search aligns boundaries, uses full-width non-wrapping tabs, and thin focus indicator.
+    assert.ok(searchRs.includes('ow-mobile-search-page') && searchRs.includes('ow-mobile-search-input') && searchRs.includes('ow-mobile-search-tabs'));
+    assert.ok(tailwind.includes('.ow-mobile-search-input input:focus-visible') && tailwind.includes('outline: 1px solid var(--ow-accent-text);'));
+
+    // RC3-UI04 & UI05: Liked Songs and Downloads merge Sort/Select (and Download) into compact mobile toolbar.
+    assert.ok(listRs.includes('ow-mobile-list-toolbar') && listRs.includes('compact_controls'));
+    assert.ok(songTabsRs.includes('ow-mobile-playbar') && songTabsRs.includes('compact: true'));
+    assert.ok(downloadsRs.includes('ow-mobile-playbar'));
+
+    // Library tabs: scroll selected tab into view + subtle right-edge fade affordance.
+    assert.ok(libTabsRs.includes('scrollIntoView') && tailwind.includes('.ow-mobile-library-tabs'));
+
+    // §12 Mobile-scoped copy corrections (this device + honest telemetry statement).
+    assert.strictEqual(enJson['settings.storage.cache_title.help.android'], 'Copies kept on this device so songs start fast.');
+    assert.ok(enJson['settings.privacy.headline.android'].includes('telemetry'));
+    assert.ok(enJson['settings.privacy.body.android'].includes('this device'));
+    assert.ok(enJson['settings.privacy.except.android'].includes('leave this device'));
 });
