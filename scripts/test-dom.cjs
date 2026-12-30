@@ -562,3 +562,34 @@ test('Phase 8.1 RC3: opaque mobile menus, stacked import link, aligned search, c
     assert.ok(enJson['settings.privacy.body.android'].includes('this device'));
     assert.ok(enJson['settings.privacy.except.android'].includes('leave this device'));
 });
+
+test('RC4: Import Back borrow guard, Liked Songs compact Downloaded status, and scroll-aware Library tab fades', () => {
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const compiled = fs.readFileSync('assets/main.css', 'utf8');
+    const importDialogRs = fs.readFileSync('src/features/import/dialog.rs', 'utf8');
+    const dlBtnRs = fs.readFileSync('src/features/downloads/button.rs', 'utf8');
+    const libTabsRs = fs.readFileSync('src/features/library/tabs.rs', 'utf8');
+
+    // RC4-01: handle_back copies step/confirming before match (never peek() inside match scrutinee).
+    assert.ok(!importDialogRs.includes('match back_action(*ctx.step.peek(), *ctx.confirming.peek())'));
+    assert.ok(importDialogRs.includes('let step = *ctx.step.peek();'));
+    assert.ok(importDialogRs.includes('let confirming = *ctx.confirming.peek();'));
+    assert.ok(importDialogRs.includes('match back_action(step, confirming)'));
+
+    // RC4-02: compact all-downloaded status is quiet role="status" chip, not bulky button chrome.
+    assert.ok(dlBtnRs.includes('ow-compact-dl-status'));
+    assert.ok(tailwind.includes('.ow-mobile-shell .ow-mobile-list-toolbar .ow-compact-dl-status'));
+    assert.ok(compiled.includes('.ow-compact-dl-status'));
+
+    // RC4-03: scroll-aware edge fades replace unconditional mask-image, with ResizeObserver & unmount cleanup.
+    assert.ok(libTabsRs.includes('data-fade-right') && libTabsRs.includes('data-fade-left'));
+    assert.ok(libTabsRs.includes('ResizeObserver') && libTabsRs.includes('use_drop') && libTabsRs.includes('direction===\'rtl\''));
+    assert.ok(libTabsRs.includes('__owTabFade.destroy'));
+    const tabBlock = tailwind.replace(/\r\n/g, '\n');
+    const unconditionalMatch = tabBlock.match(/\.ow-mobile-library-tabs\s*\{[^}]*mask-image:/);
+    assert.strictEqual(unconditionalMatch, null, 'unconditional mask-image must be removed from .ow-mobile-library-tabs');
+    assert.ok(
+        (compiled.includes('[data-fade-right="true"]') || compiled.includes('[data-fade-right=true]')) &&
+        (compiled.includes('[data-fade-left="true"]') || compiled.includes('[data-fade-left=true]')),
+    );
+});

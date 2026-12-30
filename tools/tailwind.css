@@ -1099,23 +1099,43 @@ html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
 .ow-mobile-shell .ow-mobile-list-toolbar {
   width: 100%;
   min-width: 0;
+  column-gap: 6px;
   row-gap: 8px;
+}
+.ow-mobile-shell .ow-mobile-list-toolbar .ow-compact-dl-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  background: var(--ow-surface-2);
+  border: 1px solid var(--ow-border);
+  white-space: nowrap;
 }
 .ow-mobile-shell .ow-mobile-list-toolbar .ow-compact-dl-btn,
 .ow-mobile-shell .ow-mobile-list-toolbar .ow-mobile-select-btn,
 .ow-mobile-shell .ow-mobile-list-toolbar button {
   min-height: 44px;
   min-width: 0;
-  padding-inline: 12px;
+  padding-inline: 10px;
 }
-/* Library tabs: compact spacing + subtle trailing scroll affordance on narrow phones. */
+/* RC4-03: Scroll-aware Library tab edge fades (no mask when all tabs fit or at max scroll). */
 .ow-mobile-shell .ow-mobile-library-tabs {
   width: 100%;
   max-width: 100%;
   padding: 4px;
   gap: 2px;
+}
+.ow-mobile-shell .ow-mobile-library-tabs[data-fade-right="true"]:not([data-fade-left="true"]) {
   -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 18px), rgba(0, 0, 0, 0.35) 100%);
   mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 18px), rgba(0, 0, 0, 0.35) 100%);
+}
+.ow-mobile-shell .ow-mobile-library-tabs[data-fade-left="true"]:not([data-fade-right="true"]) {
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.35) 0%, #000 18px, #000 100%);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.35) 0%, #000 18px, #000 100%);
+}
+.ow-mobile-shell .ow-mobile-library-tabs[data-fade-left="true"][data-fade-right="true"] {
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.35) 0%, #000 18px, #000 calc(100% - 18px), rgba(0, 0, 0, 0.35) 100%);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.35) 0%, #000 18px, #000 calc(100% - 18px), rgba(0, 0, 0, 0.35) 100%);
 }
 .ow-mobile-shell .ow-mobile-library-tabs button {
   min-height: 40px;
@@ -1126,8 +1146,6 @@ html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
 @media (min-width: 600px) {
   .ow-mobile-shell .ow-mobile-library-tabs {
     width: auto;
-    -webkit-mask-image: none;
-    mask-image: none;
   }
 }
 /* P76-01 & P76-02: Permanent Hybrid Glass H mobile chrome — opaque theme-token fills with subtle
@@ -1241,8 +1259,6 @@ html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
 .ow-mobile-queue-footer { padding-block: 6px; }
 .ow-mobile-library-tabs {
   scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
-  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
 }
 .ow-mobile-library-tabs [role="tab"] {
   min-height: 48px;

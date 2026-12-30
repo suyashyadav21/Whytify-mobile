@@ -102,6 +102,16 @@ impl Ctx {
         self.begin();
     }
 
+    #[cfg(test)]
+    pub fn cancel_and_token_for_test(self) -> u64 {
+        self.begin()
+    }
+
+    #[cfg(test)]
+    pub fn is_current_for_test(self, token: u64) -> bool {
+        self.is_current(token)
+    }
+
     pub fn reset(self) {
         self.begin();
         let (mut step, mut kind, mut input, mut note) =

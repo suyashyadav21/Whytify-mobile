@@ -76,10 +76,22 @@ pub fn DownloadAllButton(tracks: Vec<Track>, #[props(default)] compact: bool) ->
         };
     }
     if total > 0 && done == total {
+        let label = t("downloads.all_done");
+        if compact {
+            return rsx! {
+                span {
+                    class: "ow-compact-dl-status inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted",
+                    role: "status",
+                    "aria-label": "{label}",
+                    Icon { name: "download-done", size: 14 }
+                    span { class: "truncate", "{label}" }
+                }
+            };
+        }
         return rsx! {
             span { class: "{pill} text-muted", role: "status",
                 Icon { name: "download-done", size: 16 }
-                {t("downloads.all_done")}
+                "{label}"
             }
         };
     }

@@ -30,7 +30,9 @@ pub fn handle_android_back() -> bool {
 }
 
 fn handle_back(ctx: Ctx) {
-    match back_action(*ctx.step.peek(), *ctx.confirming.peek()) {
+    let step = *ctx.step.peek();
+    let confirming = *ctx.confirming.peek();
+    match back_action(step, confirming) {
         BackAction::CancelConfirm => {
             let mut c = ctx.confirming;
             c.set(false);
@@ -50,10 +52,12 @@ fn close(ctx: Ctx) {
 }
 
 fn request_close(ctx: Ctx) {
-    if *ctx.confirming.peek() {
+    let confirming = *ctx.confirming.peek();
+    let step = *ctx.step.peek();
+    if confirming {
         let mut c = ctx.confirming;
         c.set(false);
-    } else if needs_close_confirm(*ctx.step.peek()) {
+    } else if needs_close_confirm(step) {
         let mut c = ctx.confirming;
         c.set(true);
     } else {
@@ -166,9 +170,10 @@ fn footer(ctx: Ctx) -> Option<Element> {
                 id: "ow-imp-cancel",
                 variant: ButtonVariant::Secondary,
                 onclick: move |_| {
-                    if *ctx.step.peek() == Step::Matching {
+                    let step = *ctx.step.peek();
+                    if step == Step::Matching {
                         request_close(ctx);
-                    } else if *ctx.step.peek() == Step::Reading {
+                    } else if step == Step::Reading {
                         ctx.back();
                     } else {
                         close(ctx);
@@ -246,5 +251,177 @@ fn result_footer(ctx: Ctx, outcome: Outcome) -> Element {
             },
             {t("import.result.play_now")}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::import::state::Kind;
+
+    type TestAction = std::rc::Rc<std::cell::RefCell<Option<Box<dyn FnOnce()>>>>;
+
+    fn run_in_vdom(f: impl FnOnce() + 'static) {
+        let cell = std::rc::Rc::new(std::cell::RefCell::new(Some(f)));
+        let wrapped: TestAction =
+            std::rc::Rc::new(std::cell::RefCell::new(Some(Box::new(move || {
+                if let Some(run) = cell.borrow_mut().take() {
+                    run();
+                }
+            }))));
+        let mut dom = VirtualDom::new_with_props(
+            |c: TestAction| {
+                let mut ran = use_signal(|| false);
+                use_effect(move || {
+                    if !ran() {
+                        ran.set(true);
+                        if let Some(run) = c.borrow_mut().take() {
+                            run();
+                        }
+                    }
+                });
+                rsx! { div {} }
+            },
+            wrapped,
+        );
+        dom.rebuild_in_place();
+        dom.render_immediate(&mut dioxus_core::NoOpMutations);
+    }
+
+    #[test]
+    fn rc4_pre_fix_match_scrutinee_peek_panics_with_already_borrowed() {
+        let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_in_vdom(|| {
+                let step = Signal::new(Step::Link);
+                let confirming = Signal::new(false);
+                // Exact pre-fix Rust 2021 match scrutinee pattern from RC3 (Copy signal handle
+                // bypasses compile-time E0502 and panics at runtime with AlreadyBorrowed).
+                match back_action(*step.peek(), *confirming.peek()) {
+                    BackAction::StepBack => {
+                        let mut s = step;
+                        s.set(Step::Source);
+                    }
+                    _ => unreachable!(),
+                };
+            });
+        }));
+        let msg = err
+            .expect_err("pre-fix match scrutinee peek() + set() must panic")
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            msg.contains("AlreadyBorrowed"),
+            "unexpected panic message: {msg}"
+        );
+    }
+
+    #[test]
+    fn rc4_handle_back_covers_all_arms_providers_reopen_and_stale_cancellation() {
+        let mut dom = VirtualDom::new(|| {
+            let ctx = use_ctx();
+            let mut ran = use_signal(|| false);
+            use_effect(move || {
+                if ran() {
+                    return;
+                }
+                ran.set(true);
+
+                // Closed dialog ignores Android Back.
+                *OPEN_IMPORT.write() = false;
+                assert!(!handle_android_back());
+
+                // Source step: Back closes dialog.
+                *OPEN_IMPORT.write() = true;
+                ctx.reset();
+                assert_eq!(*ctx.step.peek(), Step::Source);
+                assert!(handle_android_back());
+                handle_back(ctx);
+                assert!(!*OPEN_IMPORT.peek());
+
+                // Link step Back across Spotify, Apple Music, and YouTube/YTM.
+                for kind in [Kind::Spotify, Kind::Apple, Kind::Youtube] {
+                    *OPEN_IMPORT.write() = true;
+                    ctx.reset();
+                    let mut k = ctx.kind;
+                    let mut s = ctx.step;
+                    let mut input = ctx.input;
+                    k.set(kind);
+                    s.set(Step::Link);
+                    input.set("https://example.invalid/playlist".to_owned());
+                    assert_eq!(*ctx.step.peek(), Step::Link);
+                    handle_back(ctx);
+                    assert_eq!(*ctx.step.peek(), Step::Source);
+                    assert!(*OPEN_IMPORT.peek());
+                }
+
+                // Reading step: Back steps back to Link and invalidates in-flight token.
+                let mut s = ctx.step;
+                s.set(Step::Reading);
+                let stale_tok = ctx.cancel_and_token_for_test();
+                handle_back(ctx);
+                assert_eq!(*ctx.step.peek(), Step::Link);
+                assert!(!ctx.is_current_for_test(stale_tok));
+
+                // Matching step: ConfirmClose -> CancelConfirm -> ConfirmClose -> Close.
+                let mut s = ctx.step;
+                s.set(Step::Matching);
+                assert!(!*ctx.confirming.peek());
+                handle_back(ctx);
+                assert!(*ctx.confirming.peek());
+                assert_eq!(*ctx.step.peek(), Step::Matching);
+
+                // Second Back cancels confirmation without closing.
+                handle_back(ctx);
+                assert!(!*ctx.confirming.peek());
+                assert_eq!(*ctx.step.peek(), Step::Matching);
+                assert!(*OPEN_IMPORT.peek());
+
+                // Third Back opens confirm again; request_close cancels it; close() exits cleanly.
+                handle_back(ctx);
+                assert!(*ctx.confirming.peek());
+                request_close(ctx);
+                assert!(!*ctx.confirming.peek());
+                request_close(ctx);
+                assert!(*ctx.confirming.peek());
+                close(ctx);
+                assert!(!*OPEN_IMPORT.peek());
+
+                // Reopen resets state cleanly.
+                *OPEN_IMPORT.write() = true;
+                ctx.reset();
+                assert_eq!(*ctx.step.peek(), Step::Source);
+                assert!(!*ctx.confirming.peek());
+                assert!(ctx.input.peek().is_empty());
+                assert_eq!(*ctx.kind.peek(), Kind::Spotify);
+                *OPEN_IMPORT.write() = false;
+            });
+            rsx! { div {} }
+        });
+        dom.rebuild_in_place();
+        dom.render_immediate(&mut dioxus_core::NoOpMutations);
+    }
+
+    #[test]
+    fn rc4_pre_fix_confirming_match_scrutinee_also_panics() {
+        let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_in_vdom(|| {
+                let step = Signal::new(Step::Matching);
+                let confirming = Signal::new(false);
+                match back_action(*step.peek(), *confirming.peek()) {
+                    BackAction::ConfirmClose => {
+                        let mut c = confirming;
+                        c.set(true);
+                    }
+                    _ => unreachable!(),
+                };
+            });
+        }));
+        let msg = err
+            .expect_err("pre-fix confirming match scrutinee + set() must panic")
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
+        assert!(msg.contains("AlreadyBorrowed"), "unexpected panic: {msg}");
     }
 }
