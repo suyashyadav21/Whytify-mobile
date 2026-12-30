@@ -21,9 +21,9 @@ Zero pushes, zero tags, zero publication, zero production signing, zero package 
 | **RC2 ambient artwork preservation** | **COMPLETE + HARDENED** | `42fb598` preserved; §10 review caught a real lazy-poll missed-wakeup hazard in `tokio::sync::Notify::notified()` and replaced it with race-free `tokio::sync::watch`. |
 | **Host verification** | **PASS** | `CSS 188 ms`, `DOM 16/16`, `fmt`, `diff --check`, Clippy `0` `whytify` warnings, single clean `cargo test` **`562 passed; 0 failed; 7 ignored`** (`7.02 s`), ARM64 ordinary & `lifecycle-diagnostics` PASS (`298` pre-existing warnings, `0` new). |
 | **Offline APK verification** | **PASS** | `20,668,438` B (`+8,192` B vs RC2), `087367B5...965`, `v2`/`v3` dev cert `2edeaecb...feb6a`, Release lint PASS, `allowBackup=0x0`, 8 perms, `0/15` diag/test markers, `8/8` retained prod/RC3 markers, ELF `0x4000`, `zipalign -c -P 16 -v 4` OK-compressed. |
-| **Physical verification** | **`PENDING`** | `SM-A176B` disconnected (`adb devices -l` empty). `V01`–`V15` pending reconnection & owner install authorization. |
+| **Physical verification** | **`PARTIAL PASS` / `FAIL` (`RC3-BACK-01`)** | Installed in place on `SM-A176B` (`2026-12-31`). `V01`/`V05`/`V07`/`V13`/`V15` **PASS**; `V02`–`V04` layout **PASS**; `V06`/`V14` **`PARTIAL PASS`**; `V09`/`V11` subtle preblur confirmed (`V08`/`V10` **`PENDING`**); **`V12` `FAIL`** — deterministic Rust main-thread panic on Android `KEYCODE_BACK` inside `ImportDialog` (`src/features/import/dialog.rs:33` → `flow.rs:85:14`). See [PHASE_8_1_RC3_PHYSICAL_VISUAL_ACCEPTANCE.md](PHASE_8_1_RC3_PHYSICAL_VISUAL_ACCEPTANCE.md). |
 | **Owner visual acceptance** | **`PENDING`** | Automated smoke / headless layout measurements are not owner visual acceptance. |
-| **Private tester readiness** | **`GO` (evaluation only)** | Complete RC3 package + `SHA256SUMS.txt` + companion docs, clearly marked dev-signed / ARM64 / pending physical check. |
+| **Private tester readiness** | **`HOLD`** | **Downgraded from evaluation `GO`:** do not distribute RC3 until deterministic panic-freeze **`RC3-BACK-01`** is fixed and rebuilt. |
 | **Public release readiness** | **`HOLD`** | Blocked on physical RC3 & owner acceptance, isolated `D01`–`D08`/SAF checks, API 26–36 & 16 KB runtime, provider compliance, and production signing/cutover. |
 
 ---
