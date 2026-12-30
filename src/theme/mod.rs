@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use dioxus::prelude::*;
 
+use crate::backend::palette::{allowed_image_url, cached_palette, palette_for, small_url, Palette};
 #[cfg(target_os = "android")]
 use crate::backend::palette::{blurred_backdrop_for, cached_blurred_backdrop};
-use crate::backend::palette::{allowed_image_url, cached_palette, palette_for, small_url, Palette};
 use crate::player::controller as ctl;
 use crate::ui::LOW_POWER;
 

@@ -329,10 +329,9 @@ pub fn from_image_bytes(bytes: &[u8]) -> Result<Palette, String> {
     Ok(from_pixels(&pixels))
 }
 
-pub use super::palette_net::{
-    allowed_image_url, blurred_backdrop_for, cached_blurred_backdrop, cached_palette, palette_for,
-    small_url,
-};
+pub use super::palette_net::{allowed_image_url, cached_palette, palette_for, small_url};
+#[cfg(target_os = "android")]
+pub use super::palette_net::{blurred_backdrop_for, cached_blurred_backdrop};
 
 // Local-only tests (see build.rs); `include!` keeps rustfmt from looking for the file.
 #[cfg(all(test, private_tests))]

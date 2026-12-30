@@ -1,7 +1,9 @@
 //! The network and disk side of the palette extraction: the image-host allow-list, the bounded
 //! download (https, three image host families, no redirects, size cap) and the small JSON cache.
 
-use std::collections::{HashSet, VecDeque};
+#[cfg(target_os = "android")]
+use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -373,6 +375,7 @@ fn blurred_cache() -> &'static Mutex<VecDeque<(String, String)>> {
     CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
+#[cfg(target_os = "android")]
 fn blurred_in_flight() -> &'static Mutex<HashSet<String>> {
     static SET: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     SET.get_or_init(|| Mutex::new(HashSet::new()))
@@ -389,6 +392,7 @@ fn put_blurred_in_memory(key: String, data_uri: String) {
 }
 
 /// Look up a previously generated pre-blurred backdrop data URI (zero network, bounded LRU).
+#[cfg(target_os = "android")]
 pub fn cached_blurred_backdrop(url: &str) -> Option<String> {
     if !allowed_image_url(url) {
         return None;
@@ -404,6 +408,7 @@ pub fn cached_blurred_backdrop(url: &str) -> Option<String> {
 
 /// Fetch (if needed) and generate a bounded pre-blurred backdrop data URI with single-flight
 /// deduplication per canonical cover URL key.
+#[cfg(target_os = "android")]
 pub async fn blurred_backdrop_for(url: &str) -> Option<String> {
     if !allowed_image_url(url) {
         return None;
@@ -446,7 +451,9 @@ pub async fn palette_for(url: &str) -> Result<Palette, String> {
     let bytes = download(&small_url(url)).await?;
     let want_blur = cfg!(target_os = "android");
     let (palette, blur_uri) = tokio::task::spawn_blocking(move || {
-        let blur = want_blur.then(|| make_blurred_backdrop_data_uri(&bytes)).flatten();
+        let blur = want_blur
+            .then(|| make_blurred_backdrop_data_uri(&bytes))
+            .flatten();
         from_image_bytes(&bytes).map(|p| (p, blur))
     })
     .await
