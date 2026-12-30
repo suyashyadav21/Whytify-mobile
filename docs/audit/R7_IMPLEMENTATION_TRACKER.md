@@ -17,6 +17,12 @@ Severity and confidence classifications preserve the audited baseline unless new
 
 ## Summary counts (`R7.5` investigation complete; `R7.4D` CLOSED `44/44 PASS`)
 
+> **`R7.5` Final Corrective Release (`528ee41`, 2026-12-30, `SM-A176B`):** See [R7_5_FINAL_CORRECTIVE_RELEASE.md](R7_5_FINAL_CORRECTIVE_RELEASE.md).
+> - Batch 2 manual acceptance recorded: **`8/8 PASS`** (`64/64` cumulative across `R7.4C`/`R7.4D`/`B1`/`B2`; `UI02` closed).
+> - `R7.5-UI03` implemented (`528ee41`, reactive `CURRENT_PREBLUR` + `request_preblur_if_missing` + `radial-gradient` fallback); host PASS (`558/0/7 ignored`, `DOM 14/14`, Clippy, ARM64); diag APK `89732755...1BB3` `OVERALL: PASS`.
+> - Device: `COLD 404 ms`, `MEM_T15S main=208.23 / wv=83.10 MiB`, `FINAL_ERR_LINES=0`, `SETTINGS_DIFF=NONE`. Fallback gradient confirmed; cold `<img class="ow-np-preblur">` arrival unconfirmed (`blurred_backdrop_for` uses `ok()?`).
+> - R7.5 planned optimizations complete; `<10%` 90 Hz jank, `<100 MiB` settled WV PSS, true `WARM`, touch-to-present, and DSP overhead stay open.
+
 > **`R7.5` Batch 2 Physically Verified (`eb0ed24`, 2026-12-30, `SM-A176B`):** See [R7_5_BATCH2_IMPLEMENTATION_AND_VERIFICATION.md](R7_5_BATCH2_IMPLEMENTATION_AND_VERIFICATION.md).
 > - Batch 1 manual acceptance recorded: **`12/12 PASS`** (`56/56` cumulative across `R7.4C`/`R7.4D`/`B1`).
 > - Implemented: `OPT-4` (`d63a540`), `OPT-5` (`4efada2`, `eq_delta`: `240→210` / `50→40` / `60→45`), `UI02` (`eb0ed24`, `Sort by`/`Limit` `129 px`, `×` pinned). Host PASS (`DOM 14/14`, `557/0/7 ignored`, Clippy, ARM64).
