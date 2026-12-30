@@ -979,6 +979,7 @@ html:has(.ow-mobile-shell) .ow-glass,
 }
 .ow-mobile-shell .ow-mobile-now-playing img.ow-np-preblur {
   filter: none;
+  transform: scale(1.35);
 }
 /* RC3-UI01: Opaque elevated menu surface on mobile (zero live backdrop-filter, zero bleed-through).
    Applies to Queue row action menus and every shared DropdownMenu / ContextMenu on mobile. */
@@ -1102,6 +1103,15 @@ html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
   column-gap: 6px;
   row-gap: 8px;
 }
+.ow-mobile-shell .ow-mobile-list-toolbar-split {
+  justify-content: space-between;
+}
+.ow-mobile-shell .ow-mobile-playbar-meta .ow-compact-dl-status {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  min-height: 0;
+}
 .ow-mobile-shell .ow-mobile-list-toolbar .ow-compact-dl-status {
   flex: 0 1 auto;
   min-width: 0;
@@ -1113,10 +1123,11 @@ html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
 }
 .ow-mobile-shell .ow-mobile-list-toolbar .ow-compact-dl-btn,
 .ow-mobile-shell .ow-mobile-list-toolbar .ow-mobile-select-btn,
-.ow-mobile-shell .ow-mobile-list-toolbar button {
-  min-height: 44px;
-  min-width: 0;
-  padding-inline: 10px;
+.ow-mobile-shell .ow-mobile-list-toolbar button,
+.ow-mobile-shell .ow-tracklist-head .ow-mobile-select-btn {
+  min-height: 48px;
+  min-width: 48px;
+  padding-inline: 12px;
 }
 /* RC4-03: Scroll-aware Library tab edge fades (no mask when all tabs fit or at max scroll). */
 .ow-mobile-shell .ow-mobile-library-tabs {

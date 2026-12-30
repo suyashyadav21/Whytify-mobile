@@ -7,7 +7,7 @@ mod button;
 mod live;
 mod queue;
 
-pub use button::DownloadAllButton;
+pub use button::{DownloadAllButton, DownloadedStatus};
 pub use queue::{QueuePanel, SidebarProgress};
 
 use std::collections::{HashSet, VecDeque};

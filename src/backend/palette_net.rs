@@ -329,13 +329,31 @@ pub fn cached_palette(url: &str) -> Option<Palette> {
         .filter(|p| p.mean_luma.is_finite())
 }
 
-// ---- pre-blurred ambient backdrop cache (OPT-1) ----------------------------------------------
+// ---- pre-blurred ambient backdrop cache (OPT-1 / RC5-UI04) -----------------------------------
 
-const BLUR_DIM: u32 = 48;
-const BLUR_SIGMA: f32 = 5.0;
-const BLUR_JPEG_QUALITY: u8 = 72;
+// Matched to desktop `fullscreen.rs` (`blur(56px)` / ~1458px scaled cover ≈ 3.8% relative sigma,
+// `saturate(1.1)`, `brightness(0.55)`, `scale(1.35)`): 64x64 with sigma 2.4 (3.75% relative)
+// preserves full spatial light/dark lobes at ~1.0-1.5 KiB JPEG with zero live CSS blur.
+const BLUR_DIM: u32 = 64;
+const BLUR_SIGMA: f32 = 2.4;
+const BLUR_SATURATE: f32 = 1.10;
+const BLUR_BRIGHTNESS: f32 = 0.55;
+const BLUR_JPEG_QUALITY: u8 = 76;
 #[cfg(any(target_os = "android", test))]
 const MAX_BLURRED_ENTRIES: usize = 16;
+
+fn grade_pixel(r: f32, g: f32, b: f32, sat: f32, bright: f32) -> [u8; 3] {
+    // W3C CSS Filter Effects BT.709 saturate() followed by brightness().
+    let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let sr = (l + (r - l) * sat) * bright;
+    let sg = (l + (g - l) * sat) * bright;
+    let sb = (l + (b - l) * sat) * bright;
+    [
+        sr.round().clamp(0.0, 255.0) as u8,
+        sg.round().clamp(0.0, 255.0) as u8,
+        sb.round().clamp(0.0, 255.0) as u8,
+    ]
+}
 
 fn encode_base64(bytes: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -355,13 +373,24 @@ fn encode_base64(bytes: &[u8]) -> String {
     out
 }
 
-/// Build a tiny pre-blurred ambient backdrop JPEG data URI (`48×48`, sigma `5.0`, q`72`, ~1–2 KiB)
-/// so Android WebView skips full-viewport live `filter: blur(16px)` on 2.5M pixels (OPT-1).
+/// Build a small pre-blurred, desktop-graded ambient backdrop JPEG data URI
+/// (`64×64`, sigma `2.4`, `saturate(1.10)`, `brightness(0.55)`, q`76`, ~1.0–1.5 KiB)
+/// so Android WebView matches desktop's spatial cover glow with zero live `filter: blur(...)`.
 pub fn make_blurred_backdrop_data_uri(bytes: &[u8]) -> Option<String> {
     let img = image::load_from_memory(bytes).ok()?;
-    let small = img.resize_exact(BLUR_DIM, BLUR_DIM, image::imageops::FilterType::Triangle);
+    let small = img.resize_to_fill(BLUR_DIM, BLUR_DIM, image::imageops::FilterType::Triangle);
     let blurred = image::imageops::blur(&small.to_rgba8(), BLUR_SIGMA);
-    let rgb = image::DynamicImage::ImageRgba8(blurred).to_rgb8();
+    let mut rgb = image::RgbImage::new(BLUR_DIM, BLUR_DIM);
+    for (x, y, px) in blurred.enumerate_pixels() {
+        let [r, g, b] = grade_pixel(
+            f32::from(px[0]),
+            f32::from(px[1]),
+            f32::from(px[2]),
+            BLUR_SATURATE,
+            BLUR_BRIGHTNESS,
+        );
+        rgb.put_pixel(x, y, image::Rgb([r, g, b]));
+    }
     let mut buf = Vec::with_capacity(2048);
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(
         Cursor::new(&mut buf),
@@ -563,6 +592,75 @@ mod tests {
         assert!(allowed_image_url("https://archive.org/services/img/gd1977"));
         assert!(!allowed_image_url("https://evilarchive.org/img.jpg"));
         assert!(!allowed_image_url("https://archive.org.evil.com/img.jpg"));
+    }
+
+    #[test]
+    fn rc5_preblur_preserves_monochrome_spatial_contrast_and_desktop_grading() {
+        // Synthetic white-background monochrome cover with a dark central silhouette.
+        let mut src = image::RgbImage::from_pixel(128, 128, image::Rgb([255, 255, 255]));
+        for y in 40..128 {
+            for x in 28..100 {
+                src.put_pixel(x, y, image::Rgb([8, 8, 8]));
+            }
+        }
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(src)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let uri = make_blurred_backdrop_data_uri(&png).expect("preblur jpeg");
+        assert!(uri.starts_with("data:image/jpeg;base64,"));
+        // Decode back and verify desktop grading (~0.55 brightness) AND strong spatial contrast.
+        let b64 = uri.strip_prefix("data:image/jpeg;base64,").unwrap();
+        let jpeg = {
+            let mut out = Vec::new();
+            let val = |c: u8| -> Option<u8> {
+                match c {
+                    b'A'..=b'Z' => Some(c - b'A'),
+                    b'a'..=b'z' => Some(c - b'a' + 26),
+                    b'0'..=b'9' => Some(c - b'0' + 52),
+                    b'+' => Some(62),
+                    b'/' => Some(63),
+                    _ => None,
+                }
+            };
+            let bytes = b64.as_bytes();
+            let mut i = 0;
+            while i + 3 < bytes.len() {
+                let a = val(bytes[i]).unwrap();
+                let b = val(bytes[i + 1]).unwrap();
+                out.push((a << 2) | (b >> 4));
+                if let Some(c) = val(bytes[i + 2]) {
+                    out.push((b << 4) | (c >> 2));
+                    if let Some(d) = val(bytes[i + 3]) {
+                        out.push((c << 6) | d);
+                    }
+                }
+                i += 4;
+            }
+            out
+        };
+        assert!(
+            jpeg.len() <= 4096,
+            "preblur JPEG stays tiny: {} B",
+            jpeg.len()
+        );
+        let decoded = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        let corner = decoded.get_pixel(4, 4);
+        let center = decoded.get_pixel(32, 48);
+        let corner_l = 0.2126 * f32::from(corner[0])
+            + 0.7152 * f32::from(corner[1])
+            + 0.0722 * f32::from(corner[2]);
+        let center_l = 0.2126 * f32::from(center[0])
+            + 0.7152 * f32::from(center[1])
+            + 0.0722 * f32::from(center[2]);
+        assert!(
+            corner_l - center_l >= 70.0,
+            "monochrome halo must stay vivid (corner_l={corner_l:.1}, center_l={center_l:.1})"
+        );
+        assert!(
+            corner_l <= 160.0,
+            "brightness(0.55) grading must keep bright white corners <=160 (got {corner_l:.1})"
+        );
     }
 
     #[test]

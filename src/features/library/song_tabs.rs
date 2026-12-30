@@ -17,9 +17,14 @@ use crate::ui::{
     toast, Button, ButtonSize, ButtonVariant, Dialog, DialogSize, GradientPlayButton, PlaySize,
 };
 
-/// Gradient play button, Shuffle and the song count; `children` go on the right.
+/// Gradient play button, Shuffle and the song count; `children` go on the right (desktop).
+/// On Android, optional `meta_below` stacks compact status (e.g. "Downloaded") beneath the count.
 #[component]
-fn PlayBar(tracks: Vec<Track>, children: Element) -> Element {
+fn PlayBar(
+    tracks: Vec<Track>,
+    #[props(default)] meta_below: Option<Element>,
+    children: Element,
+) -> Element {
     let (a, b) = (tracks.clone(), tracks.clone());
     let cls = if cfg!(target_os = "android") {
         "ow-mobile-playbar mb-2 flex flex-wrap items-center gap-2.5"
@@ -27,7 +32,7 @@ fn PlayBar(tracks: Vec<Track>, children: Element) -> Element {
         "mb-5 flex flex-wrap items-center gap-3"
     };
     let count_cls = if cfg!(target_os = "android") {
-        "ml-1 text-sm font-medium text-muted"
+        "text-sm font-medium text-muted"
     } else {
         "ml-2 text-sm font-medium text-muted"
     };
@@ -40,7 +45,14 @@ fn PlayBar(tracks: Vec<Track>, children: Element) -> Element {
                 onclick: move |_| shuffle_all(&b),
                 {t("common.shuffle")}
             }
-            span { class: count_cls, {t_count("common.songs", tracks.len())} }
+            if let Some(below) = meta_below {
+                div { class: "ow-mobile-playbar-meta ml-1 flex min-w-0 flex-col justify-center gap-0.5 leading-tight",
+                    span { class: count_cls, {t_count("common.songs", tracks.len())} }
+                    {below}
+                }
+            } else {
+                span { class: if cfg!(target_os = "android") { "ml-1 text-sm font-medium text-muted" } else { count_cls }, {t_count("common.songs", tracks.len())} }
+            }
             if !cfg!(target_os = "android") {
                 div { class: "ml-auto flex items-center gap-2", {children} }
             }
@@ -57,14 +69,19 @@ fn search_button() -> Element {
 #[component]
 pub fn LikedTab() -> Element {
     let liked = library().liked.clone();
-    let android_dl = (cfg!(target_os = "android") && !liked.is_empty()).then(|| {
+    let (done, total, busy) = crate::features::downloads::list_progress(&liked);
+    let all_downloaded = !busy && total > 0 && done == total;
+    let android_meta_below = (cfg!(target_os = "android") && all_downloaded).then(|| {
+        rsx! { crate::features::downloads::DownloadedStatus {} }
+    });
+    let android_dl = (cfg!(target_os = "android") && !liked.is_empty() && !all_downloaded).then(|| {
         rsx! {
             crate::features::downloads::DownloadAllButton { tracks: liked.clone(), compact: true }
         }
     });
     rsx! {
         if !liked.is_empty() {
-            PlayBar { tracks: liked.clone(),
+            PlayBar { tracks: liked.clone(), meta_below: android_meta_below,
                 if !cfg!(target_os = "android") {
                     crate::features::downloads::DownloadAllButton { tracks: liked.clone() }
                 }
@@ -432,16 +449,34 @@ pub fn HistoryTab() -> Element {
             {
                 let count = g.tracks.len();
                 let heading = day_text(g.day, today);
+                let merge_select = cfg!(target_os = "android") && count > 1;
+                let group_header = rsx! {
+                    div { class: "flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5",
+                        h2 { id: "ow-day-{g.day}", class: "ow-display text-2xl font-extrabold tracking-tight text-fg", "{heading}" }
+                        span { class: "text-sm text-muted", {t_count("common.songs", count)} }
+                    }
+                };
                 rsx! {
-                    section { key: "{g.day}", class: if n > 0 { "ow-history-group mb-2" } else { "mb-2" }, "aria-labelledby": "ow-day-{g.day}",
-                        div { class: if cfg!(target_os = "android") { "mb-2 mt-5 flex items-baseline gap-3" } else { "mb-3 mt-8 flex items-baseline gap-3" },
-                            h2 { id: "ow-day-{g.day}", class: "ow-display text-2xl font-extrabold tracking-tight text-fg", "{heading}" }
-                            span { class: "text-sm text-muted", {t_count("common.songs", count)} }
+                    section {
+                        key: "{g.day}",
+                        class: if n > 0 {
+                            if cfg!(target_os = "android") { "ow-history-group mb-2 mt-5" } else { "ow-history-group mb-2" }
+                        } else if cfg!(target_os = "android") {
+                            "mb-2 mt-3"
+                        } else {
+                            "mb-2"
+                        },
+                        "aria-labelledby": "ow-day-{g.day}",
+                        if !merge_select {
+                            div { class: if cfg!(target_os = "android") { "mb-2 flex items-baseline gap-2.5" } else { "mb-3 mt-8 flex items-baseline gap-3" },
+                                {group_header.clone()}
+                            }
                         }
                         TrackList {
                             tracks: g.tracks,
                             label: heading.clone(),
                             header: n == 0,
+                            header_title: merge_select.then_some(group_header),
                             extra: group_times,
                             extra_label: t("tracks.col.played"),
                         }

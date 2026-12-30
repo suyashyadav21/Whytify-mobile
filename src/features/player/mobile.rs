@@ -143,7 +143,7 @@ pub fn NowPlaying() -> Element {
 
     rsx! {
         section {
-            class: "ow-mobile-now-playing fixed inset-0 z-30 overflow-y-auto text-fg",
+            class: "ow-mobile-now-playing fixed inset-0 z-30 overflow-x-hidden overflow-y-auto text-fg",
             "data-closing": closing.then_some("true"),
             "aria-hidden": closing.then_some("true"),
             style: "{DARK_TOKENS}",
@@ -152,16 +152,18 @@ pub fn NowPlaying() -> Element {
             if let Some(url) = cover.clone() {
                 if cfg!(target_os = "android") {
                     if let Some(burl) = android_preblurred_cover(&url) {
-                        img {
-                            src: "{burl}",
-                            alt: "",
-                            "aria-hidden": "true",
-                            class: "ow-np-preblur absolute inset-0 h-full w-full object-cover opacity-70",
+                        div { class: "pointer-events-none fixed inset-0 overflow-hidden", "aria-hidden": "true",
+                            img {
+                                src: "{burl}",
+                                alt: "",
+                                "aria-hidden": "true",
+                                class: "ow-np-preblur absolute inset-0 h-full w-full object-cover opacity-80",
+                            }
                         }
                     } else {
                         div {
                             "aria-hidden": "true",
-                            class: "absolute inset-0",
+                            class: "pointer-events-none fixed inset-0",
                             style: "background:radial-gradient(circle at 50% 28%,color-mix(in srgb,var(--ow-accent) 20%,transparent),transparent 70%)",
                         }
                     }
@@ -174,7 +176,7 @@ pub fn NowPlaying() -> Element {
                     }
                 }
             }
-            div { class: "absolute inset-0 bg-[rgba(8,7,12,.72)]" }
+            div { class: "pointer-events-none fixed inset-0 bg-[rgba(8,7,12,var(--ow-sa-d,.36))]" }
             div { class: "relative mx-auto flex min-h-full w-full max-w-[960px] flex-col gap-5 px-4 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(8px,env(safe-area-inset-top))] sm:px-6",
                 header { class: "flex h-12 flex-none items-center justify-between",
                     IconButton {

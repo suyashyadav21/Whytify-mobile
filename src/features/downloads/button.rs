@@ -22,6 +22,22 @@ pub fn ring_offset(done: usize, total: usize) -> f64 {
     circumference * (1.0 - share.clamp(0.0, 1.0))
 }
 
+/// Quiet non-interactive status indicator shown under the song count on mobile Liked Songs
+/// once all tracks in the list are downloaded (`RC5-UI01`).
+#[component]
+pub fn DownloadedStatus() -> Element {
+    let label = t("downloads.all_done");
+    rsx! {
+        span {
+            class: "ow-compact-dl-status inline-flex min-w-0 items-center gap-1 text-xs font-medium leading-tight text-muted",
+            role: "status",
+            "aria-label": "{label}",
+            Icon { name: "download-done", size: 13 }
+            span { class: "truncate", "{label}" }
+        }
+    }
+}
+
 #[component]
 pub fn DownloadAllButton(tracks: Vec<Track>, #[props(default)] compact: bool) -> Element {
     let nav = use_navigator();

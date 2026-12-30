@@ -451,7 +451,7 @@ test('R7.5 Batch 1: OPT-1 preblurred backdrop, OPT-2 DPR-safe thumbs, OPT-3 cont
     // OPT-3: content-visibility: auto compiled and scoped to .ow-mobile-shell (sticky/overlay untouched).
     assert.ok(compiled.includes('content-visibility:auto'));
     assert.ok(compiled.includes('.ow-home-shelf') && compiled.includes('.ow-history-group'));
-    assert.ok(songTabsRs.includes('if n > 0 { "ow-history-group mb-2" } else { "mb-2" }'), 'first History day group stays eager');
+    assert.ok(songTabsRs.includes('"ow-history-group mb-2 mt-5"') && songTabsRs.includes('"mb-2 mt-3"'), 'first History day group stays eager');
 
     // R7.5-UI01: no invalid border-hairline tokens remain in SmartPlaylistDialog; mobile grid rules compiled.
     assert.ok(!smartRs.includes('border-hairline'), 'invalid border-hairline token must be removed from smart.rs');
@@ -510,9 +510,9 @@ test('Phase 8.1 RC2: NowPlaying static preblur ignores Android default LOW_POWER
     assert.ok(themeJs.includes("r.hasAttribute('data-low-power')") && themeJs.includes('prefers-reduced-motion'));
 
     // Real preblur <img> branch is distinct from fallback radial-gradient <div> and has zero diag gating.
-    assert.ok(npRs.includes('class: "ow-np-preblur absolute inset-0 h-full w-full object-cover opacity-70"'));
+    assert.ok(npRs.includes('class: "ow-np-preblur absolute inset-0 h-full w-full object-cover opacity-80"'));
     assert.ok(npRs.includes('radial-gradient(circle at 50% 28%'));
-    assert.ok(!npRs.slice(npRs.indexOf('if let Some(url) = cover.clone()'), npRs.indexOf('bg-[rgba(8,7,12,.72)]')).includes('lifecycle-diagnostics'));
+    assert.ok(!npRs.slice(npRs.indexOf('if let Some(url) = cover.clone()'), npRs.indexOf('bg-[rgba(8,7,12,var(--ow-sa-d,.36))]')).includes('lifecycle-diagnostics'));
     assert.ok(!themeRs.includes('lifecycle-diagnostics'));
     assert.ok(!paletteNetRs.includes('lifecycle-diagnostics'));
 
@@ -592,4 +592,35 @@ test('RC4: Import Back borrow guard, Liked Songs compact Downloaded status, and 
         (compiled.includes('[data-fade-right="true"]') || compiled.includes('[data-fade-right=true]')) &&
         (compiled.includes('[data-fade-left="true"]') || compiled.includes('[data-fade-left=true]')),
     );
+});
+
+test('RC5: Liked Songs PlayBar metadata, split Downloads toolbar, History inline header Select, and desktop-matched NP preblur', () => {
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const compiled = fs.readFileSync('assets/main.css', 'utf8');
+    const songTabsRs = fs.readFileSync('src/features/library/song_tabs.rs', 'utf8');
+    const listRs = fs.readFileSync('src/features/tracks/list.rs', 'utf8');
+    const dlBtnRs = fs.readFileSync('src/features/downloads/button.rs', 'utf8');
+    const npRs = fs.readFileSync('src/features/player/mobile.rs', 'utf8');
+    const palNetRs = fs.readFileSync('src/backend/palette_net.rs', 'utf8');
+
+    // RC5-UI01: Downloaded status nests under song count inside PlayBar metadata column.
+    assert.ok(dlBtnRs.includes('pub fn DownloadedStatus()'));
+    assert.ok(songTabsRs.includes('meta_below: Option<Element>') && songTabsRs.includes('DownloadedStatus'));
+    assert.ok(tailwind.includes('.ow-mobile-playbar-meta .ow-compact-dl-status'));
+
+    // RC5-UI02: Shared split toolbar puts Sort left and Select right (48dp target).
+    assert.ok(listRs.includes('ow-mobile-list-toolbar-split'));
+    assert.ok(compiled.includes('.ow-mobile-list-toolbar-split'));
+
+    // RC5-UI03: History multi-song date groups merge date + count + Select via TrackList header_title.
+    assert.ok(songTabsRs.includes('header_title: merge_select.then_some(group_header)'));
+    assert.ok(songTabsRs.includes('ow-history-group'), 'History content-visibility class preserved');
+
+    // RC5-UI04: Desktop-matched preblur parameters (64px, s=2.4, saturate 1.1, brightness 0.55, scale 1.35, --ow-sa-d scrim).
+    assert.ok(palNetRs.includes('const BLUR_DIM: u32 = 64;') && palNetRs.includes('const BLUR_SIGMA: f32 = 2.4;'));
+    assert.ok(palNetRs.includes('BLUR_SATURATE: f32 = 1.10') && palNetRs.includes('BLUR_BRIGHTNESS: f32 = 0.55'));
+    assert.ok(palNetRs.includes('resize_to_fill'), 'object-cover aspect preservation');
+    assert.ok(npRs.includes('bg-[rgba(8,7,12,var(--ow-sa-d,.36))]') && npRs.includes('opacity-80'));
+    assert.ok(!npRs.includes('bg-[rgba(8,7,12,.72)]'), 'heavy 72% black scrim removed');
+    assert.ok(tailwind.includes('transform: scale(1.35);') && compiled.includes('scale(1.35)'));
 });

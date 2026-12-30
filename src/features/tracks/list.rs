@@ -96,12 +96,17 @@ fn SelectionBar(
 ) -> Element {
     if !selecting {
         if let Some(title) = header_title {
+            let head_cls = if cfg!(target_os = "android") {
+                "ow-tracklist-head mb-2 flex min-h-12 items-center justify-between gap-2"
+            } else {
+                "ow-tracklist-head mb-1.5 flex min-h-10 items-center justify-between gap-2"
+            };
             return rsx! {
-                div { class: "ow-tracklist-head mb-1.5 flex min-h-10 items-center justify-between gap-2",
+                div { class: head_cls,
                     div { class: "min-w-0 flex-1", {title} }
                     div { class: "flex flex-none items-center gap-1",
                         {leading}
-                        Button { variant: ButtonVariant::Ghost, size: ButtonSize::Sm, icon: "check", onclick: move |_| on_toggle.call(()), {t("bulk.select")} }
+                        Button { variant: ButtonVariant::Ghost, size: ButtonSize::Sm, icon: "check", class: "ow-mobile-select-btn", onclick: move |_| on_toggle.call(()), {t("bulk.select")} }
                     }
                 }
             };
@@ -326,30 +331,67 @@ pub fn TrackList(
         && ((sortable && len > 1) || compact_controls.is_some());
     rsx! {
         if mobile_combined_toolbar {
-            div { class: "ow-mobile-list-toolbar mb-2 flex flex-wrap items-center gap-2",
-                {compact_controls}
-                if len > 1 || selection_leading.is_some() {
-                    div { class: "ml-auto flex flex-wrap items-center justify-end gap-1.5",
-                        if sortable && len > 1 {
-                            SortControl {
-                                value: sort(),
-                                on_change: move |s| {
-                                    selected.write().clear();
-                                    sort.set(s);
-                                },
+            {
+                let split = compact_controls.is_none();
+                rsx! {
+                    div {
+                        class: if split {
+                            "ow-mobile-list-toolbar ow-mobile-list-toolbar-split mb-2 flex w-full flex-wrap items-center justify-between gap-2"
+                        } else {
+                            "ow-mobile-list-toolbar mb-2 flex flex-wrap items-center gap-2"
+                        },
+                        {compact_controls}
+                        if split {
+                            if sortable && len > 1 {
+                                SortControl {
+                                    value: sort(),
+                                    on_change: move |s| {
+                                        selected.write().clear();
+                                        sort.set(s);
+                                    },
+                                }
                             }
-                        }
-                        {selection_leading}
-                        if len > 1 {
-                            Button {
-                                variant: ButtonVariant::Ghost,
-                                size: ButtonSize::Sm,
-                                icon: "check",
-                                class: "ow-mobile-select-btn",
-                                onclick: move |_| {
-                                    selecting.set(true);
-                                },
-                                {t("bulk.select")}
+                            if selection_leading.is_some() || len > 1 {
+                                div { class: "ml-auto flex flex-none items-center gap-1.5",
+                                    {selection_leading}
+                                    if len > 1 {
+                                        Button {
+                                            variant: ButtonVariant::Ghost,
+                                            size: ButtonSize::Sm,
+                                            icon: "check",
+                                            class: "ow-mobile-select-btn",
+                                            onclick: move |_| {
+                                                selecting.set(true);
+                                            },
+                                            {t("bulk.select")}
+                                        }
+                                    }
+                                }
+                            }
+                        } else if len > 1 || selection_leading.is_some() {
+                            div { class: "ml-auto flex flex-wrap items-center justify-end gap-1.5",
+                                if sortable && len > 1 {
+                                    SortControl {
+                                        value: sort(),
+                                        on_change: move |s| {
+                                            selected.write().clear();
+                                            sort.set(s);
+                                        },
+                                    }
+                                }
+                                {selection_leading}
+                                if len > 1 {
+                                    Button {
+                                        variant: ButtonVariant::Ghost,
+                                        size: ButtonSize::Sm,
+                                        icon: "check",
+                                        class: "ow-mobile-select-btn",
+                                        onclick: move |_| {
+                                            selecting.set(true);
+                                        },
+                                        {t("bulk.select")}
+                                    }
+                                }
                             }
                         }
                     }
