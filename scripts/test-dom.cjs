@@ -491,3 +491,32 @@ test('R7.5 Batch 2 UI02: SmartPlaylistDialog Sort/Limit stay 42px and remove but
     assert.ok(compiled.includes('.ow-smart-rule-row:has(.ow-smart-remove-btn)'), 'compiled CSS uses 2-col grid when remove btn exists');
     assert.ok(compiled.includes('grid-template-columns:minmax(0,1fr) 44px'), 'remove btn stays pinned in trailing 44px column');
 });
+
+test('Phase 8.1 RC2: NowPlaying static preblur ignores Android default LOW_POWER with ordinary/diag parity', () => {
+    const themeRs = fs.readFileSync('src/theme/mod.rs', 'utf8');
+    const npRs = fs.readFileSync('src/features/player/mobile.rs', 'utf8');
+    const paletteNetRs = fs.readFileSync('src/backend/palette_net.rs', 'utf8');
+    const themeJs = fs.readFileSync('src/theme/script.rs', 'utf8');
+
+    // Static preblur publish/resolve/request must NOT short-circuit on LOW_POWER (Android defaults true).
+    const pubFn = themeRs.slice(themeRs.indexOf('fn publish_preblur'), themeRs.indexOf('fn clear_preblur_if_mismatch'));
+    const curFn = themeRs.slice(themeRs.indexOf('pub fn current_preblur_for'), themeRs.indexOf('pub fn request_preblur_if_missing'));
+    const reqFn = themeRs.slice(themeRs.indexOf('pub fn request_preblur_if_missing'), themeRs.indexOf('pub fn should_clear_palette'));
+    assert.ok(!pubFn.includes('LOW_POWER'), 'publish_preblur must not suppress static preblur on LOW_POWER');
+    assert.ok(!curFn.includes('LOW_POWER'), 'current_preblur_for must not suppress static preblur on LOW_POWER');
+    assert.ok(!reqFn.includes('LOW_POWER'), 'request_preblur_if_missing must not suppress static preblur on LOW_POWER');
+
+    // App-wide .ow-bd-layer keeps honoring data-low-power and prefers-reduced-motion.
+    assert.ok(themeJs.includes("r.hasAttribute('data-low-power')") && themeJs.includes('prefers-reduced-motion'));
+
+    // Real preblur <img> branch is distinct from fallback radial-gradient <div> and has zero diag gating.
+    assert.ok(npRs.includes('class: "ow-np-preblur absolute inset-0 h-full w-full object-cover opacity-70"'));
+    assert.ok(npRs.includes('radial-gradient(circle at 50% 28%'));
+    assert.ok(!npRs.slice(npRs.indexOf('if let Some(url) = cover.clone()'), npRs.indexOf('bg-[rgba(8,7,12,.72)]')).includes('lifecycle-diagnostics'));
+    assert.ok(!themeRs.includes('lifecycle-diagnostics'));
+    assert.ok(!paletteNetRs.includes('lifecycle-diagnostics'));
+
+    // Single-flight waiter and normalized key keep concurrent requests deduped without live blur.
+    assert.ok(paletteNetRs.includes('fn blurred_key(url: &str) -> String') && paletteNetRs.includes('url_key(&small_url(url))'));
+    assert.ok(paletteNetRs.includes('BlurredFlightSlot::Wait(notify)') && paletteNetRs.includes('notify.notified()'));
+});

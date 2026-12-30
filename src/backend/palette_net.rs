@@ -1,11 +1,13 @@
 //! The network and disk side of the palette extraction: the image-host allow-list, the bounded
 //! download (https, three image host families, no redirects, size cap) and the small JSON cache.
 
-#[cfg(target_os = "android")]
-use std::collections::HashSet;
+#[cfg(any(target_os = "android", test))]
+use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "android", test))]
+use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -334,6 +336,7 @@ pub fn cached_palette(url: &str) -> Option<Palette> {
 const BLUR_DIM: u32 = 48;
 const BLUR_SIGMA: f32 = 5.0;
 const BLUR_JPEG_QUALITY: u8 = 72;
+#[cfg(any(target_os = "android", test))]
 const MAX_BLURRED_ENTRIES: usize = 16;
 
 fn encode_base64(bytes: &[u8]) -> String {
@@ -370,17 +373,63 @@ pub fn make_blurred_backdrop_data_uri(bytes: &[u8]) -> Option<String> {
     Some(format!("data:image/jpeg;base64,{}", encode_base64(&buf)))
 }
 
+#[cfg(any(target_os = "android", test))]
 fn blurred_cache() -> &'static Mutex<VecDeque<(String, String)>> {
     static CACHE: OnceLock<Mutex<VecDeque<(String, String)>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
-#[cfg(target_os = "android")]
-fn blurred_in_flight() -> &'static Mutex<HashSet<String>> {
-    static SET: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    SET.get_or_init(|| Mutex::new(HashSet::new()))
+#[cfg(any(target_os = "android", test))]
+fn blurred_key(url: &str) -> String {
+    url_key(&small_url(url))
 }
 
+#[cfg(any(target_os = "android", test))]
+fn blurred_in_flight() -> &'static Mutex<HashMap<String, Arc<tokio::sync::Notify>>> {
+    static MAP: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Notify>>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(any(target_os = "android", test))]
+struct BlurredFlightGuard {
+    key: String,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+#[cfg(any(target_os = "android", test))]
+impl Drop for BlurredFlightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = blurred_in_flight().lock() {
+            map.remove(&self.key);
+        }
+        self.notify.notify_waiters();
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+enum BlurredFlightSlot {
+    Leader(BlurredFlightGuard),
+    Wait(Arc<tokio::sync::Notify>),
+    Unavailable,
+}
+
+#[cfg(any(target_os = "android", test))]
+fn acquire_blurred_flight(key: &str) -> BlurredFlightSlot {
+    let Ok(mut map) = blurred_in_flight().lock() else {
+        return BlurredFlightSlot::Unavailable;
+    };
+    if let Some(existing) = map.get(key) {
+        return BlurredFlightSlot::Wait(Arc::clone(existing));
+    }
+    let notify = Arc::new(tokio::sync::Notify::new());
+    map.insert(key.to_owned(), Arc::clone(&notify));
+    BlurredFlightSlot::Leader(BlurredFlightGuard {
+        key: key.to_owned(),
+        notify,
+    })
+}
+
+#[cfg(any(target_os = "android", test))]
 fn put_blurred_in_memory(key: String, data_uri: String) {
     if let Ok(mut cache) = blurred_cache().lock() {
         cache.retain(|(k, _)| *k != key);
@@ -392,12 +441,14 @@ fn put_blurred_in_memory(key: String, data_uri: String) {
 }
 
 /// Look up a previously generated pre-blurred backdrop data URI (zero network, bounded LRU).
+/// Normalizes sized CDN URLs via `small_url` so tracks sharing artwork across renditions reuse
+/// the same pre-blurred image without a blank flash.
 #[cfg(target_os = "android")]
 pub fn cached_blurred_backdrop(url: &str) -> Option<String> {
     if !allowed_image_url(url) {
         return None;
     }
-    let key = url_key(url);
+    let key = blurred_key(url);
     let mut cache = blurred_cache().lock().ok()?;
     let idx = cache.iter().position(|(k, _)| *k == key)?;
     let entry = cache.remove(idx)?;
@@ -407,7 +458,9 @@ pub fn cached_blurred_backdrop(url: &str) -> Option<String> {
 }
 
 /// Fetch (if needed) and generate a bounded pre-blurred backdrop data URI with single-flight
-/// deduplication per canonical cover URL key.
+/// deduplication per normalized cover URL key. Concurrent callers wait for the in-flight leader
+/// instead of returning `None` immediately (prevents dropped wakeups on rapid `A -> B -> A` or
+/// cold `NowPlaying` open racing `use_ambient_theme`).
 #[cfg(target_os = "android")]
 pub async fn blurred_backdrop_for(url: &str) -> Option<String> {
     if !allowed_image_url(url) {
@@ -416,23 +469,20 @@ pub async fn blurred_backdrop_for(url: &str) -> Option<String> {
     if let Some(hit) = cached_blurred_backdrop(url) {
         return Some(hit);
     }
-    let key = url_key(url);
-    let acquired = blurred_in_flight()
-        .lock()
-        .ok()
-        .is_some_and(|mut s| s.insert(key.clone()));
-    if !acquired {
-        return None;
-    }
-    struct Guard(String);
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            if let Ok(mut s) = blurred_in_flight().lock() {
-                s.remove(&self.0);
+    let key = blurred_key(url);
+    let _guard = match acquire_blurred_flight(&key) {
+        BlurredFlightSlot::Leader(g) => g,
+        BlurredFlightSlot::Wait(notify) => {
+            let notified = notify.notified();
+            // Re-check cache after registering `notified` to avoid losing a race with `Drop`.
+            if let Some(hit) = cached_blurred_backdrop(url) {
+                return Some(hit);
             }
+            notified.await;
+            return cached_blurred_backdrop(url);
         }
-    }
-    let _guard = Guard(key.clone());
+        BlurredFlightSlot::Unavailable => return None,
+    };
     let bytes = download(&small_url(url)).await.ok()?;
     let data_uri = tokio::task::spawn_blocking(move || make_blurred_backdrop_data_uri(&bytes))
         .await
@@ -448,6 +498,17 @@ pub async fn palette_for(url: &str) -> Result<Palette, String> {
     if let Some(p) = global_cache().lock().ok().and_then(|c| c.get(&key)) {
         return Ok(p);
     }
+    #[cfg(target_os = "android")]
+    let blur_key = blurred_key(url);
+    #[cfg(target_os = "android")]
+    let _blur_guard = if allowed_image_url(url) {
+        match acquire_blurred_flight(&blur_key) {
+            BlurredFlightSlot::Leader(g) => Some(g),
+            BlurredFlightSlot::Wait(_) | BlurredFlightSlot::Unavailable => None,
+        }
+    } else {
+        None
+    };
     let bytes = download(&small_url(url)).await?;
     let want_blur = cfg!(target_os = "android");
     let (palette, blur_uri) = tokio::task::spawn_blocking(move || {
@@ -458,9 +519,12 @@ pub async fn palette_for(url: &str) -> Result<Palette, String> {
     })
     .await
     .map_err(|e| e.to_string())??;
+    #[cfg(target_os = "android")]
     if let Some(uri) = blur_uri {
-        put_blurred_in_memory(key.clone(), uri);
+        put_blurred_in_memory(blur_key, uri);
     }
+    #[cfg(not(target_os = "android"))]
+    let _ = blur_uri;
     // B4: Never serialize or write `palette.json` while holding `global_cache().lock()`.
     let snapshot = global_cache()
         .lock()
@@ -625,5 +689,71 @@ mod tests {
         }
         let len = blurred_cache().lock().unwrap().len();
         assert!(len <= MAX_BLURRED_ENTRIES, "len={len}");
+    }
+
+    #[test]
+    fn rc_ambient_monochrome_cover_retains_visible_halo_and_normalizes_keys() {
+        // High-contrast monochrome silhouette (white background, centered dark figure) like Cali Man / Mist.
+        let mut img = image::RgbImage::from_pixel(128, 128, image::Rgb([255, 255, 255]));
+        for y in 24..128 {
+            for x in 42..86 {
+                img.put_pixel(x, y, image::Rgb([10, 10, 10]));
+            }
+        }
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let uri = make_blurred_backdrop_data_uri(&png).expect("monochrome pre-blurred JPEG");
+        let b64 = uri
+            .strip_prefix("data:image/jpeg;base64,")
+            .expect("jpeg data URI");
+        use base64::Engine;
+        let jpeg = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .expect("valid base64");
+        let decoded = image::load_from_memory(&jpeg)
+            .expect("valid JPEG output")
+            .to_luma8();
+        let (min_l, max_l) = decoded
+            .pixels()
+            .fold((u8::MAX, 0u8), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+        // Must preserve substantial bright-halo vs dark-silhouette separation after 48x48 blur.
+        assert!(
+            max_l.saturating_sub(min_l) >= 120,
+            "monochrome preblur flattened: min={min_l}, max={max_l}"
+        );
+
+        // Same cover across different Google CDN size suffixes shares one normalized cache key.
+        let u544 = "https://lh3.googleusercontent.com/esdeekid-rebel=w544-h544-l90-rj";
+        let u120 = "https://lh3.googleusercontent.com/esdeekid-rebel=w120-h120-l90-rj";
+        let other = "https://lh3.googleusercontent.com/other-cover=w544-h544-l90-rj";
+        assert_eq!(blurred_key(u544), blurred_key(u120));
+        assert_ne!(blurred_key(u544), blurred_key(other));
+    }
+
+    #[tokio::test]
+    async fn rc_ambient_single_flight_waiter_receives_leader_result_and_cleans_up() {
+        let key = format!("rc-ambient-flight-{}", std::process::id());
+        let leader = match acquire_blurred_flight(&key) {
+            BlurredFlightSlot::Leader(g) => g,
+            _ => panic!("first caller must be leader"),
+        };
+        let waiter_notify = match acquire_blurred_flight(&key) {
+            BlurredFlightSlot::Wait(n) => n,
+            _ => panic!("second caller must wait on leader"),
+        };
+        let wait_task = tokio::spawn(async move {
+            waiter_notify.notified().await;
+            true
+        });
+        tokio::task::yield_now().await;
+        // Dropping leader removes the map entry and wakes waiters even on error/cancellation.
+        drop(leader);
+        assert!(tokio::time::timeout(Duration::from_secs(2), wait_task)
+            .await
+            .expect("waiter woke promptly")
+            .expect("waiter task succeeded"));
+        assert!(!blurred_in_flight().lock().unwrap().contains_key(&key));
     }
 }

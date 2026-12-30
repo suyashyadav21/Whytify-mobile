@@ -65,11 +65,7 @@ fn resolve_preblur_uri(
     active_url: Option<&str>,
     signal_val: Option<&PreblurredCover>,
     lru_hit: Option<String>,
-    low_power: bool,
 ) -> Option<String> {
-    if low_power {
-        return None;
-    }
     let url = active_url?;
     if let Some(entry) = signal_val {
         if entry.url == url && entry.data_uri.starts_with("data:image/jpeg;base64,") {
@@ -81,9 +77,6 @@ fn resolve_preblur_uri(
 
 #[cfg(target_os = "android")]
 fn publish_preblur(generation: u64, url: &str, data_uri: &str) {
-    if *LOW_POWER.peek() {
-        return;
-    }
     let active_url = ctl::QUEUE
         .peek()
         .current()
@@ -114,18 +107,16 @@ fn clear_preblur_if_mismatch(expected_url: Option<&str>) {
     }
 }
 
-/// Reactively resolve the validated pre-blurred backdrop JPEG for `url` on Android.
-/// Subscribes to `CURRENT_PREBLUR` and `LOW_POWER` so cold-start completions repaint `NowPlaying`.
+/// Reactively resolve the validated static pre-blurred backdrop JPEG for `url` on Android.
+/// Subscribes to `CURRENT_PREBLUR` so cold-start completions repaint `NowPlaying`.
+/// Note: Intentionally independent of `LOW_POWER` because `Settings::default().low_power` is
+/// `true` on Android and the pre-blurred 48x48 JPEG (`~1-2 KiB`, `filter: none`) uses zero live
+/// blur, zero `backdrop-filter`, zero `will-change`, and zero animation.
 #[cfg(target_os = "android")]
 pub fn current_preblur_for(url: &str) -> Option<String> {
-    let low_power = *LOW_POWER.read();
     let entry = CURRENT_PREBLUR.read();
-    let lru = if low_power {
-        None
-    } else {
-        cached_blurred_backdrop(url)
-    };
-    resolve_preblur_uri(Some(url), entry.as_ref(), lru, low_power)
+    let lru = cached_blurred_backdrop(url);
+    resolve_preblur_uri(Some(url), entry.as_ref(), lru)
 }
 
 /// Schedule bounded off-UI pre-blur generation if `NowPlaying` opens on an uncached cover
@@ -133,7 +124,7 @@ pub fn current_preblur_for(url: &str) -> Option<String> {
 /// `use_ambient_theme()`.
 #[cfg(target_os = "android")]
 pub fn request_preblur_if_missing(url: &str) {
-    if *LOW_POWER.peek() || !allowed_image_url(url) {
+    if !allowed_image_url(url) {
         return;
     }
     let generation = GENERATION.load(Ordering::SeqCst);
@@ -262,8 +253,8 @@ pub fn use_ambient_theme() {
             .and_then(|e| e.track.cover.as_ref().map(|c| c.url.to_string()))
     });
     use_effect(move || {
-        // `LOW_POWER` is read so toggling it re-applies (flat tint vs blurred layers).
-        let low_power = LOW_POWER();
+        // `LOW_POWER` is read so toggling it re-applies (flat tint vs blurred layers on app shell).
+        let _low_power = LOW_POWER();
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let Some(url) = cover() else {
             let saw_track = AMBIENT_SAW_TRACK.load(Ordering::SeqCst);
@@ -276,29 +267,25 @@ pub fn use_ambient_theme() {
         };
         AMBIENT_SAW_TRACK.store(true, Ordering::SeqCst);
         #[cfg(target_os = "android")]
-        if low_power {
-            clear_preblur_if_mismatch(None);
-        } else {
-            clear_preblur_if_mismatch(Some(&url));
-        }
-        #[cfg(not(target_os = "android"))]
-        let _ = low_power;
+        clear_preblur_if_mismatch(Some(&url));
         if let Some(p) = cached_palette(&url) {
             apply(&p, &url);
             #[cfg(target_os = "android")]
-            if !low_power {
-                if let Some(burl) = cached_blurred_backdrop(&url) {
-                    publish_preblur(generation, &url, &burl);
-                } else {
-                    spawn(async move {
-                        if let Some(burl) = blurred_backdrop_for(&url).await {
-                            if GENERATION.load(Ordering::SeqCst) == generation {
-                                publish_preblur(generation, &url, &burl);
+            if let Some(burl) = cached_blurred_backdrop(&url) {
+                publish_preblur(generation, &url, &burl);
+            } else {
+                spawn(async move {
+                    if let Some(burl) = blurred_backdrop_for(&url).await {
+                        if GENERATION.load(Ordering::SeqCst) == generation {
+                            publish_preblur(generation, &url, &burl);
+                            // Keep app-wide `.ow-bd-layer` flat under `data-low-power`, while
+                            // NowPlaying receives the static pre-blurred JPEG via `CURRENT_PREBLUR`.
+                            if !*LOW_POWER.peek() {
                                 apply_with_burl(&p, &burl);
                             }
                         }
-                    });
-                }
+                    }
+                });
             }
             return;
         }
@@ -308,10 +295,8 @@ pub fn use_ambient_theme() {
                 match palette {
                     Ok(p) => {
                         #[cfg(target_os = "android")]
-                        if !*LOW_POWER.peek() {
-                            if let Some(burl) = cached_blurred_backdrop(&url) {
-                                publish_preblur(generation, &url, &burl);
-                            }
+                        if let Some(burl) = cached_blurred_backdrop(&url) {
+                            publish_preblur(generation, &url, &burl);
                         }
                         apply(&p, &url);
                     }
@@ -392,47 +377,66 @@ mod tests {
     #[test]
     fn ui03_cold_warm_rapid_stale_invalid_and_reopen_preblur_contracts() {
         let a_url = "https://lh3.googleusercontent.com/track-a=w544-h544-l90-rj";
+        let a_small_variant = "https://lh3.googleusercontent.com/track-a=w120-h120-l90-rj";
         let b_url = "https://lh3.googleusercontent.com/track-b=w544-h544-l90-rj";
         let a_uri = "data:image/jpeg;base64,/9j/AAAA";
         let b_uri = "data:image/jpeg;base64,/9j/BBBB";
 
-        // 1. Cold cache + restored track: neither signal nor LRU populated yet -> None.
-        assert_eq!(resolve_preblur_uri(Some(a_url), None, None, false), None);
+        // 1. Cold cache + restored paused track (including Android default low_power=true):
+        //    empty queue stays protected before restore, and preblur is None until populated.
+        assert!(!should_clear_palette(false, false, true));
+        assert_eq!(resolve_preblur_uri(Some(a_url), None, None), None);
 
-        // 2. Async completion for cold restored track publishes and resolves immediately.
+        // 2. Async completion for cold restored track publishes and resolves immediately
+        //    (independent of LOW_POWER so Android's default never hides NowPlaying's glow).
         let published_a = accept_preblur_update(1, Some(a_url), 1, a_url, a_uri)
             .expect("matching cold completion accepted");
         assert_eq!(published_a.generation, 1);
         assert_eq!(
-            resolve_preblur_uri(Some(a_url), Some(&published_a), None, false),
+            resolve_preblur_uri(Some(a_url), Some(&published_a), None),
             Some(a_uri.to_owned())
         );
 
         // 3. Warm cache hit resolves immediately even if reactive signal is empty.
         assert_eq!(
-            resolve_preblur_uri(Some(a_url), None, Some(a_uri.to_owned()), false),
+            resolve_preblur_uri(Some(a_url), None, Some(a_uri.to_owned())),
             Some(a_uri.to_owned())
         );
 
-        // 4. Rapid track change A -> B: stale A completion is rejected and never leaks onto B.
+        // 4. Same-artwork transition (e.g. Cali Man -> Mist with different size suffix):
+        //    normalized LRU hit provides immediate preblur without a flat-dark flash.
+        assert_eq!(
+            resolve_preblur_uri(
+                Some(a_small_variant),
+                Some(&published_a),
+                Some(a_uri.to_owned())
+            ),
+            Some(a_uri.to_owned())
+        );
+
+        // 5. Different-artwork transition & rapid A -> B -> A: stale A rejected on B,
+        //    active B accepted, and returning to A re-publishes cleanly for gen 3.
         assert!(accept_preblur_update(2, Some(b_url), 1, a_url, a_uri).is_none());
         assert_eq!(
-            resolve_preblur_uri(Some(b_url), Some(&published_a), None, false),
+            resolve_preblur_uri(Some(b_url), Some(&published_a), None),
             None
         );
         let published_b = accept_preblur_update(2, Some(b_url), 2, b_url, b_uri)
             .expect("active track B completion accepted");
         assert_eq!(published_b.generation, 2);
         assert_eq!(
-            resolve_preblur_uri(Some(b_url), Some(&published_b), None, false),
+            resolve_preblur_uri(Some(b_url), Some(&published_b), None),
             Some(b_uri.to_owned())
         );
-
-        // 5. Missing/invalid artwork, non-JPEG data URI, and Low Power mode all stay safe (None).
+        let republished_a = accept_preblur_update(3, Some(a_url), 3, a_url, a_uri)
+            .expect("A->B->A completion for current generation accepted");
         assert_eq!(
-            resolve_preblur_uri(None, Some(&published_b), None, false),
-            None
+            resolve_preblur_uri(Some(a_url), Some(&republished_a), Some(a_uri.to_owned())),
+            Some(a_uri.to_owned())
         );
+
+        // 6. Missing/invalid artwork and non-JPEG data URIs stay safe (None -> fallback gradient).
+        assert_eq!(resolve_preblur_uri(None, Some(&published_b), None), None);
         assert!(
             accept_preblur_update(2, Some(b_url), 2, b_url, "https://evil.example/x").is_none()
         );
@@ -444,24 +448,10 @@ mod tests {
             "data:image/svg+xml;base64,PHN2Zz4="
         )
         .is_none());
-        assert_eq!(
-            resolve_preblur_uri(
-                Some(b_url),
-                Some(&published_b),
-                Some(b_uri.to_owned()),
-                true
-            ),
-            None
-        );
 
-        // 6. Close & reopen NowPlaying on B returns B's cached glow immediately without stale A.
+        // 7. Close & reopen NowPlaying on B returns B's cached glow immediately without stale A.
         assert_eq!(
-            resolve_preblur_uri(
-                Some(b_url),
-                Some(&published_b),
-                Some(b_uri.to_owned()),
-                false
-            ),
+            resolve_preblur_uri(Some(b_url), Some(&published_b), Some(b_uri.to_owned())),
             Some(b_uri.to_owned())
         );
     }
