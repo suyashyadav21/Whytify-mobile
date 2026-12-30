@@ -10,7 +10,7 @@ Zero source changes, zero APK rebuilds, zero destructive actions, zero system se
 
 ## 1. Executive Summary and Seven Separate Verdicts
 
-> **Owner manual regression recorded (2026-12-30):** **Now Playing ambient artwork = `FAIL`** (`Mist` — EsDeeKid rendered flat dark vs Reference A `Cali Man` blurred silhouette glow; earlier `07-now-playing.png` for `CRANK` was also flat dark). Unrelated automated smoke checks remain **`PASS`**. Root cause confirmed and fixed in **`42fb598`** (`Phase8.1-RC2`, `D15D7E56...3CA`, offline-verified, physical `PENDING`). See [PHASE_8_1_RC_NOW_PLAYING_AMBIENT_REGRESSION.md](PHASE_8_1_RC_NOW_PLAYING_AMBIENT_REGRESSION.md).
+> **Owner manual regression recorded (2026-12-30):** **Now Playing ambient artwork = `FAIL`** (`Mist` — EsDeeKid rendered flat dark vs Reference A `Cali Man` blurred silhouette glow; earlier `07-now-playing.png` for `CRANK` was also flat dark). Five additional mobile UI defects (`RC3-UI01`–`UI05`) were subsequently reported by the owner and consolidated with the RC2 artwork fix into **`Phase8.1-RC3`** (`e490b9a`, `087367B5...965`, offline-verified, physical `PENDING`). See [PHASE_8_1_RC_NOW_PLAYING_AMBIENT_REGRESSION.md](PHASE_8_1_RC_NOW_PLAYING_AMBIENT_REGRESSION.md) and [PHASE_8_1_RC3_MOBILE_UI_CORRECTIVE_BATCH.md](PHASE_8_1_RC3_MOBILE_UI_CORRECTIVE_BATCH.md).
 
 | Gate | Verdict | Rationale |
 |---|---|---|
