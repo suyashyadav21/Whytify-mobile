@@ -17,6 +17,11 @@ Severity and confidence classifications preserve the audited baseline unless new
 
 ## Summary counts (`R7.5` investigation complete; `R7.4D` CLOSED `44/44 PASS`)
 
+> **Phase 8 Security, Privacy & Compatibility Hardening (`1cbdcd8`, 2026-12-30):** See [PHASE_8_SECURITY_PRIVACY_COMPATIBILITY.md](PHASE_8_SECURITY_PRIVACY_COMPATIBILITY.md) & [PHASE_8_FINDINGS_MATRIX.md](PHASE_8_FINDINGS_MATRIX.md).
+> - Fixed & host-verified: **`L02`** (`b95c9c9`, backup/extraction exclusion), **`L03`** (`77394e7`, strict artwork host allowlist + no redirects + MIME/magic bytes), **`L04`** (`77394e7`, least-privilege `MediaSession.Callback`), **`D08`** (`77394e7`, `SafPickerActivity` `permissionPending`), **`P8.11`** (`77394e7`, JNI bounds), **`P8.4`** (`9a5034b`, `RustWebView.kt` hardening), **`P8.12`** (`1cbdcd8`, `THIRD_PARTY_NOTICES.md`).
+> - Host PASS (`558/0/7 ignored`, `DOM 14/14`, `verify-native-host 314`, Clippy, ARM64 ordinary & diag, `cargo deny --offline` with `2026-12-11` DB staleness caveat).
+> - Consolidated diag APK built & offline-verified (`20,631,574` B, `1B94BFBEC5DC8F41199194EEB1CB7D64969D0ECC838A711434951E8CFF28C1FE`, `16 KB` `0x4000`, `allowBackup=0x0`). Device disconnected — physical checks **`PENDING`**.
+
 > **`R7.6` Reliability & Data Protection Complete (`75cb937`, 2026-12-30, zero source changes/rebuilds):** See [R7_6_RELIABILITY_AND_DATA_PROTECTION.md](R7_6_RELIABILITY_AND_DATA_PROTECTION.md).
 > - R7.5 Final manual acceptance recorded: **`10/10 PASS`** (`74/74` cumulative across `R7.4C`–`R7.5 Final`; `UI03` closed).
 > - Synthetic host verification: **`141/141 PASS`** (`109` store/backup/wipe/D01–D08, `24` loader/runtime, `8` `dioxus-desktop edits`).

@@ -48,3 +48,41 @@ This runs CSS freshness, `cargo fmt`, `cargo clippy`, `cargo test`, `node --test
    Get-FileHash .\Whytify-0.3.0-windows-x64-setup.exe -Algorithm SHA256
    Get-FileHash .\Whytify-0.3.0-windows-x64-portable.zip -Algorithm SHA256
    ```
+
+## 5. Android Production Cutover & Offline Signing Plan (Phase 8)
+
+> **Status: NOT executed.** The development PoC remains `com.suyashyadav21.whytify.poc` (`Whytify PoC`) signed with a local development keystore. Do not generate production keys, store passwords, or cut over the package ID until separately approved.
+
+### 5.1 Pre-cutover checklist
+
+1. Refresh `cargo-deny` advisory database online (`cargo deny check advisories bans licenses sources`) — local offline DB in Phase 8 was dated `2026-12-11`.
+2. Close remaining mandatory physical checks in `docs/audit/PHASE_8_ISOLATED_VERIFICATION_PLAN.md` (Phase 8 diagnostic smoke on `SM-A176B`, ordinary Beta smoke, API 26–36 compatibility checks, isolated destructive/SAF/BT checks).
+3. Review and finalize `docs/PRIVACY_NOTICE_DRAFT.md` against `docs/PRIVACY.md` and actual shipped features.
+4. Confirm version code (`versionCode` integer monotonically incremented per release) and semantic `versionName`.
+5. Confirm `lifecycle-diagnostics` feature is **NOT** enabled for public release APKs/AABs.
+
+### 5.2 Offline production keystore generation (owner-only, outside repository)
+
+Perform offline on a trusted machine owned by the repository maintainer. **Never** commit keystores, passwords, or `key.properties` into Git.
+
+- Generate a dedicated release upload keystore (RSA 4096 or EC P-256, PKCS12 format) into a secure directory outside `C:\Projects\Whytify-mobile`.
+- Record encrypted offline backups of both the `.jks`/`.p12` file and credentials in a password manager / cold backup.
+- Record only the **public SHA-256 signing certificate fingerprint** in release notes.
+
+### 5.3 Package ID cutover (`com.suyashyadav21.whytify.poc` → `com.suyashyadav21.whytify`)
+
+Changing `applicationId` creates a **separate Android app** — Android will not upgrade in place from `com.suyashyadav21.whytify.poc`. Users migrating from PoC/Beta must export a backup JSON from the PoC app and import it into the production app.
+
+Files requiring coordinated updates at cutover:
+- `Dioxus.toml` (`[application.android]` / `package_name` / display name `Whytify`).
+- `android/src/main/kotlin/com/suyashyadav21/whytify/poc/` → `.../whytify/` (package declarations + JNI class name strings in `src/android.rs` and `Java_com_suyashyadav21_whytify_...` exported symbols).
+- `android/proguard-rules.pro` keep rules.
+- `scripts/build-android.ps1` overlay paths, manifest injection (`WhytifyMediaService`, `SafPickerActivity`), and `ACTION_OPEN_NOW_PLAYING` constant.
+- `docs/PRIVACY.md`, `docs/BUILD.md`, and `AGENTS.md` (update hard rule after approval).
+
+### 5.4 Release build & verification gates
+
+1. Build using Temurin JDK 17 (`JAVA_HOME`) without `-LifecycleDiagnostics`.
+2. Sign using offline Gradle properties / environment variables (never hardcoded).
+3. Verify offline with `apksigner verify --print-certs`, `aapt dump badging`, `aapt dump xmltree` (`allowBackup=0x0`, `fullBackupContent`, `dataExtractionRules`, `singleTask`, 8 permissions, no `debuggable`, no `R4SafGrantRevocationReceiver`), `llvm-readelf.exe -l` (16 KB `0x4000` alignment on all `LOAD` segments of `libmain.so`), and DEX/SO scan confirming zero `R7Diag*` / `nativeDumpHostDiagnostics` / `TEST_*` markers.
+4. Compute and publish `SHA256SUMS.txt`.
