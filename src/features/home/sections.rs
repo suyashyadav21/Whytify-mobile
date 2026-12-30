@@ -123,7 +123,7 @@ pub fn Mixes(seeds: Vec<Seed>) -> Element {
     }
     let list = dedupe_identical_mixes(mixes());
     rsx! {
-        section { class: "mb-10", "aria-labelledby": "ow-home-mixes",
+        section { class: "ow-home-shelf mb-10", "aria-labelledby": "ow-home-mixes",
             RowHeading { title: t("home.mixes"), id: "ow-home-mixes", row: "ow-row-mixes",
                 if status() == MixStatus::Failed {
                     Button {

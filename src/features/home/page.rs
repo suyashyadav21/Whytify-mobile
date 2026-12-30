@@ -166,7 +166,7 @@ pub fn Home() -> Element {
                 }
             }
             if !recent.is_empty() && custom.home_recent {
-                section { class: "mb-10", "aria-labelledby": "ow-home-recent",
+                section { class: "ow-home-shelf mb-10", "aria-labelledby": "ow-home-recent",
                     RowHeading { title: t("home.recent"), id: "ow-home-recent", row: "ow-row-recent" }
                     TrackCards { tracks: recent, row_id: "ow-row-recent" }
                 }
@@ -178,7 +178,7 @@ pub fn Home() -> Element {
                 GenreRows {}
             }
             if !liked.is_empty() && custom.home_liked {
-                section { class: "mb-10", "aria-labelledby": "ow-home-liked",
+                section { class: "ow-home-shelf mb-10", "aria-labelledby": "ow-home-liked",
                     RowHeading { title: t("home.liked"), id: "ow-home-liked", row: "ow-row-liked" }
                     TrackCards { tracks: liked, row_id: "ow-row-liked" }
                 }

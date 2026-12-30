@@ -259,7 +259,7 @@ pub fn GenreRows() -> Element {
     let index_empty = GENRE_INDEX.read().genres.is_empty();
     let row_key = view.top.get(view.current).map_or(0, |g| g.index);
     rsx! {
-        section { class: "mb-10", "aria-labelledby": "ow-home-genres",
+        section { class: "ow-home-shelf mb-10", "aria-labelledby": "ow-home-genres",
             RowHeading { title: t("home.genres"), id: "ow-home-genres", row: "ow-row-genre",
                 if status == Status::Failed {
                     {retry_button(EventHandler::new(move |_| ensure_genres(true)))}

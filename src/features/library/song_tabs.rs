@@ -413,7 +413,7 @@ pub fn HistoryTab() -> Element {
                 let count = g.tracks.len();
                 let heading = day_text(g.day, today);
                 rsx! {
-                    section { key: "{g.day}", class: "mb-2", "aria-labelledby": "ow-day-{g.day}",
+                    section { key: "{g.day}", class: if n > 0 { "ow-history-group mb-2" } else { "mb-2" }, "aria-labelledby": "ow-day-{g.day}",
                         div { class: if cfg!(target_os = "android") { "mb-2 mt-5 flex items-baseline gap-3" } else { "mb-3 mt-8 flex items-baseline gap-3" },
                             h2 { id: "ow-day-{g.day}", class: "ow-display text-2xl font-extrabold tracking-tight text-fg", "{heading}" }
                             span { class: "text-sm text-muted", {t_count("common.songs", count)} }

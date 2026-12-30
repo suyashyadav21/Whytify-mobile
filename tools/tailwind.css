@@ -1184,6 +1184,18 @@ html:has(.ow-mobile-shell):not([data-preblurred]) .ow-bd-layer {
 .ow-mobile-shell [data-nav-has-pending="true"] .ow-mobile-nav-item.ow-nav-active:not([data-nav-pending="true"]) {
   color: var(--ow-muted);
 }
+/* OPT-3: Defer offscreen layout/paint for below-the-fold Home shelves and subsequent History
+   day groups on mobile. `auto` remembers measured heights after visit to avoid scrollbar jumps. */
+@supports (content-visibility: auto) {
+  .ow-mobile-shell .ow-home-shelf {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 260px;
+  }
+  .ow-mobile-shell .ow-history-group {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 420px;
+  }
+}
 /* Segmented controls never overflow horizontally on mobile viewports. */
 .ow-mobile-shell .ow-seg {
   max-width: 100%;

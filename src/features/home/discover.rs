@@ -250,7 +250,7 @@ fn ShelfRow(index: usize, shelf: Shelf) -> Element {
         format!("ow-row-disc-{index}"),
     );
     rsx! {
-        section { class: "mb-10", "aria-labelledby": "{heading}",
+        section { class: "ow-home-shelf mb-10", "aria-labelledby": "{heading}",
             RowHeading { title: shelf.title, id: heading.clone(), row: row.clone() }
             match shelf.items {
                 ShelfItems::Tracks(tracks) => rsx! { TrackCards { tracks, row_id: row } },
