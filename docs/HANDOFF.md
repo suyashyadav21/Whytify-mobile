@@ -2,6 +2,8 @@
 
 ## Latest release candidate
 
+Phase 8.4C preserves the original evidence and compares the existing RC5 and RC7 APKs. The [ANR investigation](audit/PHASE_8_4C_RC7_ANR_ROOT_CAUSE_INVESTIGATION.md) records the recovered main-thread wait in emulator EGL, NVIDIA event, app-independent framework restart loop and the limits of the Auto and SwiftShader retests. Auto GPU selection was restored. The investigation recommends a healthy cold-boot baseline and a separately approved native smoke before a source correction or another build.
+
 Phase 8.4B RC7 is the ordinary development-signed ARM64 APK in `dist/private-beta/Phase8.4B-RC7/`. Its checksum matches the installed emulator artifact. Two late ANRs and a framework watchdog restart block private tester readiness. Use the [emulator report](audit/PHASE_8_4B_RC7_EMULATOR_ACCEPTANCE.md) for the incident timeline and the [data matrix](audit/PHASE_8_4B_DATA_PROTECTION_FINAL_MATRIX.md) for completed checks. The remaining [physical checks](audit/PHASE_8_4B_REMAINING_PHYSICAL_ACCEPTANCE_PLAN.md) require incident triage and owner approval. RC6 has a historical checksum mismatch and has been superseded.
 
 ## Identity and scope
