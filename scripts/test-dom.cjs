@@ -659,3 +659,46 @@ test('Phase 8.2: Liked Songs conditional toolbar in PlayBar and flush-start/end 
     assert.ok(importDialogRs.includes('let confirming = *ctx.confirming.peek();'));
     assert.ok(importDialogRs.includes('match back_action(step, confirming)'));
 });
+
+test('Phase 8.4A: strict backup decode, compact Android welcome/starter Home, playlist align, More wrap, and BUILD01', () => {
+    const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
+    const compiled = fs.readFileSync('assets/main.css', 'utf8');
+    const versionedRs = fs.readFileSync('src/store/versioned.rs', 'utf8');
+    const backupRs = fs.readFileSync('src/store/backup.rs', 'utf8');
+    const welcomeRs = fs.readFileSync('src/features/home/welcome.rs', 'utf8');
+    const homePageRs = fs.readFileSync('src/features/home/page.rs', 'utf8');
+    const discoverRs = fs.readFileSync('src/features/home/discover.rs', 'utf8');
+    const playlistsRs = fs.readFileSync('src/features/library/playlists_tab.rs', 'utf8');
+    const coverRs = fs.readFileSync('src/features/library/cover.rs', 'utf8');
+    const mobileRs = fs.readFileSync('src/features/mobile.rs', 'utf8');
+    const buildPs1 = fs.readFileSync('scripts/build-android.ps1', 'utf8');
+    const enJson = JSON.parse(fs.readFileSync('assets/locales/en.json', 'utf8'));
+
+    // DATA01: strict external backup validation without salvage fallback.
+    assert.ok(versionedRs.includes('pub(crate) fn decode_strict'));
+    assert.ok(backupRs.includes('decode_strict::<Library>') && backupRs.includes('validate_settings_field_types'));
+
+    // UI01: Android wording updated while desktop wording preserved.
+    assert.strictEqual(enJson['home.welcome.body'], 'No account needed. Everything stays on this computer.');
+    assert.strictEqual(enJson['home.welcome.body.android'], 'No account needed. Your library and preferences stay on your phone.');
+    assert.strictEqual(enJson['first_run.subtitle.android'], 'No account needed. Your library and preferences stay on your phone.');
+
+    // UI02/UI05/UI06/UI07: compact welcome, 2x2 starter cards (never .ow-tile), compact moods, offline states.
+    assert.ok(welcomeRs.includes('ow-mobile-welcome') && welcomeRs.includes('ow-mobile-starter-grid'));
+    assert.ok(welcomeRs.includes('home.welcome.find_first') && !welcomeRs.slice(welcomeRs.indexOf('if cfg!(target_os = "android")')).includes('ow-tile'));
+    assert.ok(homePageRs.includes('mobile_starter') && homePageRs.includes('ExplorePodcastsEntry'));
+    assert.ok(discoverRs.includes('compact_moods: bool') && discoverRs.includes('home.discover.offline') && discoverRs.includes('home.discover.cached_offline'));
+    assert.ok(tailwind.includes('.ow-mobile-starter-card') && compiled.includes('.ow-mobile-starter-card'));
+    assert.ok(compiled.includes('.ow-mood-tint-0'));
+
+    // UI03: playlist cards align along top edge without spacer hacks.
+    assert.ok(playlistsRs.includes('items-start') && coverRs.includes('justify-start'));
+
+    // UI04: More import card wraps naturally without truncation.
+    const impStart = mobileRs.indexOf('OPEN_IMPORT.write() = true');
+    const impSlice = mobileRs.slice(impStart, impStart + 500);
+    assert.ok(!impSlice.includes('block truncate text-sm') && !impSlice.includes('block truncate text-xs'));
+
+    // BUILD01: GRADLE_OPTS scoped in try/finally around dx.
+    assert.ok(buildPs1.includes('-Dorg.gradle.daemon=false') && buildPs1.includes('Remove-Item Env:GRADLE_OPTS'));
+});

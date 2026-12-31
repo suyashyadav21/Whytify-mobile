@@ -252,7 +252,7 @@ pub fn PlaylistsTab() -> Element {
                                 }
                             }
                             if !is_collapsed && !members.is_empty() {
-                                div { class: "mt-3 grid grid-cols-[repeat(auto-fill,minmax(var(--ow-card-w),1fr))] gap-3",
+                                div { class: "mt-3 grid grid-cols-[repeat(auto-fill,minmax(var(--ow-card-w),1fr))] items-start gap-3",
                                     for p in members {
                                         {
                                             let (id, tracks) = (p.id.to_string(), p.tracks.clone());
@@ -287,7 +287,7 @@ pub fn PlaylistsTab() -> Element {
                 }
             }
             div {
-                class: "grid grid-cols-[repeat(auto-fill,minmax(var(--ow-card-w),1fr))] gap-3",
+                class: "grid grid-cols-[repeat(auto-fill,minmax(var(--ow-card-w),1fr))] items-start gap-3",
                 ondragover: move |ev| ev.prevent_default(),
                 ondrop: move |ev| {
                     ev.prevent_default();

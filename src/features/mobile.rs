@@ -385,14 +385,14 @@ pub fn More() -> Element {
                 }
                 button {
                     r#type: "button",
-                    class: "ow-mobile-more-row flex min-h-16 w-full items-center gap-4 rounded-xl border border-line bg-surface px-4 text-left text-fg hover:bg-hover",
+                    class: "ow-mobile-more-row flex min-h-16 w-full items-center gap-4 rounded-xl border border-line bg-surface px-4 py-2.5 text-left text-fg hover:bg-hover",
                     onclick: move |_| *crate::features::shell::slots::OPEN_IMPORT.write() = true,
                     span { class: "flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-accent-tint text-accent-text",
                         Icon { name: "download", size: 21 }
                     }
                     span { class: "min-w-0 flex-1",
-                        span { class: "block truncate text-sm font-semibold", {t("home.import_card.title")} }
-                        span { class: "block truncate text-xs text-muted", {t("home.import_card.body")} }
+                        span { class: "block text-sm font-semibold leading-snug", {t("home.import_card.title")} }
+                        span { class: "block text-xs leading-snug text-muted", {t("home.import_card.body")} }
                     }
                     Icon { name: "chevron-right", size: 19, class: "text-muted" }
                 }

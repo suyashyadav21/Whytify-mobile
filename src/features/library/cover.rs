@@ -143,7 +143,7 @@ pub fn NewPlaylistCard(on_click: EventHandler<()>) -> Element {
     rsx! {
         button {
             r#type: "button",
-            class: "ow-new-playlist-card group relative flex w-full min-w-0 cursor-pointer flex-col rounded-xl p-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-accent-text",
+            class: "ow-new-playlist-card group relative flex w-full min-w-0 cursor-pointer flex-col justify-start rounded-xl p-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-accent-text",
             "data-new-playlist-card": "true",
             onclick: move |_| on_click.call(()),
             span {
