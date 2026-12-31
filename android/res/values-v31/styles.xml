@@ -7,6 +7,7 @@
         <item name="android:navigationBarColor">#e9e6df</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:windowSplashScreenBackground">#e9e6df</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/whytify_splash_icon</item>
     </style>

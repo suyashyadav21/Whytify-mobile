@@ -1045,6 +1045,10 @@ object WhytifyAudioBridge {
             @Suppress("DEPRECATION")
             window.navigationBarColor = color
         }
+        // ANDROID-INSETS-02: Avoid OS-enforced translucent scrim over opaque theme-matched bar backgrounds.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
     }
 
     /**
