@@ -14,7 +14,7 @@ Date: 2027-01-01 (Asia/Calcutta). Artifact: RC7 (`minSdk=26`, `targetSdk=35`, `c
 | **API 33** | 13 | `READ_MEDIA_AUDIO` (`LocalLibraryScanner.kt:197`, `SafPickerActivity.kt:141,153`) and `POST_NOTIFICATIONS` (`WhytifyAudioBridge.kt:168,724`) runtime prompts guarded on `SDK_INT >= 33` | Static + Compile — **Unverified runtime** |
 | **API 34** | 14 | `foregroundServiceType="mediaPlayback"` declared with `FOREGROUND_SERVICE_MEDIA_PLAYBACK` permission | Static + Compile — **Unverified runtime** |
 | **API 35** | 15 | Target SDK & compile SDK (`35`); edge-to-edge enforced | **Physical PASS (RC8 on `RMX3760`, 3-button nav, 4 KiB)** — `ANDROID-INSETS-01` **CLOSED**, FG/BG `PLAYING(3)` + FGS notification PASS, `0` errors |
-| **API 36** | 16 | Forward compatibility under `targetSdk=35` | **Physical PASS (RC7 on `Pixel 9`, 4 KiB)** — SAF + FG/BG `PLAYING(3)`, `0` errors *(16 KiB **PENDING**)* |
+| **API 36** | 16 | Forward compatibility under `targetSdk=35` | **Physical PASS (RC7 Pixel 9 4 KiB + RC8 Galaxy A56 5G `SM-A566B` GENUINE 16 KiB `PAGE_SIZE=16384`, `pageSizeCompat=0`)** — landscape/cutout, IME, 3-btn nav, SAF + FG/BG `PLAYING(3)` + FGS notification, `0` Whytify errors |
 | **API 37** | 17 | Verified on **Samsung `SM-A176B`** (`arm64-v8a`, 4 KiB pages, 360 dp) | **Physical PASS (RC8, 4 KiB)** — gesture + 3-button nav, IME, Media3 FG/BG/next/prev/pause, `0` errors *(P3 `ANDROID-INSETS-02` Kağıt 3-btn scrim deferred)* |
 
 ## 2. 16 KiB page-size compatibility
