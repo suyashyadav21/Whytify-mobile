@@ -1032,12 +1032,42 @@ object WhytifyAudioBridge {
         if (theme !in VALID_THEMES) return
         val light = resolveIsLight(activity, theme)
         val window = activity.window ?: return
-        val lightBars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        val view = window.decorView
-        view.systemUiVisibility = (view.systemUiVisibility and lightBars.inv()) or if (light) lightBars else 0
         val color = if (light) LIGHT_BG else DARK_BG
-        window.statusBarColor = color
-        window.navigationBarColor = color
+        val decor = window.decorView
+        decor.setBackgroundColor(color)
+        val controller = androidx.core.view.WindowInsetsControllerCompat(window, decor)
+        controller.isAppearanceLightStatusBars = light
+        controller.isAppearanceLightNavigationBars = light
+        // Under API 35+ enforced edge-to-edge, bar backgrounds come from decor/window background.
+        if (Build.VERSION.SDK_INT < 35) {
+            @Suppress("DEPRECATION")
+            window.statusBarColor = color
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = color
+        }
+    }
+
+    /**
+     * Pure padding calculation for ANDROID-INSETS-01 (base + system/cutout bars, ime taking max on bottom).
+     * Never accumulates across repeated dispatches because callers pass the captured initial base padding.
+     */
+    @JvmStatic
+    fun computeInsetsPadding(
+        baseLeft: Int,
+        baseTop: Int,
+        baseRight: Int,
+        baseBottom: Int,
+        barLeft: Int,
+        barTop: Int,
+        barRight: Int,
+        barBottom: Int,
+        imeBottom: Int,
+    ): IntArray {
+        val left = baseLeft + maxOf(0, barLeft)
+        val top = baseTop + maxOf(0, barTop)
+        val right = baseRight + maxOf(0, barRight)
+        val bottom = baseBottom + maxOf(0, maxOf(barBottom, imeBottom))
+        return intArrayOf(left, top, right, bottom)
     }
 
     @Volatile private var pendingSpeed: Float = 1.0f
