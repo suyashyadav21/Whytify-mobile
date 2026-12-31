@@ -2,25 +2,35 @@
 
 Date: 2026-12-31
 Branch: `r7-release-hardening`
-Status: **Planned — NOT executed** (awaiting separate owner approval for RC7 build and device testing)
-Primary personal phone: `SM-A176B` (`RZCYA1KNJTE`, Android 17 / API 37, `360 dp`)
-Spare isolated test phone: `vivo V2407` (`10BE7Z3PAC000LQ`, Android 15 / API 35, `4096`-byte kernel pages, `384 dp`)
+Status: **Planned — NOT executed** (awaiting separate owner approval for RC7 build and testing)
+Primary personal phone: `SM-A176B` (`RZCYA1KNJTE`, Android 17 / API 37, `360 dp`) — **excluded until explicit owner approval for final physical acceptance**
+Routine isolated test target: `emulator-5554` (`Medium_Phone_API_37.0`, Android 17 / API 37, `x86_64` + `libndk_translation.so` ARM64 translation, `4096`-byte pages, `1080×2400` @ `420 dpi`, WebView `145.0.7632.218`) — replaces the spare `vivo V2407` for routine RC7 testing (see [PHASE_8_4B_ANDROID_EMULATOR_PROVISIONING.md](PHASE_8_4B_ANDROID_EMULATOR_PROVISIONING.md)).
 
-> Do **not** run destructive, backup-replace, wipe, or SAF-grant-revocation tests on `SM-A176B`. All destructive checks run strictly on `vivo V2407` or another synthetic profile with zero personal data.
+> Do **not** run destructive, backup-replace, wipe, or SAF-grant-revocation tests on `SM-A176B`. All destructive and synthetic-data checks run strictly on `emulator-5554` (zero personal data).
+> Keep verification tiers strictly separate:
+> - **Host-only verification:** `cargo test`, `clippy`, `fmt`, `CSS`, `DOM`, `verify-native-host.py`, headless Edge fixtures.
+> - **Emulator runtime verification (ARM64 translation):** UI flows, onboarding, themes, `DATA01`, `D01`–`D08`, SAF/picker lifecycle, destructive synthetic tests. Does **not** prove real-device performance, Bluetooth compatibility, OEM battery behavior, or 16 KB page-size runtime compatibility.
+> - **Native physical ARM64 verification (`SM-A176B`):** Final non-destructive acceptance only, after explicit owner approval.
 
 ---
 
-## 1. Pre-Build Host Gate (Before Building RC7)
+## 1. Pre-Build Host Gate & Emulator Lifecycle (Before Building RC7)
 
-1. Confirm clean working tree on `r7-release-hardening` containing all 6 Phase 8.4A commits.
-2. Run the full host regression suite once cleanly (not filtered):
+1. Confirm clean working tree on `r7-release-hardening`.
+2. **Shut down `emulator-5554` before heavy Rust/Gradle compilation** (16 GB host RAM):
+   ```powershell
+   adb -s emulator-5554 emu kill
+   Get-Process -Name 'qemu-system-x86_64','emulator' -ErrorAction SilentlyContinue
+   ```
+   Confirm zero `qemu-system-x86_64` / `emulator` processes remain before compiling.
+3. Run the full host regression suite once cleanly (not filtered):
    - `cargo fmt --check`
    - `cargo clippy -p whytify --all-targets -- -D warnings`
    - `cargo test --bin whytify` (confirm zero failures; expected `575` unit tests minus `7` ignored = `568`+ passed)
    - `cd tools; npm run css` (if styles touched) and `node --test scripts/test-dom.cjs` (`20/20`)
    - `python scripts/verify-native-host.py` (`314/314`)
    - `git diff --check`
-3. Confirm zero lingering `GradleDaemon` or `cargo` processes (`gradlew --stop` only if needed; `BUILD01` prevents new ones).
+4. Confirm zero lingering `GradleDaemon` or `cargo` processes (`gradlew --stop` only if needed; `BUILD01` prevents new ones).
 
 ---
 
@@ -56,36 +66,38 @@ Offline artifact checks (must all PASS before any installation):
 
 ---
 
-## 3. Isolated Destructive & Data-Integrity Verification (`vivo V2407`, API 35)
+## 3. Isolated Destructive & UX Verification (`emulator-5554`, ARM64 Translation)
 
-Record pre-test settings (`SETTINGS_DIFF=NONE` target), verify `SM-A176B` excluded.
+After RC7 compilation completes and no lingering Gradle process remains, restart `Medium_Phone_API_37.0`:
+
+```powershell
+Start-Process -FilePath "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -ArgumentList '-avd','Medium_Phone_API_37.0','-netdelay','none','-netspeed','full'
+adb -s emulator-5554 wait-for-device
+```
+
+Install RC7 exclusively on `emulator-5554` (keeping `SM-A176B` excluded). Run:
 
 1. **`DATA01` (Required release gate):**
    - Import `wrong-types.json` (`"playlists": "NOT_AN_ARRAY"`), plus malformed `"liked": 123`, `"history": {}`, `"settings.theme": 42`, and `"podcasts.feeds": "bad"`.
    - Confirm every one fails immediately with a damaged-backup error, **zero** preview dialog, and **zero** library mutation.
-2. **`D01` `v1` end-to-end commit:**
-   - Import valid `v1` backup JSON → confirm `Replace` → `force-stop` → cold launch.
-   - Verify legacy playlists restored, missing v2 fields default safely, and zero autoplay.
-3. **`D03` full queue/session parity:**
-   - Seed a multi-track queue (`tracks`, non-zero `current`, `position_ms > 0`, `shuffle = true`, `repeat != Off`) → export → wipe/mutate → restore → `force-stop` → cold launch.
-   - Verify exact track list, active index, approximate seek position, shuffle/repeat states, and **paused** state (no autoplay).
-4. **`D05` duplicate merge & undo:**
-   - Seed synthetic duplicate tracks → merge duplicates → confirm pre-merge recovery backup created → test immediate undo (exact restore) → merge again → make an unrelated like/playlist edit → confirm undo **rejects** and preserves the newer edit.
-5. **`D07` OS SAF grant revocation & regrant:**
-   - Grant synthetic folder → play clip → revoke persisted access safely (Settings or approved debug helper, never clearing unrelated data) → rescan → confirm clean unavailable/revoked state without crash/duplicate → regrant → rescan → confirm playback recovers.
-6. **Fresh-install UX (`UI01`, `UI02`, `UI05`, `UI06`, `UI07`):**
-   - Fresh profile (`Gece` dark, then `Kağıt` light + custom accent):
-     - Confirm `"No account needed. Your library and preferences stay on your phone."` (`UI01`).
-     - Confirm compact Welcome card (`Emblem` + inline language picker + `"Find your first song"` + `"Skip for now"`), zero duplicated `HomeQuickGrid`, and 2×2 starter cards (`Liked Songs`, `Discover`, `Import`, `Local music`) with zero clipping (`UI02`, `UI05`).
-     - Tap `"Skip for now"` → confirm starter grid, tinted 2×2 Moods, real provider shelves (when online), and `Explore podcasts` → `Discover shows` (`UI06`).
-     - Test offline-no-cache notice + `Retry`, offline-with-cache banner + `Retry`, and bounded loading skeleton (`UI07`) without mutating device Wi-Fi globally unless temporarily toggled inside `try/finally` with explicit permission.
-   - Test `UI03` (1 empty newly created playlist + `New playlist` card top edges aligned) and `UI04` (`More` → `"Bring a playlist from somewhere else"` wraps cleanly without ellipsis).
+2. **Remaining `D01`–`D08` & destructive synthetic-data tests:**
+   - **`D01` `v1` end-to-end commit:** Valid `v1` backup JSON → confirm `Replace` → `force-stop` → cold launch → legacy playlists restored, missing v2 fields defaulted, zero autoplay.
+   - **`D03` full queue/session parity:** Multi-track queue (`tracks`, non-zero `current`, `position_ms > 0`, `shuffle = true`, `repeat != Off`) → export → wipe/mutate → restore → `force-stop` → cold launch → exact parity, paused (no autoplay).
+   - **`D05` duplicate merge & undo:** Seed synthetic duplicate tracks → merge → confirm pre-merge recovery backup → immediate undo (exact restore) → merge again → unrelated edit → confirm undo **rejects** and preserves the newer edit.
+   - **`D07` OS SAF grant revocation & regrant:** Grant synthetic folder → play clip → revoke persisted access safely → rescan → clean unavailable state without crash/duplicate → regrant → rescan → playback recovers.
+   - **`D04` / `D06` / `D08` synthetic checks:** Clean wipe preserving unrelated files, durable playlist creation + restart, and SAF/picker open/cancel/reopen + permission-deny cleanup.
+3. **First-run, Home transition & UI verification (`UI01`–`UI07`):**
+   - **Fresh-install onboarding (`UI01`, `UI02`, `UI05`):** Both Dark (`Gece`) and Light (`Kağıt`) themes — verify `"No account needed. Your library and preferences stay on your phone."`, compact Welcome card (`Emblem` + inline language picker + `"Find your first song"` + `"Skip for now"`), zero duplicated `HomeQuickGrid`, and 2×2 starter cards (`Liked Songs`, `Discover`, `Import`, `Local music`) with zero clipping.
+   - **Empty-history Home (`UI06`):** After `"Skip for now"`, confirm starter grid, tinted 2×2 Moods, real provider discovery shelves, and `Explore podcasts` → `Discover shows`.
+   - **Home transitions after listening & card preservation:** Play several tracks/artists/albums → return Home → verify Home transitions to established-user layout cleanly (`HomeQuickGrid`, `Recommended`, `Mixes`, `Recent`, horizontal mood pills) and artist, album, and single cards are preserved intact.
+   - **Loading & offline states (`UI07`):** Verify bounded `RowSkeleton`, offline-no-cache notice + `Retry`, offline-with-cache banner + `Retry`, and empty-shelf guard.
+   - **Minor layout fixes (`UI03`, `UI04`):** Confirm 1 empty newly created playlist + `New playlist` top edges align (`plTopDelta=0`), and `More` → `"Bring a playlist from somewhere else"` wraps cleanly without ellipsis.
 
 ---
 
-## 4. Non-Destructive Regression Verification (`SM-A176B`, API 37, `360 dp`)
+## 4. Non-Destructive Final Physical Acceptance (`SM-A176B`, API 37, `360 dp`, Native ARM64)
 
-In-place update only (`adb install -r` + wait ~3 s):
+**Excluded until explicit owner approval.** When approved, in-place update only (`adb install -r` + wait ~3 s):
 
 1. Verify `firstInstallTime`, 8 permissions, `allowBackup` absent, queue/playlists/history preserved, Cover startup accent intact (no preset/light flash), no autoplay, cold startup latency, `0` crashes, `SETTINGS_DIFF=NONE`.
 2. **Established-user Home preservation:** Verify 2-column `HomeQuickGrid`, `Recommended`, `Mixes`, `Recent`, `DiscoverRows` horizontal mood pills, `GenreRows`, `Liked`, and `ImportCard` render identically to `RC5`.
@@ -94,10 +106,11 @@ In-place update only (`adb install -r` + wait ~3 s):
 
 ---
 
-## 5. Remaining Gates Outside RC7
+## 5. Remaining Gates Outside RC7 & Emulator Scope
 
+- Real-device performance, Bluetooth compatibility, and OEM battery behavior (cannot be established on `emulator-5554`).
 - API `26`–`34` physical/emulator runtime coverage.
-- Real `16 KB` kernel page-size runtime load (`vivo V2407` has `4096`-byte pages).
+- Real `16 KB` kernel page-size runtime load (`emulator-5554` uses `4096`-byte pages).
 - Bluetooth A2DP silent-audio investigation (`258e9c6`) if it recurs.
 - Refreshed online `cargo-deny` advisory check.
 - Offline production keystore generation, signing, `com.suyashyadav21.whytify` cutover, migration guide, and finalized `docs/PRIVACY_NOTICE_DRAFT.md`.
