@@ -2,6 +2,8 @@
 
 **Every publish step is performed by the repository owner.** The release workflow only creates a **draft** GitHub Release; nothing leaves your machine until you push.
 
+**Current Android candidate.** Phase 8.4B RC7 is the development-signed ARM64 APK under `dist/private-beta/Phase8.4B-RC7/`. The [build report](audit/PHASE_8_4B_RC7_BUILD_VERIFICATION.md) records its fingerprint. Private tester readiness is blocked by the late relaunch ANRs in the [emulator report](audit/PHASE_8_4B_RC7_EMULATOR_ACCEPTANCE.md). The [physical plan](audit/PHASE_8_4B_REMAINING_PHYSICAL_ACCEPTANCE_PLAN.md) tracks native acceptance. Public release remains on hold. Preserve historical RC6 and its conflicting checksum as recorded in the [RC6 reconciliation](audit/PHASE_8_3_RECONCILED_VERIFICATION_MATRIX.md).
+
 ## 1. GitHub repository settings to enable by hand
 
 Before making `https://github.com/suyashyadav21/Whytify` public (or before the first release), enable these in **Settings**:

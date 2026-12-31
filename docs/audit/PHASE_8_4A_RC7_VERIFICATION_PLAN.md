@@ -2,7 +2,7 @@
 
 Date: 2026-12-31
 Branch: `r7-release-hardening`
-Status: **Planned — NOT executed** (awaiting separate owner approval for RC7 build and testing)
+Status: **Executed in Phase 8.4B.** See the [build report](PHASE_8_4B_RC7_BUILD_VERIFICATION.md), [emulator results](PHASE_8_4B_RC7_EMULATOR_ACCEPTANCE.md) and [remaining physical plan](PHASE_8_4B_REMAINING_PHYSICAL_ACCEPTANCE_PLAN.md).
 Primary personal phone: `SM-A176B` (`RZCYA1KNJTE`, Android 17 / API 37, `360 dp`) — **excluded until explicit owner approval for final physical acceptance**
 Routine isolated test target: `emulator-5554` (`Medium_Phone_API_37.0`, Android 17 / API 37, `x86_64` + `libndk_translation.so` ARM64 translation, `4096`-byte pages, `1080×2400` @ `420 dpi`, WebView `145.0.7632.218`) — replaces the spare `vivo V2407` for routine RC7 testing (see [PHASE_8_4B_ANDROID_EMULATOR_PROVISIONING.md](PHASE_8_4B_ANDROID_EMULATOR_PROVISIONING.md)).
 

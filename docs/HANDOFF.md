@@ -1,5 +1,9 @@
 # Cloudroom / Agent-Independent Handoff
 
+## Latest release candidate
+
+Phase 8.4B RC7 is the ordinary development-signed ARM64 APK in `dist/private-beta/Phase8.4B-RC7/`. Its checksum matches the installed emulator artifact. Two late ANRs and a framework watchdog restart block private tester readiness. Use the [emulator report](audit/PHASE_8_4B_RC7_EMULATOR_ACCEPTANCE.md) for the incident timeline and the [data matrix](audit/PHASE_8_4B_DATA_PROTECTION_FINAL_MATRIX.md) for completed checks. The remaining [physical checks](audit/PHASE_8_4B_REMAINING_PHYSICAL_ACCEPTANCE_PLAN.md) require incident triage and owner approval. RC6 has a historical checksum mismatch and has been superseded.
+
 ## Identity and scope
 - Repository: Whytify-mobile, https://github.com/suyashyadav21/Whytify-mobile.git, branch main.
 - Provenance: desktop a4d9b85 -> validated Android df55687 -> independent M0 baseline bc5ebdea20ed34c094060d326d9226c99c6a64e5. Preserve LICENSE, NOTICE.md and THIRD_PARTY_NOTICES.md.

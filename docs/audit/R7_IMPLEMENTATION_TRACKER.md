@@ -5,6 +5,8 @@ Source inventory: [R7_RELIABILITY_AUDIT.md](R7_RELIABILITY_AUDIT.md) · Plan: [R
 
 Severity and confidence classifications preserve the audited baseline unless new evidence is explicitly documented.
 
+**Phase 8.4B acceptance.** The [RC7 build report](PHASE_8_4B_RC7_BUILD_VERIFICATION.md), [emulator report](PHASE_8_4B_RC7_EMULATOR_ACCEPTANCE.md) and [data matrix](PHASE_8_4B_DATA_PROTECTION_FINAL_MATRIX.md) carry the RC7 evidence for `BUILD01`, `DATA01`, first-run UI and `D01`–`D08`. Use the [physical acceptance plan](PHASE_8_4B_REMAINING_PHYSICAL_ACCEPTANCE_PLAN.md) for pending native checks.
+
 ## Allowed statuses
 
 - `Pending`
