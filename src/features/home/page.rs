@@ -127,6 +127,31 @@ fn ImportCard() -> Element {
 }
 
 #[component]
+fn ExplorePodcastsEntry() -> Element {
+    let nav = navigator();
+    rsx! {
+        section { class: "ow-mobile-podcasts-entry mb-8", "aria-label": t("home.podcasts.title"),
+            h2 { class: "ow-display mb-2 text-xl font-extrabold text-fg", {t("home.podcasts.title")} }
+            button {
+                r#type: "button",
+                class: "flex min-h-12 w-full items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left text-fg transition-colors hover:bg-hover active:bg-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                onclick: move |_| {
+                    nav.push(Route::PodcastsPage {});
+                },
+                span { class: "flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-accent/15 text-accent-text",
+                    "aria-hidden": "true",
+                    Icon { name: "mic-vocal", size: 18 }
+                }
+                span { class: "min-w-0 flex-1 text-sm font-semibold leading-snug text-fg",
+                    {t("home.podcasts.action")}
+                }
+                Icon { name: "chevron-right", size: 18, class: "flex-none text-muted" }
+            }
+        }
+    }
+}
+
+#[component]
 pub fn Home() -> Element {
     let lib = library();
     let mut dismissed = use_signal(|| store::settings().get().onboarding_done);
@@ -136,6 +161,7 @@ pub fn Home() -> Element {
         || !lib.playlists.is_empty()
         || !lib.local_files.is_empty();
     let starter = history.is_empty() && lib.liked.is_empty();
+    let mobile_starter = cfg!(target_os = "android") && starter;
     let seeds = pick_seeds(history, &lib.liked, MAX_SEEDS);
     let has_seeds = !seeds.is_empty();
     let recent = recent_tracks(history, RECENT_MAX);
@@ -143,7 +169,9 @@ pub fn Home() -> Element {
     let custom = crate::features::settings::boot::CUSTOM.read().clone();
     rsx! {
         Page { title: t("nav.home"),
-            HomeQuickGrid {}
+            if !mobile_starter {
+                HomeQuickGrid {}
+            }
             if !has_data && !dismissed() {
                 WelcomeCard {
                     on_skip: move |_| {
@@ -153,7 +181,7 @@ pub fn Home() -> Element {
                 }
             }
             if starter {
-                section { class: "mb-10", "aria-label": t("home.action.label"),
+                section { class: if mobile_starter { "mb-5" } else { "mb-10" }, "aria-label": t("home.action.label"),
                     ActionCards {}
                 }
             }
@@ -172,7 +200,10 @@ pub fn Home() -> Element {
                 }
             }
             if custom.home_discover {
-                DiscoverRows {}
+                DiscoverRows { compact_moods: mobile_starter }
+            }
+            if mobile_starter {
+                ExplorePodcastsEntry {}
             }
             if has_seeds && custom.home_genres {
                 GenreRows {}

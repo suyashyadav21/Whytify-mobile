@@ -1260,6 +1260,35 @@ html:has(.ow-mobile-shell) dialog[role="menu"] [role^="menuitem"] {
 .ow-mobile-shell .ow-mobile-search-intro ~ section { margin-bottom: 20px; }
 .ow-mobile-shell #ow-suggest-h { margin-bottom: 8px; }
 .ow-mobile-shell .ow-tile { height: 76px; padding: 12px; }
+/* Phase 8.4A UI02/UI05/UI06: Mobile first-run welcome, starter quick-action grid, and tinted
+   mood category cards (strictly scoped away from established-user Home cards). */
+.ow-mobile-shell .ow-mobile-welcome {
+  background: var(--ow-surface);
+  border: 1px solid var(--ow-border);
+}
+.ow-mobile-shell .ow-mobile-starter-card,
+.ow-mobile-shell .ow-mobile-mood-card {
+  height: auto;
+  min-height: 48px;
+}
+.ow-mobile-shell .ow-mood-tint-0 {
+  background: color-mix(in srgb, var(--ow-accent) 14%, var(--ow-surface));
+}
+.ow-mobile-shell .ow-mood-tint-1 {
+  background: color-mix(in srgb, var(--ow-accent) 8%, var(--ow-surface-2));
+}
+.ow-mobile-shell .ow-mood-tint-2 {
+  background: color-mix(in srgb, var(--ow-accent) 11%, var(--ow-surface));
+}
+.ow-mobile-shell .ow-mood-tint-3 {
+  background: color-mix(in srgb, var(--ow-text) 6%, var(--ow-surface));
+}
+@media (max-width: 339px) {
+  .ow-mobile-shell .ow-mobile-starter-grid,
+  .ow-mobile-shell .ow-mobile-mood-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .ow-mobile-nav-bottom {
   height: auto;
   min-height: calc(64px + env(safe-area-inset-bottom, 0px));

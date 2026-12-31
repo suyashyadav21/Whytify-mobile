@@ -15,7 +15,7 @@ use crate::features::tracks::actions::{open_album, open_artist, play_artist, pla
 use crate::i18n::{language, t, t_args, Lang};
 use crate::model::{Discover, Shelf, ShelfItems};
 use crate::store::library::now_ms;
-use crate::ui::{Button, ButtonSize, ButtonVariant, CoverShape, MediaCard};
+use crate::ui::{Button, ButtonSize, ButtonVariant, CoverShape, Icon, MediaCard};
 
 pub const DISCOVER_FILE: &str = "home_discover.json";
 /// Rows older than this are fetched again (they still paint while the refresh runs).
@@ -96,7 +96,7 @@ enum Status {
 static FEED: GlobalSignal<Option<DiscoverCache>> = Signal::global(|| None);
 
 #[component]
-pub fn DiscoverRows() -> Element {
+pub fn DiscoverRows(#[props(default)] compact_moods: bool) -> Element {
     let mut status = use_signal(|| Status::Loading);
     let mut nonce = use_signal(|| 0u32);
     // The picked mood: its label and rows (None = the main feed).
@@ -155,7 +155,7 @@ pub fn DiscoverRows() -> Element {
     let failed_empty = status() == Status::Failed && feed.is_none();
     if failed_empty {
         return rsx! {
-            section { class: "mb-10",
+            section { class: "mb-8",
                 RowHeading { title: t("home.discover"), id: "ow-home-discover",
                     Button {
                         variant: ButtonVariant::Ghost,
@@ -165,18 +165,23 @@ pub fn DiscoverRows() -> Element {
                         {t("common.retry")}
                     }
                 }
-                p { class: "text-sm text-muted", {t("home.section_failed")} }
+                div { class: "ow-mobile-discover-notice flex items-start gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-3 text-sm text-muted",
+                    role: "status",
+                    Icon { name: "circle-alert", size: 18, class: "mt-0.5 flex-none text-muted" }
+                    span { class: "min-w-0 leading-snug", {t("home.discover.offline")} }
+                }
             }
         };
     }
     let Some(feed) = feed else {
         return rsx! {
-            section { class: "mb-10", "aria-busy": "true",
+            section { class: "mb-8", "aria-busy": "true",
                 RowHeading { title: t("home.discover"), id: "ow-home-discover" }
                 RowSkeleton { count: 6 }
             }
         };
     };
+    let stale_cached = status() == Status::Failed;
     let picked = mood();
     let shelves = match &picked {
         Some((_, Some(rows))) => rows.shelves.clone(),
@@ -185,36 +190,89 @@ pub fn DiscoverRows() -> Element {
     };
     let region = wanted.clone();
     rsx! {
+        if stale_cached {
+            div { class: "ow-mobile-discover-notice mb-4 flex items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted",
+                role: "status",
+                span { class: "min-w-0 leading-snug", {t("home.discover.cached_offline")} }
+                Button {
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::Sm,
+                    icon: "refresh-cw",
+                    onclick: move |_| nonce += 1,
+                    {t("common.retry")}
+                }
+            }
+        }
         if !feed.chips.is_empty() {
-            div { class: "mb-6 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]", role: "group", "aria-label": t("home.moods"),
-                for chip in feed.chips.iter() {
-                    {
-                        let on = picked.as_ref().is_some_and(|(l, _)| *l == chip.label);
-                        let (label, params, region) = (chip.label.clone(), chip.params.clone(), region.clone());
-                        rsx! {
-                            button {
-                                key: "{chip.label}",
-                                r#type: "button",
-                                "aria-pressed": "{on}",
-                                class: "inline-flex h-9 flex-none items-center rounded-full px-4 text-sm font-semibold transition-colors duration-(--ow-dur-hover) {chip_tone(on)}",
-                                onclick: move |_| {
-                                    let guard = mood_guard.peek().clone();
-                                    let ticket = guard.advance();
-                                    if on {
-                                        mood.set(None);
-                                        return;
+            if compact_moods {
+                section { class: "mb-5", "aria-label": t("home.moods"),
+                    h2 { class: "ow-display mb-2 text-xl font-extrabold text-fg", {t("home.moods")} }
+                    div { class: "ow-mobile-mood-grid grid grid-cols-2 gap-2.5", role: "group", "aria-label": t("home.moods"),
+                        for (idx, chip) in feed.chips.iter().take(6).enumerate() {
+                            {
+                                let on = picked.as_ref().is_some_and(|(l, _)| *l == chip.label);
+                                let (label, params, region) = (chip.label.clone(), chip.params.clone(), region.clone());
+                                let tone = mood_card_tone(idx, on);
+                                rsx! {
+                                    button {
+                                        key: "{chip.label}",
+                                        r#type: "button",
+                                        "aria-pressed": "{on}",
+                                        class: "ow-mobile-mood-card flex min-h-12 w-full items-center rounded-xl border px-3.5 py-2.5 text-left text-sm font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent {tone}",
+                                        onclick: move |_| {
+                                            let guard = mood_guard.peek().clone();
+                                            let ticket = guard.advance();
+                                            if on {
+                                                mood.set(None);
+                                                return;
+                                            }
+                                            mood.set(Some((label.clone(), None)));
+                                            let (label, params, region) = (label.clone(), params.clone(), region.clone());
+                                            spawn(async move {
+                                                let rows = api::discover(region.hl, region.gl, Some(params)).await;
+                                                if guard.is_current(ticket) {
+                                                    mood.set(rows.ok().map(|r| (label, Some(r))));
+                                                }
+                                            });
+                                        },
+                                        span { class: "min-w-0 line-clamp-2", "{chip.label}" }
                                     }
-                                    mood.set(Some((label.clone(), None)));
-                                    let (label, params, region) = (label.clone(), params.clone(), region.clone());
-                                    spawn(async move {
-                                        let rows = api::discover(region.hl, region.gl, Some(params)).await;
-                                        // U04: Bind completion to the exact request ticket (guards A->B->A).
-                                        if guard.is_current(ticket) {
-                                            mood.set(rows.ok().map(|r| (label, Some(r))));
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                div { class: "mb-6 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]", role: "group", "aria-label": t("home.moods"),
+                    for chip in feed.chips.iter() {
+                        {
+                            let on = picked.as_ref().is_some_and(|(l, _)| *l == chip.label);
+                            let (label, params, region) = (chip.label.clone(), chip.params.clone(), region.clone());
+                            rsx! {
+                                button {
+                                    key: "{chip.label}",
+                                    r#type: "button",
+                                    "aria-pressed": "{on}",
+                                    class: "inline-flex h-9 flex-none items-center rounded-full px-4 text-sm font-semibold transition-colors duration-(--ow-dur-hover) {chip_tone(on)}",
+                                    onclick: move |_| {
+                                        let guard = mood_guard.peek().clone();
+                                        let ticket = guard.advance();
+                                        if on {
+                                            mood.set(None);
+                                            return;
                                         }
-                                    });
-                                },
-                                "{chip.label}"
+                                        mood.set(Some((label.clone(), None)));
+                                        let (label, params, region) = (label.clone(), params.clone(), region.clone());
+                                        spawn(async move {
+                                            let rows = api::discover(region.hl, region.gl, Some(params)).await;
+                                            // U04: Bind completion to the exact request ticket (guards A->B->A).
+                                            if guard.is_current(ticket) {
+                                                mood.set(rows.ok().map(|r| (label, Some(r))));
+                                            }
+                                        });
+                                    },
+                                    "{chip.label}"
+                                }
                             }
                         }
                     }
@@ -227,6 +285,18 @@ pub fn DiscoverRows() -> Element {
         for (i , shelf) in shelves.into_iter().enumerate() {
             ShelfRow { key: "{i}-{shelf.title}", index: i, shelf }
         }
+    }
+}
+
+fn mood_card_tone(idx: usize, on: bool) -> &'static str {
+    if on {
+        return "ow-accent-fill border-transparent";
+    }
+    match idx % 4 {
+        0 => "ow-mood-tint-0 border-line text-fg hover:bg-hover",
+        1 => "ow-mood-tint-1 border-line text-fg hover:bg-hover",
+        2 => "ow-mood-tint-2 border-line text-fg hover:bg-hover",
+        _ => "ow-mood-tint-3 border-line text-fg hover:bg-hover",
     }
 }
 
@@ -245,6 +315,15 @@ fn play_label(title: &str) -> String {
 
 #[component]
 fn ShelfRow(index: usize, shelf: Shelf) -> Element {
+    let is_empty = match &shelf.items {
+        ShelfItems::Tracks(v) => v.is_empty(),
+        ShelfItems::Albums(v) => v.is_empty(),
+        ShelfItems::Playlists(v) => v.is_empty(),
+        ShelfItems::Artists(v) => v.is_empty(),
+    };
+    if is_empty {
+        return rsx! {};
+    }
     let (heading, row) = (
         format!("ow-home-disc-{index}"),
         format!("ow-row-disc-{index}"),
