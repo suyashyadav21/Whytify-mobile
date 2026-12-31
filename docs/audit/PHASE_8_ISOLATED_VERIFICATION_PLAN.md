@@ -1,7 +1,9 @@
 # Phase 8 / 8.2 — Isolated Verification Plan
 
 Date: 2026-12-31
-Status: **Finalized — NOT executed** (run on a **spare ARM64 test device** or dedicated Android Work Profile with zero personal data)
+Status: **Partially executed on `vivo V2407` (API 35) in Phase 8.3 RC6 — Reconciled; remaining items moved to RC7** (run on a **spare ARM64 test device** or dedicated Android Work Profile with zero personal data)
+
+> **Phase 8.3/8.4A update (2026-12-31):** See [PHASE_8_3_RECONCILED_VERIFICATION_MATRIX.md](PHASE_8_3_RECONCILED_VERIFICATION_MATRIX.md) for strict reconciled `D01`–`D08` outcomes from `vivo V2407` (`10BE7Z3PAC000LQ`) and [PHASE_8_4A_RC7_VERIFICATION_PLAN.md](PHASE_8_4A_RC7_VERIFICATION_PLAN.md) for the exact RC7 re-test checklist (`DATA01`, `D01` `v1` commit, `D03` queue/pos/shuffle/repeat, `D05` duplicate merge/undo, `D07` OS revoke/regrant, `UI01`–`UI07`, `BUILD01`).
 
 Do **not** run destructive, grant-revocation, wipe, or restore tests against the owner's real personal profile on `SM-A176B`.
 
