@@ -33,8 +33,27 @@ if ($Release) { $dxArgs += "--release" }
 if ($LifecycleDiagnostics) { $dxArgs += @("--features", "lifecycle-diagnostics") }
 
 Write-Host "==> Running dx $($dxArgs -join ' ')"
-& dx @dxArgs
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# BUILD01: Prevent `dx build`'s internal Gradle invocation from spawning a persistent GradleDaemon
+# that inherits stdout/stderr pipes and hangs `Tee-Object` callers waiting for EOF.
+$hadGradleOpts = Test-Path Env:GRADLE_OPTS
+$prevGradleOpts = if ($hadGradleOpts) { $env:GRADLE_OPTS } else { $null }
+$dxExit = 1
+try {
+    if ([string]::IsNullOrWhiteSpace($prevGradleOpts)) {
+        $env:GRADLE_OPTS = "-Dorg.gradle.daemon=false"
+    } elseif ($prevGradleOpts -notmatch '(^|\s)-Dorg\.gradle\.daemon=') {
+        $env:GRADLE_OPTS = "$prevGradleOpts -Dorg.gradle.daemon=false"
+    }
+    & dx @dxArgs
+    $dxExit = $LASTEXITCODE
+} finally {
+    if ($hadGradleOpts) {
+        $env:GRADLE_OPTS = $prevGradleOpts
+    } else {
+        Remove-Item Env:GRADLE_OPTS -ErrorAction SilentlyContinue
+    }
+}
+if ($dxExit -ne 0) { exit $dxExit }
 
 $appRoot = Join-Path $PSScriptRoot "..\target\dx\whytify\$profileDir\android\app"
 $mainSrc = Join-Path $appRoot "app\src\main"
