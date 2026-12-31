@@ -116,6 +116,28 @@ pub(crate) fn decode<T: Versioned>(
     }
 }
 
+/// Strictly decode an external document (such as a user-supplied backup) without falling back
+/// to [`Versioned::salvage`]. Older store versions still migrate forward and omitted optional
+/// fields still use `#[serde(default)]`, but malformed known field types fail explicitly so a
+/// corrupted backup can never silently become an empty collection during `Replace`.
+pub(crate) fn decode_strict<T: Versioned>(mut doc: Value) -> Result<T, ()> {
+    if !doc.is_object() {
+        return Err(());
+    }
+    let from = version_of(&doc).ok_or(())?;
+    if from > T::VERSION {
+        return Err(());
+    }
+    if from < T::VERSION {
+        for step in from..T::VERSION {
+            doc = T::migrate(doc, step);
+        }
+    }
+    serde_json::from_value::<T>(doc)
+        .map(Versioned::sanitize)
+        .map_err(|_| ())
+}
+
 fn quarantine(dir: &Path, file: &str, dropped: &[Value], report: &mut LoadReport) {
     report.quarantined = dropped.len();
     eprintln!(

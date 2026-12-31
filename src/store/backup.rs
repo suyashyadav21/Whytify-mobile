@@ -10,7 +10,7 @@ use std::io::Read;
 use serde_json::{json, Value};
 
 use super::library::{LocalTrackDetails, HISTORY_CAP, SEARCH_CAP};
-use super::versioned::{decode, encode, LoadReport};
+use super::versioned::{decode_strict, encode};
 use super::{Library, PodcastsStore, Settings};
 use crate::model::{Cover, Id, Playlist, Track, TrackStat};
 use crate::player::queue::QueueSnapshot;
@@ -370,6 +370,108 @@ pub fn to_backup_with_podcasts(
     )
 }
 
+/// Reject wrong JSON primitive types on known `Settings` fields before `Settings`'s
+/// internal `lenient` field deserializers can silently replace them with defaults.
+fn validate_settings_field_types(v: &Value) -> Result<(), BackupError> {
+    let Some(obj) = v.as_object() else {
+        return Err(BackupError::Damaged);
+    };
+    const STRING_FIELDS: &[&str] = &[
+        "theme",
+        "accent",
+        "language",
+        "output_device",
+        "audio_quality",
+        "double_click",
+        "fx_reverb",
+        "fx_eq_mode",
+        "fx_rg_mode",
+        "scrobble_lb_url",
+        "user_css",
+        "jamendo_client_id",
+        "spotify_client_id",
+        "discord_app_id",
+    ];
+    const BOOL_FIELDS: &[&str] = &[
+        "low_power",
+        "autoplay_similar",
+        "resume_queue",
+        "pause_on_device_change",
+        "stop_on_task_removed",
+        "lyrics_enabled",
+        "onboarding_done",
+        "fx_linked",
+        "fx_level",
+        "tag_editor_backup",
+        "scrobble_lb_enabled",
+        "scrobble_lastfm_enabled",
+        "scrobble_now_playing",
+        "scrobble_clean_titles",
+        "radio_enabled",
+        "radio_click_counting",
+        "podcasts_enabled",
+        "podcast_refresh_on_launch",
+        "podcast_delete_after_played",
+        "global_hotkeys_enabled",
+        "discord_enabled",
+        "provider_audius",
+        "provider_jamendo",
+        "provider_archive",
+        "archive_require_license",
+        "close_to_tray",
+    ];
+    const NUM_FIELDS: &[&str] = &[
+        "cache_limit_mb",
+        "fx_reverb_mix",
+        "fx_bass_db",
+        "fx_peq_preamp_db",
+        "fx_drive",
+        "fx_fade",
+        "fx_rg_preamp_db",
+    ];
+    const ARRAY_FIELDS: &[&str] = &[
+        "fx_eq",
+        "eq_presets",
+        "fx_peq_bands",
+        "peq_presets",
+        "watched_folders",
+    ];
+    for k in STRING_FIELDS {
+        if let Some(val) = obj.get(*k) {
+            if !val.is_null() && !val.is_string() {
+                return Err(BackupError::Damaged);
+            }
+        }
+    }
+    for k in BOOL_FIELDS {
+        if let Some(val) = obj.get(*k) {
+            if !val.is_null() && !val.is_boolean() {
+                return Err(BackupError::Damaged);
+            }
+        }
+    }
+    for k in NUM_FIELDS {
+        if let Some(val) = obj.get(*k) {
+            if !val.is_null() && !val.is_number() {
+                return Err(BackupError::Damaged);
+            }
+        }
+    }
+    for k in ARRAY_FIELDS {
+        if let Some(val) = obj.get(*k) {
+            if !val.is_null() && !val.is_array() {
+                return Err(BackupError::Damaged);
+            }
+        }
+    }
+    if let Some(val) = obj.get("custom") {
+        if !val.is_null() && !val.is_object() {
+            return Err(BackupError::Damaged);
+        }
+    }
+    Ok(())
+}
+
 /// Parse and strictly validate a `whytify-backup` v1 or v2 document.
 pub fn from_backup_v2(bytes: &[u8]) -> Result<BackupData, BackupError> {
     if bytes.len() as u64 > MAX_BYTES {
@@ -390,23 +492,21 @@ pub fn from_backup_v2(bytes: &[u8]) -> Result<BackupData, BackupError> {
         return Err(BackupError::Newer);
     }
     let exported_ms = root.get("exported_ms").and_then(Value::as_u64).unwrap_or(0);
-    let mut report = LoadReport::default();
-    let mut dropped = Vec::new();
     let part = |key: &str| root.get(key).cloned().ok_or(BackupError::Damaged);
 
+    let settings_val = part("settings")?;
+    validate_settings_field_types(&settings_val)?;
     let settings = sanitize_settings(
-        decode::<Settings>(part("settings")?, &mut report, &mut dropped)
-            .map_err(|()| BackupError::Damaged)?,
+        decode_strict::<Settings>(settings_val).map_err(|()| BackupError::Damaged)?,
     );
-    let mut library = decode::<Library>(part("library")?, &mut report, &mut dropped)
-        .map_err(|()| BackupError::Damaged)?;
+    let mut library =
+        decode_strict::<Library>(part("library")?).map_err(|()| BackupError::Damaged)?;
     let legacy_queue = library.last_queue.take();
     library = sanitize_library(library);
 
     let podcasts = match root.get("podcasts").cloned() {
         Some(v) if !v.is_null() => Some(sanitize_podcasts(
-            decode::<PodcastsStore>(v, &mut report, &mut dropped)
-                .map_err(|()| BackupError::Damaged)?,
+            decode_strict::<PodcastsStore>(v).map_err(|()| BackupError::Damaged)?,
         )),
         _ => None,
     };
@@ -895,6 +995,52 @@ mod r75a_tests {
         assert_eq!(out_lib.liked.len(), 1);
         assert!(out_lib.last_queue.is_some());
         assert_eq!(out_pod.feeds.len(), 1);
+    }
+
+    #[test]
+    fn data01_rejects_malformed_field_types_without_salvaging_to_empty() {
+        let base_settings = doc(&Settings::default());
+        let base_lib = doc(&Library::default());
+
+        // Exact Phase 8.3 wrong-types.json repro + additional malformed known fields across stores.
+        let cases = [
+            json!({ "format": FORMAT, "version": 2, "settings": base_settings, "library": { "version": 7, "playlists": "NOT_AN_ARRAY" } }),
+            json!({ "format": FORMAT, "version": 2, "settings": base_settings, "library": { "version": 7, "liked": 123 } }),
+            json!({ "format": FORMAT, "version": 2, "settings": base_settings, "library": { "version": 7, "history": {} } }),
+            json!({ "format": FORMAT, "version": 2, "settings": { "version": 13, "theme": 42 }, "library": base_lib }),
+            json!({ "format": FORMAT, "version": 2, "settings": base_settings, "library": base_lib, "podcasts": { "version": 1, "feeds": "bad" } }),
+            json!({ "format": FORMAT, "version": 2, "settings": base_settings, "library": { "version": 999 } }),
+        ];
+        for (i, payload) in cases.iter().enumerate() {
+            let bytes = serde_json::to_vec(payload).unwrap();
+            assert_eq!(
+                from_backup_v2(&bytes).unwrap_err(),
+                BackupError::Damaged,
+                "malformed case {i} must fail with BackupError::Damaged before preview/Replace"
+            );
+        }
+
+        // Legitimate v1 backup with omitted optional fields remains accepted.
+        let valid_v1 = json!({
+            "format": FORMAT,
+            "version": 1,
+            "settings": { "version": 13 },
+            "library": {
+                "version": 7,
+                "playlists": [{ "id": "p1", "name": "Legacy", "tracks": [sample_track("yt-1", "One")] }]
+            }
+        });
+        let parsed = from_backup_v2(&serde_json::to_vec(&valid_v1).unwrap()).unwrap();
+        assert_eq!(parsed.version, 1);
+        assert_eq!(parsed.library.playlists.len(), 1);
+        assert!(parsed.library.liked.is_empty());
+
+        // Existing library is untouched when Replace receives a rejected backup.
+        let mut existing = Library::default();
+        existing.liked.push(sample_track("yt-keep", "Keep"));
+        let err = from_backup_v2(&serde_json::to_vec(&cases[0]).unwrap()).unwrap_err();
+        assert_eq!(err, BackupError::Damaged);
+        assert_eq!(existing.liked.len(), 1);
     }
 
     #[test]
