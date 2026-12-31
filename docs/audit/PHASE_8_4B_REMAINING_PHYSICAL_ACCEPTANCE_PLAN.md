@@ -1,5 +1,7 @@
 # Phase 8.4B — Remaining physical acceptance
 
+> **Phase 8.4E update (2027-01-01):** Emulator stabilization is closed after repeated app-independent system ANRs across Phases 8.4B–8.4E (no Whytify defect established). Move directly to the owner-approved native ARM64 smoke below using the exact existing RC7 APK (`BC7B5B203AC82EBBD939FEBDC040429C0B1E2BF4FDBE8D80FF6B61A7B084666BC`), adding checks for `Song mixes`, stale-cache Retry, dedicated artist cards, top-of-Home quick-access cards, `On this device` tab strip at 360 dp, YouTube/Apple import link steps, and reduced motion. See [PHASE_8_4E_IDLE_HOST_EMULATOR_VERIFICATION.md](PHASE_8_4E_IDLE_HOST_EMULATOR_VERIFICATION.md).
+
 **PENDING owner approval and ANR triage.** RC7 ran as ARM64 code under Android's native bridge on the API 37 x86_64 emulator with 4 KiB kernel pages and a 411 dp viewport. The [emulator report](PHASE_8_4B_RC7_EMULATOR_ACCEPTANCE.md) records two late relaunch ANRs and a subsequent framework watchdog restart. Resolve or isolate the incident before using native acceptance as a release gate. Any physical session requires separate owner approval.
 
 ## Native ARM64 owner smoke
