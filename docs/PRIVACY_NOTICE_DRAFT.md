@@ -19,7 +19,9 @@ Stored privately inside the app's sandboxed storage (`Context.getFilesDir()/whyt
 - `android-uris.json` mapping local track IDs to Android `content://` URIs granted by you.
 - Local artwork thumbnails, lyrics cache, and optional downloaded tracks.
 
-**Backup exclusion:** Android OS cloud backup and device-to-device transfer are **disabled** (`android:allowBackup="false"`, plus `backup_rules.xml` and `data_extraction_rules.xml`). Your data only leaves your device if you explicitly export a backup file.
+**Backup exclusion & manual export:** Android OS cloud backup and device-to-device transfer are **disabled** (`android:allowBackup="false"`, plus `backup_rules.xml` and `data_extraction_rules.xml`). Your data only leaves your device if you explicitly export a backup file from **Settings → Storage**. Exported backup JSON files are **unencrypted** and stored wherever you choose, so keep them safe.
+
+**Third-party services & terms:** Online playback, search, discovery, cover art, lyrics, imports, podcasts, radio, and sharing connect directly to external services governed by their own privacy policies and terms of service. Whytify is independent and not affiliated with YouTube, Google, Spotify, Apple, LRCLIB, or any listed provider.
 
 ## Local Audio Files & Permissions
 
