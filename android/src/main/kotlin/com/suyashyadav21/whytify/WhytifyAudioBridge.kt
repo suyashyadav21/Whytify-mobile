@@ -1,4 +1,4 @@
-package com.suyashyadav21.whytify.poc
+package com.suyashyadav21.whytify
 
 import android.Manifest
 import android.app.Application
@@ -44,7 +44,7 @@ import com.google.common.util.concurrent.ListenableFuture
 
 object WhytifyAudioBridge {
     // R7DIAG_DECL
-    const val ACTION_OPEN_NOW_PLAYING = "com.suyashyadav21.whytify.poc.OPEN_NOW_PLAYING"
+    const val ACTION_OPEN_NOW_PLAYING = "com.suyashyadav21.whytify.OPEN_NOW_PLAYING"
     private const val PREFS_NAME = "whytify_playback_prefs"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
     private const val APPEARANCE_PREFS = "whytify_appearance_prefs"

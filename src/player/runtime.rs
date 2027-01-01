@@ -2241,7 +2241,7 @@ mod android_impl {
                 })
                 .unwrap_or_else(|| {
                     (
-                        "Whytify PoC".to_string(),
+                        "Whytify".to_string(),
                         "Local Audio".to_string(),
                         String::new(),
                         String::new(),

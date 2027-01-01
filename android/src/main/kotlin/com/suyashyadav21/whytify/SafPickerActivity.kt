@@ -1,4 +1,4 @@
-package com.suyashyadav21.whytify.poc
+package com.suyashyadav21.whytify
 
 import android.Manifest
 import android.app.Activity

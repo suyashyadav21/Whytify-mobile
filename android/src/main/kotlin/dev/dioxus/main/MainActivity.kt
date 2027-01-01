@@ -12,9 +12,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import com.suyashyadav21.whytify.poc.WhytifyAudioBridge
+import com.suyashyadav21.whytify.WhytifyAudioBridge
 
-typealias BuildConfig = com.suyashyadav21.whytify.poc.BuildConfig
+typealias BuildConfig = com.suyashyadav21.whytify.BuildConfig
 
 class MainActivity : WryActivity() {
     private var appWebView: WebView? = null

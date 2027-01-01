@@ -1,4 +1,4 @@
-package com.suyashyadav21.whytify.poc
+package com.suyashyadav21.whytify
 
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -105,7 +105,7 @@ class R4SafGrantRevocationReceiver : BroadcastReceiver() {
 
     private companion object {
         const val ACTION_RELEASE_TEST_GRANT =
-            "com.suyashyadav21.whytify.poc.action.R4_RELEASE_TEST_SAF_GRANT"
+            "com.suyashyadav21.whytify.action.R4_RELEASE_TEST_SAF_GRANT"
         const val EXTRA_TREE_NAME = "tree_name"
         const val EXTRA_FILES = "expected_files"
         const val PREFS = "whytify-local-library"

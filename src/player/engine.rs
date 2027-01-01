@@ -255,7 +255,7 @@ pub fn load(generation: u64, url: &str, start: f64, autoplay: bool) {
             })
             .unwrap_or_else(|| {
                 (
-                    "Whytify PoC".to_string(),
+                    "Whytify".to_string(),
                     "Local Audio".to_string(),
                     String::new(),
                     String::new(),

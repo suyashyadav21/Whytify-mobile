@@ -1,6 +1,6 @@
 [package]
 name = "whytify"
-version = "0.3.0"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.95"
 description = "A personal, local-first desktop music player"

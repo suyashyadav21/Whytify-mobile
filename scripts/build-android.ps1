@@ -178,7 +178,7 @@ override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
     val diagnosticMessage = consoleMessage.message() ?: ""
     if (diagnosticMessage.matches(Regex("$diagJsRegex")) ||
         diagnosticMessage.matches(Regex("$diagAckRegex"))) {
-      com.suyashyadav21.whytify.poc.WhytifyAudioBridge.diagnosticWeb(diagnosticMessage)
+      com.suyashyadav21.whytify.WhytifyAudioBridge.diagnosticWeb(diagnosticMessage)
       return true
     }
 "@
@@ -281,7 +281,7 @@ if ($mainActivities.Count -ne 1 -or $mainActivities[0].Value -notmatch 'android:
 if ($manifest -notmatch "WhytifyMediaService") {
     $injection = @"
         <service
-            android:name="com.suyashyadav21.whytify.poc.WhytifyMediaService"
+            android:name="com.suyashyadav21.whytify.WhytifyMediaService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
@@ -289,7 +289,7 @@ if ($manifest -notmatch "WhytifyMediaService") {
             </intent-filter>
         </service>
         <activity
-            android:name="com.suyashyadav21.whytify.poc.SafPickerActivity"
+            android:name="com.suyashyadav21.whytify.SafPickerActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>

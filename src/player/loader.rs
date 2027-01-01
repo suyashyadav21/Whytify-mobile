@@ -171,7 +171,7 @@ pub fn try_register_android_uris(entries: &[(String, String)]) -> Result<(), Str
 pub(super) fn resolve_android_uri(track_id: &str) -> Option<String> {
     if let Some(raw) = track_id.strip_prefix("android-raw-") {
         return Some(format!(
-            "android.resource://com.suyashyadav21.whytify.poc/raw/{raw}"
+            "android.resource://com.suyashyadav21.whytify/raw/{raw}"
         ));
     }
     android_uri_map()

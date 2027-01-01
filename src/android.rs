@@ -95,7 +95,7 @@ fn bridge_class<'local>(
         .l()
         .ok()?;
     let cls_name = env
-        .new_string("com.suyashyadav21.whytify.poc.WhytifyAudioBridge")
+        .new_string("com.suyashyadav21.whytify.WhytifyAudioBridge")
         .ok()?;
     let cls_obj = env
         .call_method(
@@ -508,7 +508,7 @@ pub fn scan_local_library() {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnState(
+pub extern "system" fn Java_com_suyashyadav21_whytify_WhytifyAudioBridge_nativeOnState(
     _env: JNIEnv,
     _cls: JClass,
     gen: jlong,
@@ -531,7 +531,7 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnPosition(
+pub extern "system" fn Java_com_suyashyadav21_whytify_WhytifyAudioBridge_nativeOnPosition(
     _env: JNIEnv,
     _cls: JClass,
     gen: jlong,
@@ -549,7 +549,7 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnError(
+pub extern "system" fn Java_com_suyashyadav21_whytify_WhytifyAudioBridge_nativeOnError(
     mut env: JNIEnv,
     _cls: JClass,
     gen: jlong,
@@ -574,7 +574,7 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnSafPicked(
+pub extern "system" fn Java_com_suyashyadav21_whytify_WhytifyAudioBridge_nativeOnSafPicked(
     mut env: JNIEnv,
     _cls: JClass,
     uri: JString,
@@ -598,7 +598,7 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnLocalLibraryResult(
+pub extern "system" fn Java_com_suyashyadav21_whytify_WhytifyAudioBridge_nativeOnLocalLibraryResult(
     mut env: JNIEnv,
     _cls: JClass,
     request_id: jlong,
@@ -687,7 +687,7 @@ pub fn launch_backup_picker(request_id: u64, action: &str, staged_path: &str, fi
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnBackupResult(
+pub extern "system" fn Java_com_suyashyadav21_whytify_WhytifyAudioBridge_nativeOnBackupResult(
     mut env: JNIEnv,
     _cls: JClass,
     request_id: jlong,
@@ -720,7 +720,7 @@ pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nat
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeOnTransport(
+pub extern "system" fn Java_com_suyashyadav21_whytify_WhytifyAudioBridge_nativeOnTransport(
     _env: JNIEnv,
     _cls: JClass,
     action: jint,
@@ -754,7 +754,7 @@ pub fn set_host_foreground(foreground: bool) {
 
 #[cfg(feature = "lifecycle-diagnostics")]
 #[no_mangle]
-pub extern "system" fn Java_com_suyashyadav21_whytify_poc_WhytifyAudioBridge_nativeDumpHostDiagnostics<
+pub extern "system" fn Java_com_suyashyadav21_whytify_WhytifyAudioBridge_nativeDumpHostDiagnostics<
     'local,
 >(
     env: JNIEnv<'local>,

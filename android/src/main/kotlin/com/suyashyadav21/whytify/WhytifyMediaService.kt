@@ -1,4 +1,4 @@
-package com.suyashyadav21.whytify.poc
+package com.suyashyadav21.whytify
 
 import android.app.PendingIntent
 import android.content.Intent

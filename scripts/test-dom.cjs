@@ -120,7 +120,7 @@ test('S01: initial_value cannot overwrite newer DOM input; set_input_value updat
 });
 
 test('S01: every whytify-dom.js op is allowed by WhytifyAudioBridge.kt and set_input_value is ephemeral', () => {
-    const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');
+    const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/WhytifyAudioBridge.kt', 'utf8');
     const jsOps = [...dispatcher.matchAll(/case '([a-z_]+)':/g)].map(m => m[1]);
     assert.ok(jsOps.length >= 12, 'expected all whytify-dom.js ops');
     const ephMatch = kt.match(/domEphemeralOps\s*=\s*setOf\(([^)]+)\)/);
@@ -280,13 +280,13 @@ test('B5+C2: tab_scroll guards rapid A->B->A rAF and navFeedback handles press/c
     assert.equal(tabSearch.getAttribute('data-nav-pending'), null);
 
     // Verify tab_scroll is ephemeral in WhytifyAudioBridge.kt.
-    const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');
+    const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/WhytifyAudioBridge.kt', 'utf8');
     const ephMatch = kt.match(/domEphemeralOps\s*=\s*setOf\(([^)]+)\)/);
     assert.ok(ephMatch && ephMatch[1].includes('"tab_scroll"'));
 });
 
 test('Phase 7.6: permanent Hybrid Glass H CSS contract, Low Power, removed diag_exp, gestures, import & home grid', () => {
-    const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/poc/WhytifyAudioBridge.kt', 'utf8');
+    const kt = fs.readFileSync('android/src/main/kotlin/com/suyashyadav21/whytify/WhytifyAudioBridge.kt', 'utf8');
     const buildPs = fs.readFileSync('scripts/build-android.ps1', 'utf8');
     const tailwind = fs.readFileSync('tools/tailwind.css', 'utf8');
     const compiled = fs.readFileSync('assets/main.css', 'utf8');

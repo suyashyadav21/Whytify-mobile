@@ -1,20 +1,20 @@
 [application]
-name = "Whytify PoC"
+name = "Whytify"
 asset_dir = "assets"
 
 [bundle]
-identifier = "com.suyashyadav21.whytify.poc"
+identifier = "com.suyashyadav21.whytify"
 publisher = "Suyash Yadav"
 icon = ["assets/branding/whytify-icon-512.png"]
-short_description = "Whytify Android Architecture PoC"
+short_description = "Local-first, ad-free music player"
 
 [android]
-identifier = "com.suyashyadav21.whytify.poc"
+identifier = "com.suyashyadav21.whytify"
 min_sdk = 26
 target_sdk = 35
 compile_sdk = 35
 icon = ["assets/branding/whytify-icon-512.png"]
-short_description = "Whytify Android Architecture PoC"
+short_description = "Local-first, ad-free music player"
 
 gradle_dependencies = [
     "androidx.media3:media3-exoplayer:1.5.1",
@@ -33,7 +33,7 @@ gradle_dependencies = [
 [android.raw]
 application = """
 <service
-    android:name="com.suyashyadav21.whytify.poc.WhytifyMediaService"
+    android:name="com.suyashyadav21.whytify.WhytifyMediaService"
     android:exported="true"
     android:foregroundServiceType="mediaPlayback">
     <intent-filter>
@@ -41,7 +41,7 @@ application = """
     </intent-filter>
 </service>
 <activity
-    android:name="com.suyashyadav21.whytify.poc.SafPickerActivity"
+    android:name="com.suyashyadav21.whytify.SafPickerActivity"
     android:exported="false"
     android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 """

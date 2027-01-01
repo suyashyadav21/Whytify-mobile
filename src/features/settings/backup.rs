@@ -155,7 +155,7 @@ fn build_export_bytes() -> Result<Vec<u8>, String> {
         Some(&podcasts),
         lib.last_queue.as_ref(),
         Some(if cfg!(target_os = "android") {
-            "com.suyashyadav21.whytify.poc"
+            "com.suyashyadav21.whytify"
         } else {
             "whytify-desktop"
         }),
