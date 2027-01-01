@@ -2,31 +2,28 @@
 
 ## Supported Versions
 
-Whytify is pre-1.0. Only the **latest released version** receives security fixes.
+Only the **latest released version** of Whytify Mobile receives security fixes.
 
 | Version | Supported |
 |---|---|
-| latest 0.x release | yes |
-| older releases | no, please update |
+| `1.0.x` (latest) | yes |
+| older / development `.poc` builds | no, please migrate to `1.0.0+` |
 
 ## Reporting a Vulnerability
 
-Please **do not open a public issue** for security problems.
+Please **do not open a public Issue** for security vulnerabilities, secrets, personal backups, or sensitive privacy reports.
 
-Report privately through GitHub's private vulnerability reporting:
-<https://github.com/suyashyadav21/Whytify/security/advisories/new>
+If Private Vulnerability Reporting is enabled on the repository, submit a report privately at:
+<https://github.com/suyashyadav21/Whytify-mobile/security/advisories/new>
 
-Please include what you found, the version, steps to reproduce, and the impact you expect. You will get an
-acknowledgement within about 7 days. Whytify is maintained by volunteers, so fix times vary; we will keep you
-informed and credit you in the release notes if you wish.
+If Private Vulnerability Reporting is not currently enabled, contact the maintainer through a minimal non-sensitive public Issue asking for a private contact channel — **never include exploit details, credentials, tokens, passwords, personal data, or backup files in a public Issue**.
+
+Please include the affected version, Android version/device model, steps to reproduce, and expected impact. Whytify is maintained independently by volunteers, so response times vary; verified fixes will be credited in release notes if desired.
 
 ## Scope
 
-In scope: the Whytify application and its release artifacts, including the local audio proxy
-(loopback only, per-launch token, public-IP pinning), the yt-dlp download and checksum verification,
-the playlist/RSS/OPML parsers, the tag editor, global hotkeys, and the Windows installer.
-Out of scope: vulnerabilities in YouTube, Spotify, LRCLIB, Last.fm, ListenBrainz, Radio Browser,
-yt-dlp, or Microsoft Edge WebView2 themselves (report those upstream), and social-engineering or
-physical-access scenarios.
+In scope: the Whytify Android application (`com.suyashyadav21.whytify`), its release APK artifacts, the Kotlin/JNI bridge (`WhytifyAudioBridge.kt`, `SafPickerActivity.kt`, `LocalLibraryScanner.kt`, `WhytifyMediaService.kt`), the local loopback audio proxy, playlist/RSS/OPML parsers, and backup validation/import/export.
 
-What the app contacts on the network is documented in [docs/PRIVACY.md](docs/PRIVACY.md).
+Out of scope: vulnerabilities in YouTube, Google, Spotify, Apple, LRCLIB, Audius, Jamendo, Internet Archive, Radio Browser, Nostr relays, or Android System WebView themselves (report those upstream), as well as physical-access scenarios on unlocked devices.
+
+Network destinations are documented in [docs/PRIVACY_MOBILE.md](docs/PRIVACY_MOBILE.md) (Android) and [docs/PRIVACY.md](docs/PRIVACY.md) (inherited desktop).
