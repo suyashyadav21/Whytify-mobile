@@ -66,7 +66,7 @@ jobs:
 
       - name: JS tests
         shell: pwsh
-        run: node --test tools/js-tests
+        run: node --test "tools/js-tests/*.test.mjs"
 
       - name: Third-party notices are current and permissive
         run: |
