@@ -2,7 +2,10 @@
 
 **Every publish step is performed by the repository owner.** The release workflow only creates a **draft** GitHub Release; nothing leaves your machine until you push.
 
-**Current Android candidate.** Phase 8.4B **RC7** (`dist/private-beta/Phase8.4B-RC7/`, SHA-256 `BC7B5B203AC82EBBD939FEBDC040429C0B1E2BF4FDBE8D80FF6B61A7B084666BC`) is the accepted development-signed ARM64 release candidate (**feature set frozen**). Automated native acceptance passed on `SM-A176B` ([Phase 8.5A](audit/PHASE_8_5A_RC7_NATIVE_ARM64_ACCEPTANCE.md)), owner manual acceptance passed **12/12** ([owner report](audit/PHASE_8_5A_RC7_OWNER_MANUAL_ACCEPTANCE.md)), and Android ARM64 `cargo-deny` passed (`0` CVEs, `0` yanked). **Private tester evaluation: GO. Public release (`v1.0.0`): HOLD** pending 16 KiB kernel runtime, API 26–36 runtime, offline production signing & package cutover (`com.suyashyadav21.whytify`), and final privacy notice approval ([Phase 8.5B blockers](audit/PHASE_8_5B_RELEASE_BLOCKERS.md), [signing & migration plan](audit/PHASE_8_5B_PRODUCTION_SIGNING_AND_MIGRATION_PLAN.md)). Preserve historical RC6 and its conflicting checksum as recorded in the [RC6 reconciliation](audit/PHASE_8_3_RECONCILED_VERIFICATION_MATRIX.md).
+**Current Android release candidate (`v1.0.0`, signed — Phase 8.6C).** **`dist/release/v1.0.0/Whytify-v1.0.0-arm64.apk`** (`com.suyashyadav21.whytify`, `versionName="1.0.0"`, `versionCode="1"`, `minSdk=26`, `targetSdk=35`, `arm64-v8a`), signed with the permanent RSA 4096 production key (`v2=true`, `v3=true`).
+- **Signed APK SHA-256:** `22605735EC426F2623647023A104A2257B3DA3608C1A4B538FDBC05D4E81F798`
+- **Public cert SHA-256:** `8ede08a7d5c22479e29eec25c276d3fad5c5eac36607b97e84891cef2d38e340`
+- **Status:** **CONDITIONAL GO for private production use; public release HOLD** pending owner side-by-side backup migration (`.poc → prod`), live SAF/playback/3-button check on prod, direct production 16 KiB RTL verification (`SM-A566B`), and final privacy notice effective date ([Phase 8.6C report](audit/PHASE_8_6C_SIGNED_PRODUCTION_ACCEPTANCE.md)). Historical RC7/RC8/RC9 APKs remain preserved under `dist/private-beta/`. API 27 playback stays `DEFERRED / NOT VERIFIED`; API 26 & 28–34 lack direct runtime coverage.
 
 ## 1. GitHub repository settings to enable by hand
 
