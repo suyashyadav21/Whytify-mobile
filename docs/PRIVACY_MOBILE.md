@@ -1,8 +1,8 @@
 # Whytify Mobile — Privacy Notice
 
-> **Status:** Final text prepared for **Whytify `1.0.0`** (`com.suyashyadav21.whytify`). Effective date remains pending actual public release publication. This notice is published alongside the repository and release notes (it is **not** bundled inside the APK). For inherited desktop details, see [docs/PRIVACY.md](PRIVACY.md).
+> **Status:** Final notice for **Whytify `1.0.0`** (`com.suyashyadav21.whytify`). This notice is published alongside the repository and release notes (it is **not** bundled inside the APK). For inherited desktop details, see [docs/PRIVACY.md](PRIVACY.md).
 
-**Effective date:** TBD (set on actual public release date)  
+**Effective date:** January 1, 2027  
 **App:** Whytify (`com.suyashyadav21.whytify`)  
 **Platform:** Android (8.0 / API 26 and newer)  
 **Developer:** Independent open-source project (`https://github.com/suyashyadav21/Whytify-mobile`)
