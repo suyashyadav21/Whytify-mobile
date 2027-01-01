@@ -5,7 +5,7 @@
 **Current Android release candidate (`v1.0.0`, signed — Phase 8.6C).** **`dist/release/v1.0.0/Whytify-v1.0.0-arm64.apk`** (`com.suyashyadav21.whytify`, `versionName="1.0.0"`, `versionCode="1"`, `minSdk=26`, `targetSdk=35`, `arm64-v8a`), signed with the permanent RSA 4096 production key (`v2=true`, `v3=true`).
 - **Signed APK SHA-256:** `22605735EC426F2623647023A104A2257B3DA3608C1A4B538FDBC05D4E81F798`
 - **Public cert SHA-256:** `8ede08a7d5c22479e29eec25c276d3fad5c5eac36607b97e84891cef2d38e340`
-- **Status:** **`GO` for private production use; public release `HOLD`** pending direct production **16 KiB RTL verification** (`SM-A566B`), owner confirmation of SAF/local-music rescan & 3-button nav spot-check, and final privacy notice effective date ([Phase 8.6C-A report](audit/PHASE_8_6C_A_PRODUCTION_PHYSICAL_AND_MIGRATION.md)). Historical RC7/RC8/RC9 APKs remain preserved under `dist/private-beta/`. API 27 playback stays `DEFERRED / NOT VERIFIED`; API 26 & 28–34 lack direct runtime coverage.
+- **Status:** **`GO` for public release preparation (Phase 8.7).** Direct signed production **16 KiB ARM64 acceptance PASS** (`SM-A566B`, `PAGE_SIZE=16384`, `pageSizeCompat=0`, [Phase 8.6D report](audit/PHASE_8_6D_PRODUCTION_16KB_ACCEPTANCE.md)) and migrated production acceptance PASS (`SM-A176B`, [Phase 8.6C-A report](audit/PHASE_8_6C_A_PRODUCTION_PHYSICAL_AND_MIGRATION.md)). Historical RC7/RC8/RC9 APKs remain preserved under `dist/private-beta/`. API 27 playback stays `DEFERRED / NOT VERIFIED`; API 26 & 28–34 lack direct runtime coverage. Privacy notice draft approved (effective date pending actual publication).
 
 ## 1. GitHub repository settings to enable by hand
 
