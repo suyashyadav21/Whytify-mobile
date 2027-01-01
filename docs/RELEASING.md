@@ -34,7 +34,7 @@ Run the release script locally (requires MSVC Build Tools, Rust `1.95`, Node.js 
 .\scripts\build-release.ps1
 ```
 
-This runs CSS freshness, `cargo fmt`, `cargo clippy`, `cargo test`, `node --test tools/js-tests`, `cargo deny check bans licenses sources`, `node scripts/gen-notices.mjs --check`, and `cargo build --release --locked`, then writes `dist\Whytify-<ver>-windows-x64-portable.zip`, `dist\Whytify-<ver>-windows-x64-setup.exe`, and `dist\SHA256SUMS.txt`.
+This runs CSS freshness, `cargo fmt`, `cargo clippy`, `cargo test`, `node --test "tools/js-tests/*.test.mjs"`, `cargo deny check bans licenses sources`, `node scripts/gen-notices.mjs --check`, and `cargo build --release --locked`, then writes `dist\Whytify-<ver>-windows-x64-portable.zip`, `dist\Whytify-<ver>-windows-x64-setup.exe`, and `dist\SHA256SUMS.txt`.
 
 ## 4. Tagging and publishing a release
 
