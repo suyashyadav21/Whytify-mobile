@@ -50,9 +50,9 @@ if (-not $SkipChecks) {
   cargo test --locked
   if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' }
 
-  Write-Host '==> node --test tools/js-tests'
-  node --test tools/js-tests
-  if ($LASTEXITCODE -ne 0) { throw 'node --test tools/js-tests failed' }
+  Write-Host '==> node --test "tools/js-tests/*.test.mjs"'
+  node --test "tools/js-tests/*.test.mjs"
+  if ($LASTEXITCODE -ne 0) { throw 'node --test "tools/js-tests/*.test.mjs" failed' }
 
   Write-Host '==> cargo deny check bans licenses sources'
   cargo deny check bans licenses sources

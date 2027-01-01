@@ -50,7 +50,7 @@ cd tools; npm run css; cd ..
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test
-node --test tools/js-tests
+node --test "tools/js-tests/*.test.mjs"
 cargo deny check          # needs: cargo install cargo-deny --locked
 ```
 
